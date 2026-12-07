@@ -109,7 +109,7 @@ mod tests {
     use super::*;
     use crate::support;
     use futures::executor::block_on;
-    use hbs_rpc::{DevicePolicy, Environment, Exit, Intake, LaunchSpec, Reaped, Termination};
+    use hbs_rpc::{DevicePolicy, Exit, Intake, LaunchSpec, Reaped, Termination};
     use std::{
         fs,
         panic::{self, AssertUnwindSafe},
@@ -144,7 +144,7 @@ mod tests {
                 executable,
                 args: vec!["engine".into()],
                 cwd: cwd.to_path_buf(),
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -208,7 +208,6 @@ mod tests {
         ) {
             return;
         }
-        support::assert_user_place_holds_nothing();
         let folder = support::case_folder();
         let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
         let mut connection = launched(executable, &folder);

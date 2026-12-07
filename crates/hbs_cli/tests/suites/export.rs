@@ -32,7 +32,6 @@ fn stored(records: &Path, name: &str, record: &str, test: &str, hex: &str) -> Pa
 
 /// `hbs.exe` (this build's) with `args` in `cwd`, with the `--lang` selection `lang`.
 fn hbs(cwd: &Path, lang: Option<&str>, args: &[&OsString]) -> Bounded {
-    support::assert_user_place_holds_nothing();
     let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
     let mut all: Vec<OsString> = Vec::new();
     if let Some(code) = lang {

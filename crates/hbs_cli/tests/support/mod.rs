@@ -3,7 +3,6 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -107,38 +106,34 @@ pub fn turn_alone(name: &str) -> bool {
 }
 
 /// Runs the real `hbs.exe` at `hbs` with `args` in `cwd` (`run_bounded`, the limits of
-/// [`PROGRAM`]), after holding the machine dependency of the process tests (contract change
-/// S3-CS, ADR 0032 H, N plan 5.3 "남는 기계 의존" (2)): a real `hbs.exe` reads this PC's user
-/// pack place, which no test can choose. The references are the answers of a PC whose place
-/// holds nothing, so on a PC where it holds an entry every process test fails here, before the
-/// run, with the place named; it is never hidden or skipped. The message names the place by its
-/// form `%LOCALAPPDATA%\hbstudio\packs` and prints no path of this PC (AGENTS 4).
+/// [`PROGRAM`]). Its PC store and its user pack place are in the worker's own user folder
+/// (`hbs_testkit::user_folder`, package TEST-STORE; `app_data` tests it), both empty at first.
 pub fn run_hbs(hbs: &Path, args: &[OsString], cwd: &Path) -> Bounded {
-    assert_user_place_holds_nothing();
     run_bounded(hbs, &korean_args(args), cwd, b"", PROGRAM)
 }
 
-/// The user pack place of this PC (`hbs_files::app_places`, the one `hbs.exe` reads) holds no
-/// entry, or is not there. Read only: nothing is written there.
-pub(crate) fn assert_user_place_holds_nothing() {
-    let place = match hbs_files::app_places(Path::new(r"C:\EXAMPLE\hbs.exe")).folders {
-        Ok(folders) => folders.user_packs,
-        Err(_) => panic!(
-            "the user pack place %LOCALAPPDATA%\\hbstudio\\packs is not known: the known-folder \
-             call failed, and a real hbs.exe stops without it (machine dependency of the process \
-             tests)"
-        ),
-    };
-    let holds = match fs::read_dir(&place) {
-        Ok(mut entries) => entries.next().is_some(),
-        Err(error) => error.kind() != ErrorKind::NotFound,
-    };
-    assert!(
-        !holds,
-        "this PC's user pack place %LOCALAPPDATA%\\hbstudio\\packs holds an entry (or cannot be \
-         listed): a real hbs.exe reads it, and the process tests expect it to hold nothing \
-         (machine dependency of the process tests, contract change S3-CS)"
-    );
+/// The app folders of the real `hbs.exe` this worker starts, as the product computes them: in the
+/// worker's own user folder. The messages name no folder of this PC.
+pub fn app_folders() -> hbs_files::AppFolders {
+    let own = hbs_testkit::user_folder();
+    match hbs_files::app_places(Path::new(env!("CARGO_BIN_EXE_hbs"))).folders {
+        Ok(folders) => {
+            assert!(
+                folders.local.starts_with(&own),
+                "the local app folder is not in the worker's user folder"
+            );
+            folders
+        }
+        Err(_) => panic!("the app folders of the worker are not known"),
+    }
+}
+
+/// The environment of an `hbs.exe` a test starts through `hbs_rpc`: nothing inherited, and the
+/// worker's own user folder, from which Windows forms the app data folders (package TEST-STORE).
+/// With an empty environment a real `hbs.exe` would use this PC's store and packs, so no other
+/// place of these tests writes one out (`app_data` holds that).
+pub fn environment() -> hbs_rpc::Environment {
+    hbs_rpc::Environment::ExplicitOnly(hbs_testkit::user_environment())
 }
 
 /// The worker's working folder: its case folder, removed by the supervisor when the case

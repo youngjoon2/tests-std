@@ -29,7 +29,6 @@ use crate::support::{self, PROGRAM, Simulator, case_folder, record_lines, run_fo
 
 /// `hbs.exe --lang en` with `args`, in `cwd`.
 fn hbs(exe: &Path, args: &[OsString], cwd: &Path) -> Bounded {
-    support::assert_user_place_holds_nothing();
     let mut all = vec![OsString::from("--lang"), OsString::from("en")];
     all.extend(args.iter().cloned());
     run_bounded(exe, &all, cwd, b"", PROGRAM)

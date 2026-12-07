@@ -59,7 +59,6 @@ fn answers(stdout: &[u8]) -> Vec<String> {
 
 /// The real `hbs.exe engine` (cargo's) with `input` on its input, which then closes.
 fn engine(input: &[u8], lang: Option<&str>) -> Bounded {
-    support::assert_user_place_holds_nothing();
     run_bounded(
         Path::new(env!("CARGO_BIN_EXE_hbs")),
         &with_lang(lang, &["engine"]),
@@ -83,7 +82,6 @@ fn the_last_answer_the_engine_cannot_write_ends_it_with_2() {
     }
     let initialize = format!("{}\n", line(HANDSHAKE, "> ", 0));
     for lang in LANGS {
-        support::assert_user_place_holds_nothing();
         let ended = run_closed_stdout(
             Path::new(env!("CARGO_BIN_EXE_hbs")),
             &with_lang(lang, &["engine"]),
@@ -127,7 +125,6 @@ fn a_start_refused_before_its_folder_holds_nothing_at_the_end_of_the_input() {
     {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let case = case_folder();
     let executable = support::frozen_install(&case.join("install"), Simulator::Real);
     let project = support::project(&case.join("project"));

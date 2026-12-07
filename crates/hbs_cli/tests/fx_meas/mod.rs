@@ -13,9 +13,8 @@ use crate::support::{self, PROGRAM, Simulator, case_folder, supervised};
 
 mod group_file;
 
-/// `hbs.exe` with `args`, in `cwd`, after the check of this PC's user pack place.
+/// `hbs.exe` with `args`, in `cwd`.
 fn hbs(exe: &Path, args: &[OsString], cwd: &Path) -> Bounded {
-    support::assert_user_place_holds_nothing();
     run_bounded(exe, args, cwd, b"", PROGRAM)
 }
 

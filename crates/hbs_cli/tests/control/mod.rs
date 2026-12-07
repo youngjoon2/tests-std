@@ -3,8 +3,7 @@
 use crate::support::{self, HEARTBEAT, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Intake, LaunchSpec, Message, Termination,
-    wait_until,
+    Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, Termination, wait_until,
 };
 use hbs_wire::{control as c, device::Body};
 use std::{
@@ -102,7 +101,6 @@ fn an_explicit_false_bench_flag_offers_only_the_simulation_target() {
 }
 
 fn lost_control(heartbeat: bool, immediate: bool) {
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let executable = support::frozen_install(
         &folder.join("install"),
@@ -119,7 +117,7 @@ fn lost_control(heartbeat: bool, immediate: bool) {
             executable: executable.clone(),
             args: vec!["engine".into()],
             cwd: project,
-            environment: Environment::ExplicitOnly(Vec::new()),
+            environment: support::environment(),
             termination: Termination::SafeOnEof,
         },
         DevicePolicy {
@@ -299,7 +297,6 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
     {
         return;
     }
-    support::assert_user_place_holds_nothing();
     for after_a_run in [false, true] {
         let folder = support::case_folder().join(if after_a_run { "run" } else { "idle" });
         fs::create_dir_all(&folder).unwrap();
@@ -311,7 +308,7 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
                 executable,
                 args: vec!["engine".into()],
                 cwd: project,
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -417,7 +414,6 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
     if support::supervised("control::an_unread_control_pipe_cannot_block_the_run_safety_worker") {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let executable =
         support::frozen_install(&folder.join("install"), support::Simulator::Peer(HELD));
@@ -533,7 +529,6 @@ fn exercise_in(
     simulator: support::Simulator<'_>,
     language: Option<&str>,
 ) -> (std::path::PathBuf, Vec<u8>, Vec<String>) {
-    support::assert_user_place_holds_nothing();
     let mut folder = support::case_folder();
     let mut args = Vec::<OsString>::new();
     if let Some(code) = language {
@@ -559,7 +554,7 @@ fn exercise_in(
             executable,
             args,
             cwd: project,
-            environment: Environment::ExplicitOnly(Vec::new()),
+            environment: support::environment(),
             termination: Termination::SafeOnEof,
         },
         DevicePolicy {
@@ -761,7 +756,6 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
     if support::supervised("control::start_refusals_carry_the_engines_words_in_both_languages") {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let case = support::case_folder();
     let executable = support::frozen_install(&case.join("install"), support::Simulator::Real);
     let project = support::project(&case.join("project"));
@@ -810,7 +804,7 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
                 executable: executable.clone(),
                 args,
                 cwd: project.clone(),
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -1039,7 +1033,6 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     ) {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("example");
@@ -1049,7 +1042,7 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
             executable,
             args: vec![OsString::from("engine")],
             cwd: folder.clone(),
-            environment: Environment::ExplicitOnly(Vec::new()),
+            environment: support::environment(),
             termination: Termination::SafeOnEof,
         },
         DevicePolicy {

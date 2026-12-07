@@ -27,7 +27,6 @@ const ONE: &str = "schema = 1\nname = \"one\"\nscope = \"common.hbt\"\nstop_on =
 /// The install (frozen product packs, the real simulator) and the project, with the hand
 /// suites, the suites `both` and `one`, and the refused hand suites in `refused`.
 fn case() -> (PathBuf, PathBuf) {
-    support::assert_user_place_holds_nothing();
     let folder = case_folder();
     let exe = support::frozen_install(&folder.join("install"), Simulator::Real);
     let project = support::project(&folder.join("project"));
@@ -55,7 +54,6 @@ fn korean(exe: &Path, project: &Path, args: &[&str]) -> Bounded {
 
 /// `hbs.exe --lang en` with `args` in `project`.
 fn english(exe: &Path, project: &Path, args: &[&str]) -> Bounded {
-    support::assert_user_place_holds_nothing();
     let mut all = words(&["--lang", "en"]);
     all.extend(words(args));
     run_bounded(exe, &all, project, b"", PROGRAM)

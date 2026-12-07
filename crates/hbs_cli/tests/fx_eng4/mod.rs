@@ -26,7 +26,6 @@ fn a_lost_port_of_hbs_run_leaves_the_next_test_unrun_shown_folded_and_exported()
     ) {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let hbs = support::frozen_install(&folder.join("install"), support::Simulator::Peer(SCRIPT));
     let project = support::project(&folder.join("project"));

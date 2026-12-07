@@ -31,7 +31,6 @@ mod fx_gen2;
 
 /// `hbs.exe --lang en` with `args`, in `cwd`.
 fn hbs(exe: &Path, args: &[&OsString], cwd: &Path) -> Bounded {
-    support::assert_user_place_holds_nothing();
     let mut all = vec![OsString::from("--lang"), OsString::from("en")];
     all.extend(args.iter().map(|arg| (*arg).clone()));
     run_bounded(exe, &all, cwd, b"", PROGRAM)

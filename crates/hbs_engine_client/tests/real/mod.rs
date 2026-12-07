@@ -95,6 +95,9 @@ fn install_example() -> (std::path::PathBuf, std::path::PathBuf, std::path::Path
         &install.join("packs"),
     );
     copy_tree(&root.join("fixtures/s2/example"), &project);
+    // The real engine is had only where its app data is a test's (package TEST-STORE): this
+    // panics outside a supervised worker.
+    let _own = hbs_testkit::user_folder();
     let test = std::env::current_exe().unwrap();
     let built = test.parent().unwrap().parent().unwrap();
     for name in ["hbs.exe", "hbs-sim.exe"] {
@@ -154,6 +157,42 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
             .lines()
             .last()
     );
+    block_on(control.shutdown()).unwrap();
+    ended(&mut events);
+}
+
+/// One hand-written permit of a PC store.
+const PERMITS: &str = r#"{"store_revision":1,"grants":[
+{"permit_name":"example_kept_permit","safety_fingerprint":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","bench_name":"example_bench","profile_name":"example_profile","identity_snapshot":[{"device_name":"supply","identity_check":{"identity_variant":"matched"},"identity_report":{"identity_variant":"fields","pairs":[["serial","EXAMPLE0001"]]}}],"test_bundle_digest":null,"expires_utc_seconds":0,"allow_without_watchdog":false}
+]}"#;
+
+/// The engine the app's own `launch` starts in a test keeps its PC store in the worker's user
+/// folder under `target\testkit\` (package TEST-STORE): it lists the permit put there. The app's
+/// tests start their engines this way. Catches a `launch` that no longer hands its environment
+/// on (the engine would use the app data of the person at this PC) and a product store moved
+/// from `hbstudio\station` of the local app data folder.
+#[test]
+fn the_launched_engine_reads_the_pc_store_under_target() {
+    if supervised("real::the_launched_engine_reads_the_pc_store_under_target") {
+        return;
+    }
+    let station = hbs_testkit::user_folder()
+        .join("AppData")
+        .join("Local")
+        .join("hbstudio")
+        .join("station");
+    fs::create_dir_all(&station).unwrap();
+    fs::write(station.join("permits.json"), PERMITS).unwrap();
+    let (_, _, install) = install_example();
+    let (mut control, mut events) = launched(&install.join("hbs.exe"));
+    block_on(control.handshake_bench(peer_info())).unwrap();
+    let report = block_on(control.manage_permit(&c::PermitAction {
+        operation: Known::Known(c::PermitOperation::List),
+        permit: None,
+    }))
+    .unwrap();
+    let listed: Vec<&str> = report.permits.iter().map(|p| p.permit.as_str()).collect();
+    assert_eq!(listed, ["example_kept_permit"]);
     block_on(control.shutdown()).unwrap();
     ended(&mut events);
 }

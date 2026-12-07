@@ -41,10 +41,8 @@ fn with_lang(lang: Option<&str>, args: &[OsString]) -> Vec<OsString> {
     all
 }
 
-/// `hbs.exe` at `exe` with `args` after the `--lang` selection, in `cwd`. A real `hbs.exe`
-/// reads this PC's user pack place: held to be empty first, as every process test does.
+/// `hbs.exe` at `exe` with `args` after the `--lang` selection, in `cwd`.
 fn hbs(exe: &Path, lang: Option<&str>, args: &[OsString], cwd: &Path) -> Bounded {
-    support::assert_user_place_holds_nothing();
     run_bounded(exe, &with_lang(lang, args), cwd, b"", PROGRAM)
 }
 

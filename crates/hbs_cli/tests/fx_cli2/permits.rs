@@ -1,14 +1,11 @@
 //! FR-GAP-1 (the command line's part): `hbs permit list [--format csv]`.
 //!
-//! A real `hbs.exe` reads only this PC's store (`hbs_machine_store::read::product_root`), which no
-//! test may write (contract 51 section 2, OD-39). So the process tests list this PC's permits,
-//! held first to be none (a machine dependency like the user pack place's, said by its form and
-//! never hidden), and check the usage errors; the lines of permits are checked through the
-//! library with a hand-written permit file under the case folder, and in both languages by the
-//! unit tests of `src/permits.rs`.
+//! The process tests list the permits of the worker's own PC store (package TEST-STORE), which
+//! holds none, and check the usage errors; the lines of permits are checked through the library
+//! with a hand-written permit file under the case folder, in both languages by the unit tests of
+//! `src/permits.rs`, and through the real `hbs.exe` by `app_data`.
 
 use std::fs;
-use std::path::Path;
 
 use hbs_cli::{PermitListCode, PermitListFormat, PermitListRequest, permit_list};
 use hbs_machine_store::read::StoreRoot;
@@ -19,30 +16,6 @@ use crate::support::{self, case_folder, supervised};
 /// The CSV header row of `--format csv`.
 const HEADER: &str = "permit_list_version,permit_id,expires_utc,expires_utc_seconds,expired,bench,profile,devices,test_bundle,without_watchdog\r\n";
 
-/// This PC's permit file holds no permit, or is not there. Read only, through the store's own
-/// read. The message names the file by its form and prints nothing of this PC (AGENTS 4).
-fn assert_this_pc_holds_no_permit() {
-    let Ok(folders) = hbs_files::app_places(Path::new(r"C:\EXAMPLE\hbs.exe")).folders else {
-        panic!(
-            "the local app data folder is not known: a real hbs.exe stops without it (machine \
-             dependency of the process tests)"
-        )
-    };
-    let root = hbs_machine_store::read::product_root(Ok(&folders)).unwrap();
-    let Ok(permits) = hbs_machine_store::write::read_permits(&root) else {
-        panic!(
-            "this PC's permit file %LOCALAPPDATA%\\hbstudio\\station\\permits.json cannot be read: \
-             a real hbs.exe lists it (machine dependency of the process tests)"
-        )
-    };
-    assert!(
-        permits.is_empty(),
-        "this PC's permit file %LOCALAPPDATA%\\hbstudio\\station\\permits.json holds a permit: a \
-         real hbs.exe lists it, and these process tests expect none (machine dependency of the \
-         process tests)"
-    );
-}
-
 /// `hbs permit list` with no permit on this PC says so in the chosen language and ends with 0;
 /// `--format csv` writes its header row alone, the same bytes in every language. Before the
 /// change `permit` was an unknown argument (exit 2).
@@ -52,7 +25,6 @@ fn no_permit_on_this_pc_is_said_and_the_csv_has_its_header_alone() {
     {
         return;
     }
-    assert_this_pc_holds_no_permit();
     let cwd = case_folder();
     for lang in LANGS {
         let ran = hbs(exe(), lang, &[os("permit"), os("list")], &cwd);
@@ -79,7 +51,6 @@ fn no_permit_on_this_pc_is_said_and_the_csv_has_its_header_alone() {
         assert!(csv.stderr.is_empty(), "{lang:?}: {}", text(&csv.stderr));
         assert_eq!(text(&csv.stdout), HEADER, "{lang:?}");
     }
-    assert_this_pc_holds_no_permit();
 }
 
 /// The usage errors of `hbs permit`: each message in the chosen language, then the usage line of

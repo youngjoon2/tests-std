@@ -1,4 +1,4 @@
-//! A scratch install of the real engine and example, for the windowless end-to-end scenario.
+//! A scratch install of the engine and the example, for the windowless end-to-end scenario.
 use super::ScratchApp;
 use hbs_workspace::{PackPlaceInputs, StoreRoot};
 use hbstudio::{AppInputs, EnginePlace};
@@ -34,17 +34,27 @@ pub(crate) fn install_with_packs(scratch: &ScratchApp, packs: &Path) -> AppInput
         scratch.project_root(),
     )
     .unwrap_or_else(|error| panic!("copying the example into the scratch project: {error}"));
-    install_programs(scratch, packs, REAL_ENGINE)
+    install_programs(scratch, packs, engine_programs())
 }
 
-const REAL_ENGINE: &[(&str, &str)] = &[("hbs.exe", "hbs.exe"), ("hbs-sim.exe", "hbs-sim.exe")];
+/// The real engine and its simulator in a supervised worker, whose app data is a test's
+/// (`hbs_testkit::user_folder`, package TEST-STORE). Any other test gets the replay peer without
+/// a script in the engine's place: it starts no engine, and one that would does not reach the PC
+/// store and the packs of the person at this PC.
+fn engine_programs() -> &'static [(&'static str, &'static str)] {
+    if hbs_testkit::in_worker() {
+        &[("hbs.exe", "hbs.exe"), ("hbs-sim.exe", "hbs-sim.exe")]
+    } else {
+        &[("hbs-peer.exe", "hbs.exe")]
+    }
+}
 
 /// Operation tests create their own project. Install only the engine they will run:
 /// a replay peer never invokes the simulation host or needs a copy of the real engine.
 pub fn operation_install(scratch: &ScratchApp, replay: Option<&str>) -> AppInputs {
     let packs = hbs_workspace::fixtures::product_place();
     match replay {
-        None => install_programs(scratch, &packs, REAL_ENGINE),
+        None => install_programs(scratch, &packs, engine_programs()),
         Some(script) => {
             let inputs = install_programs(scratch, &packs, &[("hbs-peer.exe", "hbs.exe")]);
             let engine = inputs.engine().unwrap().path();
@@ -75,4 +85,18 @@ fn install_programs(scratch: &ScratchApp, packs: &Path, programs: &[(&str, &str)
         EnginePlace::new(install.join("hbs.exe"))
             .unwrap_or_else(|| panic!("scratch engine path is not absolute")),
     )
+}
+
+/// Catches the real engine put into an unsupervised test, which would start it with the PC store
+/// and the packs of the person at this PC.
+#[test]
+fn an_unsupervised_test_gets_the_replay_peer_for_an_engine() {
+    let scratch = ScratchApp::new("test-store-engine");
+    let inputs = [install(&scratch), operation_install(&scratch, None)];
+    let built = Path::new(env!("CARGO_BIN_EXE_hbstudio"));
+    let peer = fs::read(built.with_file_name("hbs-peer.exe")).unwrap();
+    for inputs in inputs {
+        assert!(fs::read(inputs.engine().unwrap().path()).unwrap() == peer);
+    }
+    scratch.finish();
 }

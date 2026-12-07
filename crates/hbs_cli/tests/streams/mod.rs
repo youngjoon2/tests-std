@@ -283,8 +283,8 @@ pub fn journal(install: &Path) -> Vec<String> {
 }
 
 /// The `hbs:` lines of a stage-2 run on the example or the demo project that ran as its
-/// reference: the run's own (no line of a pack place: this PC's user place holds nothing, the
-/// machine dependency `run_hbs` holds; stage 2 said the unread user place first).
+/// reference: the run's own (no line of a pack place: the worker's user place holds nothing; stage
+/// 2 said the unread user place first).
 fn host_lines(stderr: &[String]) -> Vec<&str> {
     stderr
         .iter()
