@@ -247,7 +247,7 @@ Station의 표면은 바뀌지 않는다. AI가 시킨 벤치 조작(`bench_disc
 
 ## 계약 변경 UXR-C4 · 허가의 목록, 수동 결과의 목록, 콘솔의 보관, 팩의 새 작업 (ADR 0072)
 
-- **상태.** 계약만이다. 구현은 ADR 0072의 묶음 I(허가), L(콘솔과 수동 결과), H·O(팩의 새 작업)다. 전송의 꼴은 `hbs_wire.md`의 「UXR-C4」다. 이 크레이트는 지금처럼 엔진 클라이언트로만 엔진에 닿고 PC 저장소를 읽지 않는다.
+- **상태.** 구현됨: 허가는 꾸러미 UXR-W3I, 콘솔과 수동 결과는 UXR-W3L, 팩의 새 작업은 UXR-W3H와 UXR-W3O다(아래 그 꾸러미의 절). 전송의 꼴은 `hbs_wire.md`의 「UXR-C4」다. 이 크레이트는 지금처럼 엔진 클라이언트로만 엔진에 닿고 PC 저장소를 읽지 않는다.
 
 ### 살아 있는 허가의 목록과 거두기
 
@@ -256,7 +256,7 @@ Station의 표면은 바뀌지 않는다. AI가 시킨 벤치 조작(`bench_disc
 ```rust
 pub struct PermitListing { pub listed_utc: Option<i64>, pub permits: Arc<[ListedPermit]> }   // 엔진의 답 그대로
 pub enum PermitRequest { List, Revoke(Arc<str>) }                                              // Revoke: 허가의 id
-// StationSnapshot::permit_listing: Option<Arc<PermitListing>>, 그리고 답을 기다리는 요청과 마지막 거부의 글
+// BenchSnapshot::pc_permits: PcPermits (아래 「꾸러미 UXR-W3I」): 목록, 답을 기다리는 요청, 마지막 거부, 이 앱 실행에서 거둔 id
 impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> Result<(), LocalizedText>; }
 ```
 
@@ -268,7 +268,7 @@ impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> 
 
 ### 수동 결과의 목록 (「5단계 · 모니터와 수동 조작」을 넓힌다)
 
-- 모니터 스냅샷이 마지막 수동 결과 하나 대신 그 세션의 수동 결과를 `MANUAL_RESULTS_KEPT`(16, [출발점], 코드 상수)개까지 온 차례로 지닌다. 넘으면 오래된 것부터 버리고 버린 수를 센다. 버린 결과도 기록에 있다(그 사건 번호로).
+- 벤치 스냅샷(`BenchSnapshot::manual_results`)이 마지막 수동 결과 하나 대신 그 세션의 수동 결과를 `MANUAL_RESULTS_KEPT`(16, [출발점], 코드 상수)개까지 온 차례로 지닌다. 넘으면 오래된 것부터 버리고 버린 수를 센다. 버린 결과도 기록에 있다(그 사건 번호로).
 - 결과마다: 보낸 요청(역할 또는 직접 고른 끝점, 읽기나 동사, 인자), 엔진의 답(`outcome`, `detail`, 기록 폴더와 사건 번호), 읽기의 답이 실은 값(`readings`: 필드마다 값, 출처, 원천, 시계, 구간). 값이 없는 답은 값이 없다: 0이나 앞 결과의 값으로 채우지 않는다.
 - 수동 요청은 읽기에 `values`를 실어 보낸다. 엔진이 `readings`를 싣지 않은 `done`의 답은(그 멤버를 모르는 엔진은 없다: 앱과 엔진은 한 설치의 같은 판이다) 값 모름이다.
 - 목록은 세션의 것이다: 연결 세대가 바뀌면 새 목록이다. 앞 세션의 결과를 새 세션의 것으로 보이지 않는다. 세션 교체 뒤 도착한 답은 지금처럼 현재 관찰을 바꾸지 않는다.
@@ -296,9 +296,9 @@ impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> 
 
 ## 꾸러미 UXR-W3I · 이 PC의 허가 목록과 거두기 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 I)
 
-위 「계약 변경 UXR-C4」의 「살아 있는 허가의 목록과 거두기」를 넣었다. 다른 점은 자리 하나다.
+위 「계약 변경 UXR-C4」의 「살아 있는 허가의 목록과 거두기」를 넣었다.
 
-- **자리.** 목록은 `StationSnapshot`이 아니라 `BenchSnapshot::pc_permits: PcPermits`에 있다. `StationSnapshot`을 글자 그대로 짓는 범위 밖 크레이트의 시험(`hbs_view_run`)이 있어 그 구조체에 필드를 더하지 못했다. 뜻은 계약 그대로이고, 새 엔진 세션이 그것을 지닌다(`start_generation`이 통전 기록부처럼 넘긴다): 이 PC의 저장소의 것이지 세션의 것이 아니다.
+- **자리.** 목록은 `BenchSnapshot::pc_permits: PcPermits`에 있고(판정 UXR-W의 「UXR-W3I」), 새 엔진 세션이 그것을 지닌다(`start_generation`이 통전 기록부처럼 넘긴다): 이 PC의 저장소의 것이지 세션의 것이 아니다.
 
 ```rust
 pub struct PermitListing { pub listed_utc: Option<i64>, pub permits: Arc<[ListedPermit]> }   // ListedPermit = 전송의 PermitEntry
@@ -334,7 +334,7 @@ pub struct ConsoleLine<'a> { pub sequence: u64, pub at: Nanos, pub clock: &'a Kn
 impl MonitorSnapshot { pub fn console_lines(&self) -> impl Iterator<Item = ConsoleLine<'_>> }
 ```
 
-- **자리.** 수동 결과는 `MonitorSnapshot`이 아니라 앞의 `last_manual`의 자리인 `BenchSnapshot`에 있다: 수동 조작은 벤치 연결에만 있고, 배치마다 바뀌는 모니터 스냅샷과 따로 바뀐다. 뜻은 계약 그대로다.
+- **자리.** 수동 결과는 앞의 `last_manual`의 자리인 `BenchSnapshot`에 있다: 수동 조작은 벤치 연결에만 있고, 배치마다 바뀌는 모니터 스냅샷과 따로 바뀐다.
 - **청하기.** `request_bench`가 수동 읽기마다 `values`를 `true`로 싣는다(부르는 쪽이 준 값과 상관없이). 동사에는 싣지 않는다.
 - **목록.** 지금 연결의 답만 더한다. 열일곱째가 첫째를 밀어내고 `dropped`를 센다. 답을 잃은 요청은 더하지 않는다(지금처럼 `error`와 `stale`이다). 새 연결의 답과 새 엔진 세션이 빈 목록을 연다. 연결이 닫힌 뒤에는 다음 연결까지 남는다(모니터의 값과 같다).
 - **콘솔.** 배치가 보관 한도 밖으로 밀려날 때 그 배치의 줄 수를 `console_evicted`에 더한다. `missing_batches`, `reported_loss`와 합치지 않는다.

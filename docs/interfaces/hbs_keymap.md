@@ -3,7 +3,7 @@
 키보드 키를 데이터로 다루는 계약이다: 키 차례의 글자와 정규형, 키 문맥의 닫힌 목록, 동작과 그 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일 `keymap.toml`의 행, 행의 판정, 유효 표와 충돌. 결정은 [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)(사용자 키맵과 키 편집기)와 [ADR 0065](../adr/0065-keys-and-bench-safety.md)(키와 장비 안전)다.
 
 - **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽은 작업공간, 셸, 조립이다(KEY-G1). KEY-G1은 KEY-N1 검토의 F1·F2(J144)를 `properties`의 `a_candidate_is_judged_as_a_bind_row`, `the_rules_hold_with_fixed_keys_that_are_no_component_keys`로 더했고, 바이트부터 잇는 시험(J140)은 `hbs_workspace`의 `tests/keymap`에 있다. KEY-G3이 편집기·찾기 막대·완성의 키를 유효 표로 옮겼다: 그 기본 묶음은 고정이 아니고(12.3), 문맥 넷이 요소에 달렸고(4절), 등록 차례가 같은 요소의 두 문맥을 가른다(9.1), 16절의 3이 답해졌다.
-- **계약 변경 UXR-C2**([ADR 0071](../adr/0071-ui-review-wave-2.md)). 기본 표와 명령의 키 정책 표가 바뀐다: `f5`의 동작, 새 기본 묶음 스물셋, 새 명령 스물셋과 명령이 아닌 동작 하나, 꾸러미 UXR-FLOW가 더한 명령 둘의 줄. 바뀐 것은 12절이고 12.5절이 모아 적는다. 문법, 문맥의 닫힌 목록, 카탈로그의 규칙, 잠긴 묶음, 키 파일, 행의 판정, 유효 표, 충돌(3~10절)은 그대로다. 이 꾸러미는 문서만 고쳤다: 코드의 기본 표와 그 손 사본(`hbstudio`의 `src/fixtures/keys.rs`)은 구현 꾸러미가 12절대로 바꾸고, 그때까지 등록되는 표는 앞의 표다.
+- **계약 변경 UXR-C2**([ADR 0071](../adr/0071-ui-review-wave-2.md)). 기본 표와 명령의 키 정책 표가 바뀐다: `f5`의 동작, 새 기본 묶음 스물셋, 새 명령 스물셋과 명령이 아닌 동작 하나, 꾸러미 UXR-FLOW가 더한 명령 둘의 줄. 바뀐 것은 12절이고 12.5절이 모아 적는다. 문법, 문맥의 닫힌 목록, 카탈로그의 규칙, 잠긴 묶음, 키 파일, 행의 판정, 유효 표, 충돌(3~10절)은 그대로다. 코드의 기본 표와 그 손 사본(`hbstudio`의 `src/fixtures/keys.rs`)은 꾸러미 UXR-RUN이 12절대로 바꿨다. 물결 3의 명령은 12.6절~12.11절이다.
 - **구현 꾸러미.** KEY-N1(이 크레이트의 몸, 별도 검토: 입력 검증), KEY-N2(`hbs_files`의 행 패치, [hbs_files.md](hbs_files.md) 42절), KEY-G1(작업공간의 `Keymap`, 셸의 등록과 대기 표시, 키트의 보호 다시 만들기, 조립의 적용 함수, 기본 chord, 키를 보이는 모든 자리. 별도 검토: 안전 렌즈), KEY-G2(설정 창의 키보드 범주: 키 편집기와 녹화. 별도 검토: 안전 렌즈), KEY-G3(편집기·찾기 막대·완성의 키를 유효 표로). 차례는 KEY-N1·KEY-N2(나란히) → KEY-G1 → KEY-G2, KEY-G3이다.
 - **계층.** 순수 크레이트, 셋째 층(`hbs_text`, `hbs_schema`에만 의존한다). IO, 시계, 스레드, gpui가 없다. 파일을 읽고 쓰는 것은 `hbs_files`와 `hbs_workspace`, 묶음을 gpui에 등록하는 것은 `hbs_shell`, `hbs_ui`, `hbstudio`다.
 
@@ -419,7 +419,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `shell.menu.toggle` | `Shell` | 자유 | 앱 메뉴 열기·닫기(같은 절) | `ShellAction::OpenMenu` |
 | `shell.palette.toggle` | `Shell` | 자유 | 명령 팔레트를 열고, 떠 있으면 닫는다(46.8) | `ShellAction::TogglePalette` |
 | `shell.safety.make_safe` | `Shell`, `Settings` | 키 없음. 잠긴 묶음(6절) | 안전 상태로. 조합 중에도 돈다 | `ShellAction::MakeSafe` |
-| `hbstudio.debug.start_or_continue` | `Shell` | 확인이 뒤따름 | 디버그 시작 또는 계속(계약 변경 UXR-C2, 12.5절). `shell.debug.continue`가 걸을 것(진행 중인 실행, 결과 패널 포커스의 기록, 패널이 지닌 계획 재생)이 있으면 그 명령을, 없으면 `hbstudio.debug.start`를 명령의 길(5.1절)로 돌린다. 스스로는 아무것도 시작하지 않는다. 시작할 수 있는 동작이라 정책은 `hbstudio.debug.start`의 것이다(5.2절) | `hbs_shell::DEBUG_START_OR_CONTINUE`. 길은 조립이 `Registry::add_key_route`로 준다(꾸러미 UXR-RUN) |
+| `hbstudio.debug.start_or_continue` | `Shell` | 확인이 뒤따름 | 디버그 시작 또는 계속(계약 변경 UXR-C2, 12.5절). `shell.debug.continue`가 걸을 것(진행 중인 실행, 열린 기록 걷기, 패널이 지닌 계획 재생. 결과 패널에 포커스가 있으면 그 기록의 걷기를 연다)이 있으면 그 명령을, 없으면 `hbstudio.debug.start`를 명령의 길(5.1절)로 돌린다. 스스로는 아무것도 시작하지 않는다. 시작할 수 있는 동작이라 정책은 `hbstudio.debug.start`의 것이다(5.2절) | `hbs_shell::DEBUG_START_OR_CONTINUE`. 길은 조립이 `Registry::add_key_route`로 준다(꾸러미 UXR-RUN) |
 | `settings.search.focus` | `Settings` | 자유 | 설정 창의 검색 칸으로 포커스([hbs_view_settings.md](hbs_view_settings.md) 49.9) | `SettingsAction::FocusSearch` |
 | `settings.window.close` | `Settings` | 자유 | 설정 창을 닫는다(같은 절). 창을 닫는 일이고 장비에 닿지 않는다 | `SettingsAction::Close` |
 | `review.accept_current` | `Review` | 자유 | 지금 조각을 수락한다. 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다(`quality-rules.md` ST-2의 수락 기록, [hbs_runs.md](hbs_runs.md)의 `keep_reviews_in`, ADR 0021) | `hbs_review::AcceptCurrent` |
@@ -620,7 +620,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `hbstudio.file.reload` | `파일: 디스크에서 다시 읽기` / `File: Reload from disk` | 자유 | 활성 문서에 디스크에서 바뀐 파일의 물음을 띄운다. 다시 읽기와 덮어쓰기는 그 물음의 답이다(`ux.md` 4.7절) |
 
 - 새 명령은 스물셋이다: 확인이 뒤따름 5, 자유 18. 명령이 아닌 새 동작은 12.1절의 `hbstudio.debug.start_or_continue` 하나다.
-- **등록**(구현 꾸러미가 적음). 묶음 A·B(UXR-RUN, UXR-TEST)의 여섯과 묶음 C(UXR-NAV)의 여덟 `hbstudio.show.search`, `hbstudio.editor.go_to_declaration`, `hbstudio.editor.find_references`, `hbstudio.project.find`, `hbstudio.editor.go_to_line`, `hbstudio.project.go_to_test`, `hbstudio.view.back`, `hbstudio.view.forward`는 등록되었다. 묶음 E(UXR-WORK)의 여섯 `hbstudio.area.maximize`, 패널을 옮기는 셋, `hbstudio.tab.reopen_closed`, `hbstudio.file.reload`는 등록되었다(앞의 넷은 셸이 하는 일을 조립이 등록한다, `hbs_shell.md`의 「꾸러미 UXR-WORK」). 남은 셋 `shell.tab.switcher`, `shell.tab.switcher_back`, `shell.tab.close_others`는 아직이다(`hbstudio.md`의 「꾸러미 UXR-WORK」).
+- **등록**(구현 꾸러미가 적음). 묶음 A·B(UXR-RUN, UXR-TEST)의 여섯과 묶음 C(UXR-NAV)의 여덟 `hbstudio.show.search`, `hbstudio.editor.go_to_declaration`, `hbstudio.editor.find_references`, `hbstudio.project.find`, `hbstudio.editor.go_to_line`, `hbstudio.project.go_to_test`, `hbstudio.view.back`, `hbstudio.view.forward`는 등록되었다. 묶음 E(UXR-WORK)의 여섯 `hbstudio.area.maximize`, 패널을 옮기는 셋, `hbstudio.tab.reopen_closed`, `hbstudio.file.reload`는 등록되었다(앞의 넷은 셸이 하는 일을 조립이 등록한다, `hbs_shell.md`의 「꾸러미 UXR-WORK」). 마지막 셋 `shell.tab.switcher`, `shell.tab.switcher_back`, `shell.tab.close_others`는 꾸러미 UXR-FIN2가 등록했다: 스물셋 모두 등록되었다.
 - id의 `shell.`과 `hbstudio.`은 이름일 뿐이고 정책을 정하지 않는다(5.2절). 어느 크레이트가 그 명령을 등록하는지는 구현 꾸러미가 정한다.
 - 문맥 메뉴의 항목(탐색 행의 `실행`, `디버그`, `결과로 가기` 같은 것)은 명령이 아니다. 그 행에 붙은 동작이고 키 편집기에 줄이 없다. 여는 키 `shift-f10`과 `menu`는 트리·목록·표에서 부품의 키다(고정, 8.1절의 뜻. `Editor` 문맥의 `editor.context_menu.open`은 지금처럼 기본 표의 묶음이다).
 
@@ -727,7 +727,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 |---|---|---|---|
 | `hbstudio.packs.test` | `팩: 고른 팩의 적합성 시험` / `Packs: Conformance test of the chosen pack` | 자유 | 팩 관리자를 보이고 고른 팩의 [적합성 시험]을 누른 것과 같다. 팩의 독립 시뮬레이터에 대어 보고 실제 장비와 포트를 열지 않는다. 아무것도 허용하지 않는다(`hbs_view_packs.md`의 「[적합성 시험]」) |
 
-- 새 명령은 하나다(자유). 등록된 명령은 141개다(확인이 뒤따름 12, 키 없음 3, 자유 126). 앞의 139개(12.9절)에 꾸러미 UXR-W3I의 `hbstudio.bench.permits`(`벤치: 무인 실행 허가 목록`, 자유)가 140번째다.
+- 새 명령은 하나다(자유). 등록된 명령은 141개다(확인이 뒤따름 12, 키 없음 3, 자유 126). 앞의 139개(12.9절)와 12.11절의 하나를 더한 수다.
 - **기본 키 없음.** Zed에 그 동작이 없다. 정책이 `키 없음`인 것이 아니다: 사람이 키 파일로 줄 수 있다. 새 기본 묶음은 없다.
 - **꺼지는 이유.** 목록에서 고른 팩도 대화상자에서 검사한 폴더도 없으면 `쓸 수 없음(고른 팩 없음)`, 그 밖에는 [적합성 시험]의 이유다. 대화상자의 칸에 친 검사하지 않은 폴더는 고른 팩이 아니다.
 - **패널의 항목.** 상세의 [폴더 검사], [다시 허용…]과 더 보기·문맥 메뉴의 `적합성 시험`은 명령이 아니라 그 패널의 단추다(12.6절의 문맥 메뉴 항목과 같은 뜻). 허용하는 명령은 없다.
@@ -803,3 +803,17 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 3 | 찾기 막대의 묶음이 칸의 글 칸 보호(`HbsTextInput`의 `NoAction`)보다 먼저 도는 길(같은 깊이의 등록 차례, 또는 칸 요소의 문맥) | KEY-G3. 둘 다다: 칸의 요소가 `HbsTextInput`과 함께 `HbsFindBar`와 제 이름을 갖고, 키트가 글 칸의 편집 키 보호를 앱 묶음보다 **앞에** 등록한다(조합 보호는 뒤). 같은 깊이에서 찾기 막대의 묶음이 이긴다([hbs_ui.md](hbs_ui.md)의 KEY-C 절 1·3). 시험은 키트의 `tests/editor/keys.rs`(표 2의 줄마다)와 `tests/editor/rebind.rs` |
 | 4 | 녹화 칸이 앱의 묶음을 막는 길(`App::intercept_keystrokes`)이 잠긴 키를 지나게 하고, 그 키가 설정 창의 대화 상자 층에서 포커스 경로의 `HbsSettings`로 잠긴 묶음에 닿는가(6절) | KEY-G2(별도 검토: 안전 렌즈). 닿는다: 가로채기가 그 키만 멈추지 않고, 녹화 창이 뿌리(`HbsSettings`) 안의 층이다. 시험은 조립의 `key_g2::the_locked_key_runs_once_while_a_key_is_recorded`(`hbs_view_settings.md`의 「꾸러미 KEY-G2」 7) |
 | 5 | 실제 키보드에서 녹화 창이 시스템 키(`alt-f4`, `alt-space`, Windows 키)를 받는 모양. 창 없는 시험으로 알 수 없다: 소유자 확인 필요 | KEY-G2 |
+
+### 12.11 물결 3 묶음 I의 명령 (꾸러미 UXR-W3I, 계약 변경 UXR-C4)
+
+결정은 [ADR 0072](../adr/0072-ui-review-wave-3.md)의 결정 1, 화면의 규칙은 [ux.md](../spec/ux.md) 2.3절 「무인 실행 허가의 목록」이다. 명령의 문맥은 `Shell`이다. 12.2절의 표에 더해지는 줄이다.
+
+| id | 제목 | 정책 | 근거(그 명령의 계약) |
+|---|---|---|---|
+| `hbstudio.bench.permits` | `벤치: 무인 실행 허가 목록` / `Bench: Unattended permits` | 자유 | 이 PC의 무인 실행 허가를 엔진이 읽어 대화 상자에 보인다. 목록을 여는 것은 허가를 주거나 거두지 않고 무장과 실행을 바꾸지 않는다(`hbs_view_bench.md`의 「꾸러미 UXR-W3I」) |
+
+- 새 명령은 하나다(자유). 등록된 명령의 140번째이고 전체는 12.10절의 141개다.
+- **기본 키 없음.** Zed에 그 동작이 없다. 정책이 `키 없음`인 것이 아니다: 사람이 키 파일로 줄 수 있다. 새 기본 묶음은 없다.
+- **거두기는 명령이 아니다.** 목록의 행 단추 [거두기]이고 셸의 물음을 거친다. 그래서 키 편집기에 줄이 없고 키를 줄 길이 없다(조립의 시험 `no_command_and_so_no_key_revokes_a_permit`). 허가 주기(`벤치: 무인 실행 허가`)의 정책 `키 없음`은 그대로다.
+- **자리.** 메뉴 Bench, 벤치 패널 머리의 더 보기, 팔레트다.
+- **AI 조작.** 목록에도 거두기에도 도구가 없다(`hbs_control_mcp.md`의 「계약 변경 UXR-C4」).

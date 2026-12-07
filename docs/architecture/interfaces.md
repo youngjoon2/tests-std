@@ -267,23 +267,23 @@
 
 ### 3.15 UI/UX 리뷰 물결 3: 첫 벤치 흐름과 허가, 디버그 깊이, AI 검토·조작, 팩 관리 ([ADR 0072](../adr/0072-ui-review-wave-3.md))
 
-새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 UXR-C4가 썼다(문서만: 골격과 fixture가 없다). 손 기준은 구현 꾸러미가 계약 글대로 `fixtures/s16/`에 손으로 쓴다. `PROTOCOL`(1), `CONTROL_PROTOCOL`(1), `RECORD_VERSION`은 오르지 않는다: 전송은 더하기만이고 기록의 줄은 바뀌지 않는다.
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 UXR-C4가 썼고 꾸러미 UXR-W3H~UXR-W3O와 UXR-T1이 구현했다(2026-12-07~08). 손 기준은 구현 꾸러미가 계약 글대로 손으로 쓴 `fixtures/s16/`이다. 실장비와 실제 AI 에이전트로는 확인하지 않았다. `PROTOCOL`(1), `CONTROL_PROTOCOL`(1), `RECORD_VERSION`은 오르지 않는다: 전송은 더하기만이고 기록의 줄은 바뀌지 않는다.
 
 | 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 33c, 33d, 39 곁의 제어 통로(5단계에 동결한 디버그·수동·팩 관리) | `run.debug_start`의 `values`, 들여다보기의 `bindings`·`bindings_omitted`·`stopped_by`, `bench.manual`의 `values`와 답의 `readings`, 새 메서드 `permit.manage`(`list`, `revoke`), `pack.manage`의 작업 `template`·`test`와 검사 결과의 `changes`·`changes_omitted`·`conformance` | `hbs_wire`, `hbs_engine_client` | [hbs_wire.md](../interfaces/hbs_wire.md)의 「UXR-C4」, [hbs_engine_client.md](../interfaces/hbs_engine_client.md)의 「계약 변경 UXR-C4」 | 계약만(UXR-C4). 코덱과 클라이언트는 물결 3의 묶음 H, I, J, L, O. 동결은 그 구현과 손 기준 뒤에 정한다 |
-| 21, 39의 디버그 제어 | 멈춤의 `Inspection`에 이름(`bindings`)과 멈춘 까닭(`stopped_by`) | `hbs_engine` | [hbs_engine.md](../interfaces/hbs_engine.md)의 「UXR-C4」 | 계약만. 구현은 묶음 J(P3-N2 뒤, 별도 검토) |
-| 54 | 꺼 둔 중단점(`Breakpoint::Off`, `Resolution::Off`), 걸을 것의 차례의 둘째가 열린 기록 걷기 | `hbs_debug` | [hbs_debug.md](../interfaces/hbs_debug.md)의 「계약 변경 UXR-C4」 | 계약만. 구현은 묶음 M과 K |
-| 19, 53 | 바뀌지 않는다. 새 화면이 기대는 기록의 사실을 적었다 | `hbs_record` | [hbs_record.md](../interfaces/hbs_record.md)의 「계약 변경 UXR-C4」 | 계약만 |
-| 36, 37의 Station | 이 PC의 허가 목록과 거두기 요청, 수동 결과의 목록, 콘솔의 밀려난 줄 수, 팩의 새 작업을 옮김 | `hbs_station` | [hbs_station.md](../interfaces/hbs_station.md)의 「계약 변경 UXR-C4」 | 계약만. 구현은 묶음 I, L, H, O |
-| 16, 23 | 벤치 설정 마법사가 쓰는 두 층의 키와 성질(표면과 복호는 그대로) | `hbs_bench`(쓰는 것은 `hbs_workspace`) | [hbs_bench.md](../interfaces/hbs_bench.md)의 「계약 변경 UXR-C4」 | 계약만. 구현은 묶음 H(별도 검토: 안전 렌즈) |
-| 32b, 34 | 앱의 적합성 시험은 명령줄과 같은 러너와 같은 기한(표면은 그대로) | `hbs_link`(부르는 것은 `hbs_cli`) | [hbs_link.md](../interfaces/hbs_link.md)의 「계약 변경 UXR-C4」 | 계약만. 구현은 묶음 O(P3-N4 뒤) |
-| 59 | 동작 표는 서른다섯 그대로. 사람만에 허가 거두기, 템플릿 두기, 장비 더하기. 적합성 시험과 새 화면 명령은 도구 없음. `set_breakpoint`와 꺼 둔 중단점 | `hbs_control_mcp`(표면은 그대로) | [hbs_control_mcp.md](../interfaces/hbs_control_mcp.md)의 「계약 변경 UXR-C4」 | 계약만 |
-| 42의 뷰, 팩 관리자 | 검토의 선택·목록 줄·원문으로 가기·모두 거절의 물음, 대화의 기다리는 카드로 가기·끊긴 세션의 기록·닫은 대화, 팩의 검사에서 허용까지·바뀐 파일·적합성 시험 | `hbs_view_review`, `hbs_view_conversation`, `hbs_view_packs` | 각 문서의 「계약 변경 UXR-C4」 | 계약만. 구현은 묶음 N, O |
+| 33c, 33d, 39 곁의 제어 통로(5단계에 동결한 디버그·수동·팩 관리) | `run.debug_start`의 `values`, 들여다보기의 `bindings`·`bindings_omitted`·`stopped_by`, `bench.manual`의 `values`와 답의 `readings`, 새 메서드 `permit.manage`(`list`, `revoke`), `pack.manage`의 작업 `template`·`test`와 검사 결과의 `changes`·`changes_omitted`·`conformance` | `hbs_wire`, `hbs_engine_client` | [hbs_wire.md](../interfaces/hbs_wire.md)의 「UXR-C4」, [hbs_engine_client.md](../interfaces/hbs_engine_client.md)의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3H, UXR-W3I, UXR-W3J, UXR-W3L, UXR-W3O). 동결은 아직이고 주도 세션이 정한다 |
+| 21, 39의 디버그 제어 | 멈춤의 `Inspection`에 이름(`bindings`)과 멈춘 까닭(`stopped_by`) | `hbs_engine` | [hbs_engine.md](../interfaces/hbs_engine.md)의 「UXR-C4」 | 구현됨(UXR-W3J, 별도 검토와 수정 회차 둘) |
+| 54 | 꺼 둔 중단점(`Breakpoint::Off`, `Resolution::Off`), 걸을 것의 차례의 둘째가 열린 기록 걷기 | `hbs_debug` | [hbs_debug.md](../interfaces/hbs_debug.md)의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3M, UXR-W3K) |
+| 19, 53 | 바뀌지 않는다. 새 화면이 기대는 기록의 사실을 적었다 | `hbs_record` | [hbs_record.md](../interfaces/hbs_record.md)의 「계약 변경 UXR-C4」 | 바뀐 것 없음 |
+| 36, 37의 Station | 이 PC의 허가 목록과 거두기 요청, 수동 결과의 목록, 콘솔의 밀려난 줄 수, 팩의 새 작업을 옮김 | `hbs_station` | [hbs_station.md](../interfaces/hbs_station.md)의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3I, UXR-W3L. 팩의 새 작업은 표면이 그대로다) |
+| 16, 23 | 벤치 설정 마법사가 쓰는 두 층의 키와 성질(표면과 복호는 그대로) | `hbs_bench`(쓰는 것은 `hbs_workspace`) | [hbs_bench.md](../interfaces/hbs_bench.md)의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3H, 별도 검토: 안전 렌즈) |
+| 32b, 34 | 앱의 적합성 시험은 명령줄과 같은 러너와 같은 기한. 실패의 글과 노트는 두 언어 | `hbs_link`(부르는 것은 `hbs_cli`) | [hbs_link.md](../interfaces/hbs_link.md)의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3O, 별도 검토: 안전 렌즈) |
+| 59 | 동작 표는 서른다섯 그대로. 사람만에 허가 거두기, 템플릿 두기, 장비 더하기. 적합성 시험과 새 화면 명령은 도구 없음. `set_breakpoint`와 꺼 둔 중단점 | `hbs_control_mcp`(표면은 그대로) | [hbs_control_mcp.md](../interfaces/hbs_control_mcp.md)의 「계약 변경 UXR-C4」 | 그대로임을 시험이 본다(UXR-W3I, UXR-W3N, UXR-W3O) |
+| 42의 뷰, 팩 관리자 | 검토의 선택·목록 줄·원문으로 가기·모두 거절의 물음, 대화의 기다리는 카드로 가기·끊긴 세션의 기록·닫은 대화, 팩의 검사에서 허용까지·바뀐 파일·적합성 시험 | `hbs_view_review`, `hbs_view_conversation`, `hbs_view_packs` | 각 문서의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3N, UXR-W3O) |
 
-- 이 꾸러미의 범위 밖이라 계약 글이 아직 없는 크레이트: `hbs_workspace`(마법사의 글과 편집안, 프로젝트 UI 상태의 중단점), `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_monitor`, `hbs_view_source`, `hbs_view_settings`, `hbs_runs`, `hbs_keymap`(새 명령과 `review.reject_all`의 정책), `hbs_machine_store`(허가 지우기, 허용 기록의 파일별 다이제스트), `hbs_cli`(호스트), `hbs_assist`(닫은 대화의 보관, 끊긴 세션의 스냅샷), `hbs_schema`(새 낱말 둘), `hbstudio`. 그 일을 맡은 구현 꾸러미가 `ux.md`와 위 문서를 근거로 쓴다. 고칠 줄의 목록은 꾸러미 UXR-C4의 보고에 있다.
-- 엔진·전송·호스트를 고치는 묶음(H의 `template`, I, J, L의 `readings`, O)은 3.14절의 구현 꾸러미(P3-N2, P3-N3, P3-N4, P3-N6)와 같은 크레이트를 고친다. 그 꾸러미들이 병합된 뒤에 자른다. P3-C4(제어 통로, 비밀 저장소, `ux.md` 3절의 낱말)가 민감한 값의 표지를 정하므로, 묶음 J의 `sensitive`의 화면 낱말은 그 계약의 것을 쓴다.
-- 화면과 모델만 고치는 묶음(K 기록 걷기, M 중단점, N 검토와 대화)은 3단계 엔진 꾸러미와 겹치지 않는다.
+- 계약 변경 UXR-C4가 글을 두지 않은 크레이트(`hbs_workspace`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_monitor`, `hbs_view_source`, `hbs_view_settings`, `hbs_runs`, `hbs_keymap`, `hbs_machine_store`, `hbs_cli`, `hbs_assist`, `hbs_schema`, `hbstudio`)의 글은 그 일을 맡은 구현 꾸러미가 각 문서의 「꾸러미 UXR-W3…」와 「꾸러미 UXR-T1」 절에 썼다.
+- 3.14절의 구현 꾸러미(P3-N2, P3-N3, P3-N4, P3-N6)와 같은 크레이트를 고쳤다. 그 꾸러미들은 물결 3이 든 main에서 시작한다. P3-C4(제어 통로, 비밀 저장소, `ux.md` 3절의 낱말)가 민감한 값의 표지를 정하면 멈춘 자리의 이름의 `sensitive`도 그 낱말을 쓴다.
+
 ## 4. 유지한 계약의 보장
 
 피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 3단계 끝에 지웠다(원천은 태그 `pre-pivot`). 6단계가 가져온 셋은 3장의 새 계약으로 다시 썼다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.
