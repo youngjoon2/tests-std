@@ -269,23 +269,11 @@ impl Assembly {
     /// settings window's field and is written as typed; a window closed without a choice changes
     /// nothing. The app does not look the path up, run it, or read PATH.
     pub(super) fn agent_path_window(&mut self, key: SettingKey, cx: &mut Context<Self>) {
-        let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(
-            self.parts.look().language,
-            hbs_ui::path_window::PathChoice::File,
-        ));
+        let answer = self.one_file_window(cx);
         cx.spawn(async move |this, cx| {
-            let chosen = match answer.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
-                Ok(Ok(None)) => None,
-                Ok(Err(_)) => Some(Err(UiPhrase::new(
-                    "the system path window failed",
-                    "시스템 경로 창이 실패함",
-                ))),
-                Err(_) => Some(Err(UiPhrase::new(
-                    "the system path window gave no answer",
-                    "시스템 경로 창이 답하지 않음",
-                ))),
-            };
+            let chosen = answer
+                .await
+                .map(|chosen| chosen.map_err(|(english, korean)| UiPhrase::new(english, korean)));
             // `Err` only when the assembly is gone: nothing is left to take the path.
             let _ = this.update(cx, |this, cx| match chosen {
                 None => {}

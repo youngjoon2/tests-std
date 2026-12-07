@@ -277,25 +277,9 @@ impl Assembly {
         name: hbs_schema::Name,
         cx: &mut Context<Self>,
     ) {
-        let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(
-            self.parts.look().language,
-            hbs_ui::path_window::PathChoice::File,
-        ));
+        let answer = self.one_file_window(cx);
         cx.spawn(async move |this, cx| {
-            // The window's failure is said in the window's language: the platform's own text of
-            // it is in one language and is not shown (FX-START report).
-            let chosen = match answer.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
-                Ok(Ok(None)) => None,
-                Ok(Err(_)) => Some(Err((
-                    "the system path window failed",
-                    "시스템 경로 창이 실패함",
-                ))),
-                Err(_) => Some(Err((
-                    "the system path window gave no answer",
-                    "시스템 경로 창이 답하지 않음",
-                ))),
-            };
+            let chosen = answer.await;
             // `Err` only when the assembly is gone: nothing is left to take the file.
             let _ = this.update(cx, |this, cx| match chosen {
                 Some(Ok(path)) => {
@@ -320,6 +304,36 @@ impl Assembly {
             });
         })
         .detach();
+    }
+    /// The system's open window for one file (the image of the run settings; an agent path of
+    /// the settings window, package UXR-W3N): the chosen path, nothing for a window closed
+    /// without a choice, or why the window failed in both languages. The window's failure is
+    /// said in the window's language: the platform's own text of it is in one language and is
+    /// not shown (FX-START report).
+    pub(super) fn one_file_window(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl std::future::Future<
+        Output = Option<Result<std::path::PathBuf, (&'static str, &'static str)>>,
+    > + use<> {
+        let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(
+            self.parts.look().language,
+            hbs_ui::path_window::PathChoice::File,
+        ));
+        async move {
+            match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
+                Ok(Ok(None)) => None,
+                Ok(Err(_)) => Some(Err((
+                    "the system path window failed",
+                    "시스템 경로 창이 실패함",
+                ))),
+                Err(_) => Some(Err((
+                    "the system path window gave no answer",
+                    "시스템 경로 창이 답하지 않음",
+                ))),
+            }
+        }
     }
     fn close_run_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(shell) = self.shell.clone() else {

@@ -364,31 +364,31 @@ pub const GO_TO_SOURCE: hbs_ui::UiPhrase =
 /// at 1.
 pub fn reject_all_question(fragments: usize, new_files: usize) -> [gpui::SharedString; 2] {
     [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
-        let rows = (fragments > 0).then(|| {
-            let noun = hbs_ui::english_noun(fragments, "fragment", "fragments");
-            hbs_ui::ui_format!(lang, "{fragments} {noun}", "조각 {fragments}개")
-        });
-        let files = (new_files > 0).then(|| {
-            let noun = hbs_ui::english_noun(new_files, "new file", "new files");
-            hbs_ui::ui_format!(lang, "{new_files} {noun}", "새 파일 {new_files}개")
-        });
-        let what = match (rows, files) {
-            (Some(rows), Some(files)) => {
-                hbs_ui::ui_format!(lang, "{rows} and {files}", "{rows}와 {files}")
-            }
-            (Some(one), None) | (None, Some(one)) => one,
-            (None, None) => String::new(),
-        };
+        let rows = hbs_ui::english_noun(fragments, "fragment", "fragments");
+        let files = hbs_ui::english_noun(new_files, "new file", "new files");
         let verb = if fragments + new_files == 1 {
             "is"
         } else {
             "are"
         };
-        hbs_ui::ui_format!(
-            lang,
-            "{what} {verb} discarded. This cannot be undone.",
-            "{what}를 버린다. 되돌릴 수 없다."
-        )
+        let (n, m) = (fragments, new_files);
+        match (n > 0, m > 0) {
+            (true, true) => hbs_ui::ui_format!(
+                lang,
+                "{n} {rows} and {m} {files} {verb} discarded. This cannot be undone.",
+                "조각 {n}개와 새 파일 {m}개를 버린다. 되돌릴 수 없다."
+            ),
+            (false, true) => hbs_ui::ui_format!(
+                lang,
+                "{m} {files} {verb} discarded. This cannot be undone.",
+                "새 파일 {m}개를 버린다. 되돌릴 수 없다."
+            ),
+            _ => hbs_ui::ui_format!(
+                lang,
+                "{n} {rows} {verb} discarded. This cannot be undone.",
+                "조각 {n}개를 버린다. 되돌릴 수 없다."
+            ),
+        }
         .into()
     })
 }
