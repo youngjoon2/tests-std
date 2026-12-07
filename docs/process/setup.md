@@ -172,7 +172,7 @@ hook이 막으면 건너뛰지 않는다. 틀린 곳에서 커밋하려던 것�
 
 ## 6. 빌드 토큰과 디스크 문턱
 
-운영 배치(0절)에서 cargo를 도는 일은 모든 worktree를 합쳐 둘까지다. gate의 cargo 단계와 `tools\cargo.ps1`·`tools\cargo.cmd`가 빌드 자리를 잡고, 끝나면 놓는다. 이 PC의 이 규칙은 그대로다.
+운영 배치(0절)에서 cargo를 도는 일은 모든 worktree를 합쳐 둘까지다. gate의 cargo 단계와 `tools\cargo.ps1`·`tools\cargo.cmd`가 빌드 자리를 잡고, 끝나면 놓는다. 이 PC의 이 규칙은 그대로다. 전체 gate가 도는 동안에는 자리가 비어 있어도 다른 worktree에서 새 cargo를 시작하지 않는다([ADR 0074](../adr/0074-quiet-full-gate.md), [lead.md](lead.md) 10절). 도구는 이것을 막지 않는다.
 
 - 운영 배치 밖(클론, 압축 묶음)에서 `tools\cargo.ps1`·`tools\cargo.cmd`는 `not the multi-worktree arrangement (<이유>)` 한 줄을 찍고 cargo를 인자 그대로 돌린다. 빌드 자리, 디스크 문턱, `-j 4`, `CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`이 없다. 거부하는 것은 인자 없음, 첫 인자의 `+툴체인`, `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`뿐이다. `cargo.cmd`는 그때 도우미를 짓지 않는다.
 - `.cargo\config.toml`은 작업 수를 정하지 않는다(ONB-1 앞에는 `[build] jobs = 2`였다). 그래서 `cargo build`를 그대로 쓰면 cargo가 PC에 맞는 기본값으로 돈다. 이 PC에서는 cargo를 토큰 스크립트로만 돌리므로 작업 수는 4다([ADR 0073](../adr/0073-faster-package-checks.md). 그 앞에는 2였다).
