@@ -16,14 +16,16 @@
 //! handle and waits on it.
 //!
 //! Layouts and constants: Microsoft Learn, `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`,
-//! `JOBOBJECT_BASIC_PROCESS_ID_LIST`, `THREADENTRY32`, `QueryInformationJobObject`,
-//! `IsProcessInJob`, `TerminateProcess`, `CreateToolhelp32Snapshot`, `ResumeThread`.
+//! `JOBOBJECT_BASIC_PROCESS_ID_LIST`, `PSS_THREAD_ENTRY`, `QueryInformationJobObject`,
+//! `IsProcessInJob`, `TerminateProcess`, `PssCaptureSnapshot`, `PssWalkSnapshot`,
+//! `GetProcessIdOfThread`, `ResumeThread`.
 
 use std::{
     ffi::c_void,
     fmt, io,
     mem::size_of,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
+    process::Child,
     ptr,
     time::{Duration, Instant},
 };
@@ -45,7 +47,9 @@ const SYNCHRONIZE: u32 = 0x0010_0000;
 const PROCESS_TERMINATE: u32 = 0x0000_0001;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x0000_1000;
 const THREAD_SUSPEND_RESUME: u32 = 0x0000_0002;
-const TH32CS_SNAPTHREAD: u32 = 0x0000_0004;
+const THREAD_QUERY_LIMITED_INFORMATION: u32 = 0x0000_0800;
+const PSS_CAPTURE_THREADS: u32 = 0x0000_0080;
+const PSS_WALK_THREADS: i32 = 3;
 const WAIT_OBJECT_0: u32 = 0x0000_0000;
 const WAIT_TIMEOUT: u32 = 0x0000_0102;
 /// The longest single wait; `0xFFFF_FFFF` would be `INFINITE`.
@@ -53,8 +57,8 @@ const LONGEST_WAIT_MS: u32 = 0xFFFF_FFFE;
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_INVALID_PARAMETER: i32 = 87;
 const ERROR_MORE_DATA: i32 = 234;
-/// `INVALID_HANDLE_VALUE`, the failure value of `CreateToolhelp32Snapshot`.
-const INVALID_HANDLE_VALUE: isize = -1;
+const ERROR_SUCCESS: u32 = 0;
+const ERROR_NO_MORE_ITEMS: u32 = 259;
 
 #[repr(C)]
 #[derive(Default)]
@@ -81,21 +85,37 @@ struct ExtendedLimits {
     peak_job_memory: usize,
 }
 
+/// `FILETIME`: two `u32` halves.
+type FileTime = [u32; 2];
+
+/// `PSS_THREAD_ENTRY`. Only the identifier and the suspend count are read; the other fields
+/// place them.
 #[repr(C)]
-#[derive(Default)]
 struct ThreadEntry {
-    size: u32,
-    usage: u32,
+    exit_status: u32,
+    teb: usize,
+    process_id: u32,
     thread_id: u32,
-    owner_process_id: u32,
+    affinity: usize,
+    priority: i32,
     base_priority: i32,
-    delta_priority: i32,
-    flags: u32,
+    last_syscall_argument: usize,
+    last_syscall_number: u16,
+    created: FileTime,
+    exited: FileTime,
+    kernel_time: FileTime,
+    user_time: FileTime,
+    start_address: usize,
+    captured: FileTime,
+    flags: i32,
+    suspend_count: u16,
+    context_size: u16,
+    context: usize,
 }
 
 const EXTENDED_LIMITS_SIZE: u32 = size_of::<ExtendedLimits>() as u32;
 const THREAD_ENTRY_SIZE: u32 = size_of::<ThreadEntry>() as u32;
-const _: () = assert!(size_of::<ThreadEntry>() == 28);
+const _: () = assert!(size_of::<ThreadEntry>() == 120);
 /// `JOBOBJECT_BASIC_PROCESS_ID_LIST` is two `u32` counts followed by `usize` identifiers. On this
 /// 64-bit target the two counts fill exactly the first `usize`, so a list is read into a `usize`
 /// buffer: the counts in slot 0, the identifiers from slot 1 on.
@@ -117,9 +137,24 @@ unsafe extern "system" {
     fn OpenProcess(access: u32, inherit: Bool, process_id: u32) -> Handle;
     fn TerminateProcess(process: Handle, exit_code: u32) -> Bool;
     fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
-    fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> Handle;
-    fn Thread32First(snapshot: Handle, entry: *mut ThreadEntry) -> Bool;
-    fn Thread32Next(snapshot: Handle, entry: *mut ThreadEntry) -> Bool;
+    fn GetCurrentProcess() -> Handle;
+    fn PssCaptureSnapshot(
+        process: Handle,
+        flags: u32,
+        context_flags: u32,
+        snapshot: *mut Handle,
+    ) -> u32;
+    fn PssFreeSnapshot(process: Handle, snapshot: Handle) -> u32;
+    fn PssWalkMarkerCreate(allocator: *const c_void, marker: *mut Handle) -> u32;
+    fn PssWalkMarkerFree(marker: Handle) -> u32;
+    fn PssWalkSnapshot(
+        snapshot: Handle,
+        class: i32,
+        marker: Handle,
+        buffer: *mut c_void,
+        length: u32,
+    ) -> u32;
+    fn GetProcessIdOfThread(thread: Handle) -> u32;
     fn OpenThread(access: u32, inherit: Bool, thread_id: u32) -> Handle;
     fn ResumeThread(thread: Handle) -> u32;
 }
@@ -462,47 +497,159 @@ pub(crate) fn wait_process(process: RawHandle, deadline: Instant) -> io::Result<
     }
 }
 
-/// Resumes the initial thread of a process created with `CREATE_SUSPENDED`.
-///
-/// `std::process::Child` does not keep the thread handle, so the thread is found in a thread
-/// snapshot by its owner process; only that one thread is opened.
-pub(crate) fn resume_initial_thread(pid: u32) -> io::Result<()> {
-    // SAFETY: the snapshot and thread handles are owned below; the entry has the documented
-    // layout and its size field is set before the first call.
-    unsafe {
-        let raw = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        if raw as isize == INVALID_HANDLE_VALUE || raw.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let snapshot = OwnedHandle::from_raw_handle(raw);
-        let mut entry = ThreadEntry {
-            size: THREAD_ENTRY_SIZE,
-            ..ThreadEntry::default()
+/// A process snapshot of the threads of one process. It copies no memory of that process.
+struct ThreadSnapshot(Handle);
+
+impl ThreadSnapshot {
+    fn of(child: &Child) -> io::Result<ThreadSnapshot> {
+        let mut snapshot = ptr::null_mut();
+        // SAFETY: `child` owns the handle Windows gave its creator, which has every right; the
+        // output is a snapshot handle.
+        succeeded(unsafe {
+            PssCaptureSnapshot(child.as_raw_handle(), PSS_CAPTURE_THREADS, 0, &mut snapshot)
+        })?;
+        Ok(ThreadSnapshot(snapshot))
+    }
+}
+
+impl Drop for ThreadSnapshot {
+    fn drop(&mut self) {
+        // SAFETY: the snapshot belongs to this process and is freed once. As with a closed
+        // handle, a drop has nobody to tell of a failure.
+        unsafe { PssFreeSnapshot(GetCurrentProcess(), self.0) };
+    }
+}
+
+/// The position of a walk through a snapshot.
+struct WalkMarker(Handle);
+
+impl WalkMarker {
+    fn new() -> io::Result<WalkMarker> {
+        let mut marker = ptr::null_mut();
+        // SAFETY: a null allocator asks for the default one; the output is a marker.
+        succeeded(unsafe { PssWalkMarkerCreate(ptr::null(), &mut marker) })?;
+        Ok(WalkMarker(marker))
+    }
+}
+
+impl Drop for WalkMarker {
+    fn drop(&mut self) {
+        // SAFETY: the marker is this value's own and freed once (as above).
+        unsafe { PssWalkMarkerFree(self.0) };
+    }
+}
+
+/// The Pss functions return their error instead of setting the last one.
+fn succeeded(status: u32) -> io::Result<()> {
+    if status == ERROR_SUCCESS {
+        return Ok(());
+    }
+    Err(io::Error::from_raw_os_error(i32::from_ne_bytes(
+        status.to_ne_bytes(),
+    )))
+}
+
+/// A thread of a child, as its snapshot saw it.
+pub(crate) struct ChildThread {
+    pub(crate) id: u32,
+    pub(crate) suspended: bool,
+}
+
+/// The threads of `child` and of no other process. The cost follows that one process, not the
+/// threads that run on the PC.
+pub(crate) fn child_threads(child: &Child) -> io::Result<Vec<ChildThread>> {
+    let snapshot = ThreadSnapshot::of(child)?;
+    let marker = WalkMarker::new()?;
+    let mut threads = Vec::new();
+    loop {
+        let mut entry = std::mem::MaybeUninit::<ThreadEntry>::uninit();
+        // SAFETY: the snapshot and the marker are open; the buffer has the documented layout
+        // and the length passed.
+        let status = unsafe {
+            PssWalkSnapshot(
+                snapshot.0,
+                PSS_WALK_THREADS,
+                marker.0,
+                entry.as_mut_ptr().cast(),
+                THREAD_ENTRY_SIZE,
+            )
         };
-        if Thread32First(snapshot.as_raw_handle(), &mut entry) == 0 {
+        if status == ERROR_NO_MORE_ITEMS {
+            return Ok(threads);
+        }
+        succeeded(status)?;
+        // SAFETY: a successful walk wrote one whole entry.
+        let entry = unsafe { entry.assume_init() };
+        threads.push(ChildThread {
+            id: entry.thread_id,
+            suspended: entry.suspend_count > 0,
+        });
+    }
+}
+
+/// Resumes the thread `id` of `child`, which must be suspended.
+pub(crate) fn resume_thread(child: &Child, id: u32) -> io::Result<()> {
+    // SAFETY: the opened handle is owned below and has the rights each call needs.
+    unsafe {
+        let raw = OpenThread(
+            THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+            0,
+            id,
+        );
+        if raw.is_null() {
             return Err(io::Error::last_os_error());
         }
-        loop {
-            if entry.owner_process_id == pid {
-                let raw = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.thread_id);
-                if raw.is_null() {
-                    return Err(io::Error::last_os_error());
-                }
-                let thread = OwnedHandle::from_raw_handle(raw);
-                if ResumeThread(thread.as_raw_handle()) == u32::MAX {
-                    return Err(io::Error::last_os_error());
-                }
-                return Ok(());
+        let thread = OwnedHandle::from_raw_handle(raw);
+        // A thread that is gone frees its identifier for a thread of any process. The open
+        // handle names one thread for good, and the child's own identifier stays its own while
+        // `child` holds its handle.
+        match GetProcessIdOfThread(thread.as_raw_handle()) {
+            0 => return Err(io::Error::last_os_error()),
+            owner if owner != child.id() => {
+                return Err(io::Error::other(format!(
+                    "thread {id} is not a thread of process {}",
+                    child.id()
+                )));
             }
-            if Thread32Next(snapshot.as_raw_handle(), &mut entry) == 0 {
-                let error = io::Error::last_os_error();
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!("no thread of process {pid} in the thread snapshot: {error}"),
-                ));
-            }
+            _ => {}
+        }
+        match ResumeThread(thread.as_raw_handle()) {
+            u32::MAX => Err(io::Error::last_os_error()),
+            0 => Err(io::Error::other(format!("thread {id} was not suspended"))),
+            _ => Ok(()),
         }
     }
+}
+
+/// Resumes the thread a child created with `CREATE_SUSPENDED` waits on.
+///
+/// `std::process::Child` does not give that thread's handle, so it is found among the child's
+/// own threads. A child without a suspended thread did not wait: an error, not a start.
+fn resume_initial_thread(child: &Child) -> io::Result<()> {
+    let waiting = child_threads(child)?
+        .into_iter()
+        .find(|thread| thread.suspended)
+        .ok_or_else(|| {
+            io::Error::other(format!("process {} has no suspended thread", child.id()))
+        })?;
+    resume_thread(child, waiting.id)
+}
+
+/// Lets a child created with `CREATE_SUSPENDED` run, once `join` made it a member of its job.
+/// When either fails, only this child, which has not run, is ended and waited for; the error
+/// says so.
+pub(crate) fn start_suspended(
+    child: &mut Child,
+    join: impl FnOnce(&Child) -> io::Result<()>,
+) -> io::Result<()> {
+    let Err(error) = join(child).and_then(|()| resume_initial_thread(child)) else {
+        return Ok(());
+    };
+    let cleanup = child.kill().and_then(|()| child.wait());
+    Err(io::Error::new(
+        error.kind(),
+        format!("{error}; it was ended ({cleanup:?})"),
+    ))
 }
 
 #[cfg(test)]

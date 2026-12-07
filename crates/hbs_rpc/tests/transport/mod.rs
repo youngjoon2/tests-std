@@ -117,58 +117,64 @@ fn argv_unicode_environment_and_hidden_console() {
         return;
     }
     test(async {
-        // AC1-5: WU-1..4, WU-9.
-        let mut launch = spec("echo", Termination::Cooperative);
-        let folder = launch.cwd.join("한글 공백 🦀");
-        std::fs::create_dir(&folder).unwrap();
-        let exe = folder.join("대역 실행.exe");
-        std::fs::copy(&launch.executable, &exe).unwrap();
-        launch.executable = exe.clone();
-        launch.cwd = folder.clone();
-        let arguments = [
-            "fixture entry.js",
-            "a b",
-            "a\"b",
-            "ends\\",
-            "two\\\\\"quotes",
-            "",
-            "한글",
-            "🦀",
-            "% & | ^ ! < > ; =",
-        ];
-        launch.args.extend(arguments.iter().map(|s| (*s).into()));
-        env(&mut launch, "RPC_FIXTURE_한글", "값 🦀 공백");
-        let output = run(launch).await.unwrap();
-        assert_eq!(output.exit.code, Some(0));
-        assert!(output.stderr.is_empty());
-        assert!(output.stdout.starts_with(PRELUDE));
-        let value: serde_json::Value =
-            serde_json::from_slice(&output.stdout[PRELUDE.len()..]).unwrap();
-        assert_eq!(value["args"], serde_json::json!(arguments));
-        assert_eq!(
-            std::path::PathBuf::from(value["executable"].as_str().unwrap())
-                .canonicalize()
-                .unwrap(),
-            exe
-        );
-        assert_eq!(
-            std::path::PathBuf::from(value["cwd"].as_str().unwrap())
-                .canonicalize()
-                .unwrap(),
-            folder
-        );
-        assert_eq!(value["console"], false);
-        let environment = value["environment"].as_object().unwrap();
-        assert_eq!(environment["RPC_FIXTURE_한글"], "값 🦀 공백");
-        assert_eq!(environment["RPC_FIXTURE_MODE"], "echo");
-        // Rust/Windows may include SYSTEMROOT even with env_clear; freeze the actual
-        // observed behavior after the first gate instead of accepting arbitrary keys.
-        let extra: Vec<_> = environment
-            .keys()
-            .filter(|k| !k.starts_with("RPC_FIXTURE_"))
-            .cloned()
-            .collect();
-        assert_eq!(extra, Vec::<String>::new());
+        // AC1-5: WU-1..4, WU-9. Every policy hands them over alike.
+        for policy in [
+            Termination::Cooperative,
+            Termination::OwnedTree,
+            Termination::SafeOnEof,
+        ] {
+            let mut launch = spec("echo", policy);
+            let folder = launch.cwd.join("한글 공백 🦀");
+            std::fs::create_dir(&folder).unwrap();
+            let exe = folder.join("대역 실행.exe");
+            std::fs::copy(&launch.executable, &exe).unwrap();
+            launch.executable = exe.clone();
+            launch.cwd = folder.clone();
+            let arguments = [
+                "fixture entry.js",
+                "a b",
+                "a\"b",
+                "ends\\",
+                "two\\\\\"quotes",
+                "",
+                "한글",
+                "🦀",
+                "% & | ^ ! < > ; =",
+            ];
+            launch.args.extend(arguments.iter().map(|s| (*s).into()));
+            env(&mut launch, "RPC_FIXTURE_한글", "값 🦀 공백");
+            let output = run(launch).await.unwrap();
+            assert_eq!(output.exit.code, Some(0));
+            assert!(output.stderr.is_empty());
+            assert!(output.stdout.starts_with(PRELUDE));
+            let value: serde_json::Value =
+                serde_json::from_slice(&output.stdout[PRELUDE.len()..]).unwrap();
+            assert_eq!(value["args"], serde_json::json!(arguments));
+            assert_eq!(
+                std::path::PathBuf::from(value["executable"].as_str().unwrap())
+                    .canonicalize()
+                    .unwrap(),
+                exe
+            );
+            assert_eq!(
+                std::path::PathBuf::from(value["cwd"].as_str().unwrap())
+                    .canonicalize()
+                    .unwrap(),
+                folder
+            );
+            assert_eq!(value["console"], false);
+            let environment = value["environment"].as_object().unwrap();
+            assert_eq!(environment["RPC_FIXTURE_한글"], "값 🦀 공백");
+            assert_eq!(environment["RPC_FIXTURE_MODE"], "echo");
+            // Rust/Windows may include SYSTEMROOT even with env_clear; freeze the actual
+            // observed behavior after the first gate instead of accepting arbitrary keys.
+            let extra: Vec<_> = environment
+                .keys()
+                .filter(|k| !k.starts_with("RPC_FIXTURE_"))
+                .cloned()
+                .collect();
+            assert_eq!(extra, Vec::<String>::new());
+        }
     });
 }
 

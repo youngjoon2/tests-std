@@ -360,14 +360,11 @@ pub(crate) fn spawn_owned(
             program.display()
         ),
     };
-    let started = job
-        .assign(child.as_raw_handle())
-        .and_then(|()| job::resume_initial_thread(child.id()));
+    // The program cannot start anything before it is a member of the job.
+    let started = job::start_suspended(&mut child, |child| job.assign(child.as_raw_handle()));
     if let Err(error) = started {
-        // The program never ran a single instruction; end it before reporting.
-        let cleanup = child.kill().and_then(|()| child.wait());
         panic!(
-            "{caller}({}): owning or resuming the suspended program failed: {error}; it was ended ({cleanup:?})",
+            "{caller}({}): owning or resuming the suspended program failed: {error}",
             program.display()
         );
     }

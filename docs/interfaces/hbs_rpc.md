@@ -88,7 +88,9 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 
 `SafeOnEof` 열은 S3-N1에서 구현했다. 이 절의 나머지 글(Job의 보유, 최초 스레드 재개, 정리의 순회, 상한 없음, OS 오류)은 `SafeOnEof`의 Job에도 그대로다. 다른 것은 그 Job에 kill-on-close가 없다는 것 하나다: 그래서 핸들을 놓아도 아무것도 끝나지 않고, 정리 오류 뒤 마지막 Job 핸들이 닫힐 때 kill-on-close가 남은 트리를 끝낸다는 문장은 `SafeOnEof`에 맞지 않는다.
 
-Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 또는 SafeOnEof 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
+Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아, **막 띄운 정지 상태 자식 하나**의 스레드만 담는 프로세스 스냅샷(`PssCaptureSnapshot`의 `PSS_CAPTURE_THREADS`, 자식의 핸들로)에서 정지된 스레드를 찾아 재개한다. 시스템 전체의 스레드나 프로세스 목록을 읽지 않으므로, 띄우는 값이 그 PC에 도는 다른 스레드의 수에 따라 늘지 않는다(꾸러미 GATE-SPAWN. 그 전에는 ToolHelp로 PC 전체의 스레드 목록을 훑었다). 찾은 id로 연 스레드는 `GetProcessIdOfThread`로 그 자식의 것임을 확인한 뒤에만 재개한다: 자식의 PID는 자식의 핸들을 쥔 동안 다른 프로세스에 가지 않으므로, 스레드 id가 그새 다른 스레드의 것이 되었어도 다른 프로세스를 깨우지 않는다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 또는 SafeOnEof 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
+
+이 방법의 이름 붙은 한계(GATE-SPAWN). (1) 자식에 정지된 스레드가 없거나 재개할 때 정지 상태가 아니면(다른 프로그램이 먼저 깨운 경우 포함) 시작이 아니라 `OperatingSystem` 오류(`resume child`)이고 그 자식을 회수한다. 이때만은 그 자식이 이미 돌았을 수 있다. 그때도 Job 등록 뒤다. (2) 다른 프로그램이 자식을 겹쳐 정지시켰으면 재개는 성공하고 자식은 그 프로그램이 풀 때까지 멈춰 있다(앞의 방법도 같다). (3) 스냅샷을 막는 보안 프로그램 아래에서는 `OperatingSystem` 오류(`snapshot child threads`)로 띄우지 못한다. 다른 방법으로 다시 찾지 않는다. 그런 프로그램 아래에서 시험하지 않았다. 확인하는 시험(`src/windows.rs`): `a_child_its_job_refuses_never_runs_and_is_the_only_one_ended`, `a_child_that_did_not_wait_to_join_its_job_is_refused_and_ended`, `a_thread_of_another_process_is_never_resumed`.
 
 명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. 회차마다 `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 구성원 목록 전체를 읽는다. 목록에서 이 정리가 아직 끝남을 보지 않은 PID마다 핸들을 열고 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 소유 Job 밖에 있으면 그 프로세스에는 종료·대기를 하지 않는다. 그 회차의 구성원을 모두 핸들로 고정한 뒤에야 어느 것이든 끝낸다. 한 구성원의 끝이 다른 구성원을 끝낼 수 있고(그 구성원이 kill-on-close인 중첩 Job의 마지막 핸들을 쥔 경우), 그렇게 끝난 구성원은 Windows가 그 핸들을 닫기 전에 목록에서 빠지므로(꾸러미 S1-F1) 미리 고정해야 기다릴 수 있다. 고정한 핸들마다 `TerminateProcess`를 한 번 요청하고, 그다음 각각 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 다시 목록을 읽어 남은 구성원(그 사이 생긴 자손 포함)을 처리한다. 목록의 PID가 모두 이 정리가 끝남을 본 구성원이면(빈 목록 포함) 완료로 표시한다. 스스로 끝나기 시작해 고정되기 전에 목록에서 빠진 구성원은 기다리지 않는다.
 
@@ -444,7 +446,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 `reserve`가 0인 장비 연결, `Cooperative`와 `OwnedTree`, `Urgent`·`Flow`·`Normal` 칸은 이 계약으로 바뀌지 않는다(꾸러미 S2-C 계획의 W-1). 1·2단계의 호출자는 `DevicePolicy`의 리터럴에 `reserve: 0`을 더한 것 말고 바뀌지 않았다(W-3). `Termination`의 새 갈래, `Lane::Kick`, `InvalidReserve`는 하류를 깨지 않는다: `Termination`을 가르는 `match`가 작업공간에 없고, `Lane`은 `#[non_exhaustive]`이며, `hbs_rpc::ErrorKind`를 가르는 하류의 `match`(`hbs_cli`의 `why.rs`)는 `_`를 갖는다.
 
-`crates/hbs_rpc/Cargo.toml`은 이 계약에서 바뀌지 않는다. 본문은 지금 켠 `windows` 기능(`Win32_Foundation`, `Win32_Security`, `Win32_System_Diagnostics_ToolHelp`, `Win32_System_JobObjects`, `Win32_System_Threading`)으로 쓴다. S3-N1은 이 기능만으로 감싼 Job 확인, 생성 시각, 신원으로 끝내기, breakaway 실행 분기를 컴파일했다. 감독 Job은 breakaway를 허용하지 않으므로 그 허용 분기의 실행은 자동 시험이 닿지 않는다.
+`crates/hbs_rpc/Cargo.toml`은 이 계약에서 바뀌지 않는다. 본문은 지금 켠 `windows` 기능(`Win32_Foundation`, `Win32_Security`, `Win32_System_Diagnostics_ToolHelp`, `Win32_System_JobObjects`, `Win32_System_Threading`)으로 쓴다. S3-N1은 이 기능만으로 감싼 Job 확인, 생성 시각, 신원으로 끝내기, breakaway 실행 분기를 컴파일했다. 뒤에 바뀜(꾸러미 GATE-SPAWN): `Win32_System_Diagnostics_ToolHelp`를 빼고 자식의 스레드 스냅샷에 드는 `Win32_System_Diagnostics_ProcessSnapshotting`, `Win32_System_Diagnostics_Debug`, `Win32_System_Kernel`을 켰다(뒤의 둘은 `PSS_THREAD_ENTRY`가 든다). 감독 Job은 breakaway를 허용하지 않으므로 그 허용 분기의 실행은 자동 시험이 닿지 않는다.
 
 ### 공개 표면
 

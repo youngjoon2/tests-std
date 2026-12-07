@@ -23,6 +23,7 @@
 | 버퍼가 넉넉해도 목록이 센 수보다 짧을 수 있다: 스스로 끝나는 중인 구성원은 세지만 목록에 없다. `CREATE_NO_WINDOW`로 띄운 콘솔 프로그램의 `conhost.exe`도 같은 Job의 구성원이다 | 꾸러미 S1-F1의 실험: 콘솔 프로그램이 끝난 뒤 그 `conhost.exe`가 (센 수 1, 목록 1)에서 (센 수 1, 목록 0)을 거쳐 (0, 0)이 되는 것을 봤다. 전체 gate에서는 (센 수 2, 목록 1, 버퍼 2)를 봤다 |
 | 프로세스 객체는 그 프로세스가 연 핸들을 모두 닫은 뒤에 신호된다. 끝내기는 비동기이고, 끝났는지는 프로세스 핸들로 기다린다. 이미 끝난 프로세스를 끝내면 접근 거부다 | Microsoft Learn `ExitProcess`(비고 6·8단계), `TerminateProcess`(비고) |
 | 끝난 구성원은 핸들이 닫히기 전에 구성원 목록에서 빠진다(그래서 빈 목록은 핸들이 닫혔다는 뜻이 아니다) | 꾸러미 S1-F1의 실험: `TerminateJobObject`가 돌아온 직후 목록이 비어 있었고, 그때 구성원은 아직 신호되지 않았고 그 구성원이 배타적으로 연 파일은 잠겨 있었다(400회 모두). 신호된 뒤에는 파일이 언제나 열렸다 |
+| 멈춘 채 띄운 자식의 첫 스레드를 그 자식의 스레드 스냅샷에서 찾는다. 스레드 id는 그 스레드가 끝나면 다시 쓰일 수 있어 연 핸들의 프로세스를 확인한다 | Microsoft Learn `PssCaptureSnapshot`, `PssWalkSnapshot`, `PSS_THREAD_ENTRY`, `GetProcessIdOfThread`, `ResumeThread`. 꾸러미 GATE-DIAG(앞의 방법이 PC 전체의 스레드 수를 따른다), GATE-SPAWN(찾아 깨우기 한 번의 중앙값이 약 80 ms에서 0.2 ms로 줄고 스레드 4,000개를 더해도 같았다) |
 | 자식은 argv로만 띄운다. `.cmd`·`.bat`, PATH 탐색, 셸 문자열은 없다. 콘솔 창은 보이지 않는다 | `AGENTS.md` 4절. `architecture/interfaces.md` 4.10절 |
 | 표면(`Limits`, `Role`, `supervise`, `Bounded`, `run_bounded`, `scratch_dir`), 재생 상대의 동작 | 꾸러미 S1-C 계획 계약 47, 결정 OD-36 |
 | 대본 형식: 첫 줄 `hbs-transcript 1 ...`, `> `·`< ` 줄, `! exit <code>` | 꾸러미 S1-C 계획 계약 18의 기준 대화록, 5장 |
@@ -146,7 +147,7 @@ panic 문구는 첫 줄에 `supervised test <이름>: <문제>`를 적고, 이�
 
 1. 장벽을 지난 작업자가 아니면 아무것도 띄우지 않고 panic한다.
 2. `program`이 `.exe`로 끝나는 절대 경로가 아니면 panic한다(PATH 탐색, `.cmd`·`.bat`이 없다).
-3. 프로그램을 멈춘 채로(`CREATE_SUSPENDED`) 띄우고, 프로그램만의 Job에 넣은 뒤에 첫 스레드를 깨운다. 이 Job은 작업자의 Job 안에 있다. 그래서 프로그램이 띄우는 모든 것이 처음부터 두 Job의 구성원이다. 작업 폴더는 `cwd`, 환경은 물려받고, 콘솔 창은 없다.
+3. 프로그램을 멈춘 채로(`CREATE_SUSPENDED`) 띄우고, 프로그램만의 Job에 넣은 뒤에 첫 스레드를 깨운다. 첫 스레드는 그 프로그램 하나의 스레드만 담는 프로세스 스냅샷(`PssCaptureSnapshot`)에서 찾은 멈춘 스레드이고, 그 프로그램의 것임을 확인한 뒤에 깨운다. 시스템 전체의 스레드 목록을 읽지 않는다(꾸러미 GATE-SPAWN. 방법과 한계는 `hbs_rpc.md`의 "종료 정책"과 같다). Job에 넣기나 깨우기가 실패하면 그 프로그램만 끝내고 panic한다. 멈춘 스레드가 없는 것도 실패다. 이 Job은 작업자의 Job 안에 있다. 그래서 프로그램이 띄우는 모든 것이 처음부터 두 Job의 구성원이다. 작업 폴더는 `cwd`, 환경은 물려받고, 콘솔 창은 없다.
 4. `stdin`을 따로 된 스레드에서 쓰고 파이프를 닫는다. stdout과 stderr는 각자의 스레드에서 끝까지 읽는다.
 5. 프로그램이 끝나기를 `limits.case`까지 기다린다.
 6. 끝났든 한도가 지났든 프로그램의 Job을 3.2절 7번과 같이 `limits.reap` 안에서 거둔다. 프로그램이 남긴 프로세스는 이때 끝나고, 거두기는 그 프로세스들이 핸들을 모두 닫은 뒤에 끝난다. 남긴 것은 보고하지 않는다.
@@ -276,7 +277,7 @@ panic 문구는 첫 줄에 `run_bounded(<프로그램>): <문제>`를 적고, �
 | 폴더의 배타성 | `scratch::tests::a_taken_name_is_skipped_and_its_folder_left_as_it_was`, `cases::scratch::each_call_creates_a_new_empty_folder_under_target_testkit` |
 | 상대가 대본을 되돌리고 받은 것을 일지에 적는다 | `cases::peer::it_replays_a_script_and_journals_what_it_got` |
 
-그 밖에 감독기는 실패한 작업자, 시험 0개, 통과하며 자손을 남긴 작업자, 장벽이 열리지 않은 작업자, 잘못된 이름과 두 번 부르기, 거두기가 끝낸 프로세스가 핸들을 닫은 뒤에 돌아오는 거두기(`supervisor::tests::a_reap_returns_only_after_the_processes_it_ended_closed_their_handles`)를, `run_bounded`는 작업자 밖의 호출, 찾아야 하는 경로, 입력·출력·종료 코드, 읽지 않은 입력, 남긴 자손, 사례 한도를, 상대는 원문 바이트, `! exit`, `! hold`, 시작 시의 지시, 대본 밖의 요청, 입력의 끝, 설정 실패, 대본 오류를 시험한다. 문 닫힌 시험: `stalling_worker`, `parked_descendant`, `chatty_worker`, `failing_worker`, `leaving_worker`, `alone_worker`, `shared_worker`(`src/supervisor.rs`. 뒤의 둘은 18절), `parked_program`, `leaving_program`, `parked_descendant`(`tests/cases/run_bounded.rs`), `breakaway_program`(`tests/cases/breakaway.rs`).
+그 밖에 감독기는 실패한 작업자, 시험 0개, 통과하며 자손을 남긴 작업자, 장벽이 열리지 않은 작업자, 잘못된 이름과 두 번 부르기, 거두기가 끝낸 프로세스가 핸들을 닫은 뒤에 돌아오는 거두기(`supervisor::tests::a_reap_returns_only_after_the_processes_it_ended_closed_their_handles`), 멈춘 채 띄운 프로그램의 시작(`supervisor::tests::a_program_its_job_refuses_never_runs_and_is_the_only_one_ended`, `a_program_that_did_not_wait_to_join_its_job_is_refused_and_ended`, `a_thread_of_another_process_is_never_resumed`. GATE-SPAWN)을, `run_bounded`는 작업자 밖의 호출, 찾아야 하는 경로, 입력·출력·종료 코드, 읽지 않은 입력, 남긴 자손, 사례 한도를, 상대는 원문 바이트, `! exit`, `! hold`, 시작 시의 지시, 대본 밖의 요청, 입력의 끝, 설정 실패, 대본 오류를 시험한다. 문 닫힌 시험: `stalling_worker`, `parked_descendant`, `chatty_worker`, `failing_worker`, `leaving_worker`, `alone_worker`, `shared_worker`(`src/supervisor.rs`. 뒤의 둘은 18절), `parked_program`, `leaving_program`, `parked_descendant`(`tests/cases/run_bounded.rs`), `breakaway_program`(`tests/cases/breakaway.rs`).
 
 3단계 넓힘(12절, 꾸러미 S3-C1 행 c)의 시험:
 
