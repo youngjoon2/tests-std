@@ -668,11 +668,13 @@ fn a_pause_at_real_speed_lands_inside_a_long_wait() {
 /// speed is waited whole after the run goes on. The debug start of [`long_wait`] with 2 s, paused
 /// in the step `Hold` at the wait's start, then [Continue]: from the continue to the run's end the
 /// wall clock goes at least the wait's 2 s, since no virtual instant of the wait was reached
-/// before the pause; and the run ends complete, its record holding the pause and the resume. A
-/// lower bound only, so no load of the PC makes it fail. The slips: the wait's wall time counted
-/// from the run's start or from before the pause (the run racing through the wait after the
-/// continue), the continued wait lost (the run ending with the wait not done), the resume not
-/// recorded.
+/// before the pause; and the run ends complete, its record holding the pause and the resume. The
+/// wall clock is bounded from below alone, so no load of the PC makes that fail. The exit code 0 has
+/// the product's own limits behind it, as that of every run here: an end of the simulator the
+/// engine does not see within 5 s of real time is `sim_not_exited` and code 2 (`hbs_cli.md` 6.6;
+/// GATE-FIX). The slips: the wait's wall time counted from the run's start or from before the
+/// pause (the run racing through the wait after the continue), the continued wait lost (the run
+/// ending with the wait not done), the resume not recorded.
 #[test]
 fn a_wait_paused_at_real_speed_is_waited_whole_after_it() {
     if support::supervised("fx_start::a_wait_paused_at_real_speed_is_waited_whole_after_it") {

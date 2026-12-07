@@ -525,7 +525,9 @@ fn resume_initial_thread(child: &Child) -> Result<(), Error> {
 }
 
 /// Let a child created suspended run, once `join` made it a member of its job.
-/// When either fails, only this child, which has not run, is ended and reaped.
+/// When either fails, only this child is ended and reaped. It has not run,
+/// unless another program resumed it: then it may have run even before it
+/// joined, and what it started by then is no member and is not ended here.
 fn start_suspended(
     child: &mut Child,
     join: impl FnOnce(&Child) -> Result<(), Error>,
@@ -970,8 +972,9 @@ mod tests {
         }
         // A launch that loses CREATE_SUSPENDED runs its child before the job
         // owns it. The start sees that nothing waited and fails, so no managed
-        // launch works without the flag. The child runs no test: it reads its
-        // open stdin for as long as it lives.
+        // launch works without the flag. The child is this test executable
+        // running `reads_until_eof`: it reads its open stdin for as long as it
+        // lives.
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .args([

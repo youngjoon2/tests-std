@@ -534,7 +534,7 @@ impl Unread {
 쓰는 곳: `hbs_cli`의 `tests/control`(`an_unread_control_pipe_cannot_block_the_run_safety_worker`). 시험(`tests/cases/unread.rs`):
 - `stderr_lines_pace_the_input_and_finish_returns_every_byte_and_the_code`: 입력 조각과 stderr 줄의 차례, stderr의 끝의 `None`, 마지막 LF 뒤의 바이트, `finish`의 stderr 전부, 끝난 뒤에 읽은 stdout, 종료 코드.
 - `a_program_whose_stdout_is_full_does_not_end_its_write_while_it_runs`: 파이프보다 큰 stdout 쓰기 한 번 뒤에 스스로 끝나는 프로그램은 끝나지 않고, 사례 한도(5 s)가 그 기다림을 끝낸다. stdout을 도중에 읽으면 쓰기가 끝나 프로그램이 스스로 끝나므로 실패한다. stdout이 막힌 동안에도 stderr 줄은 온다.
-- `src/unread.rs`의 `a_program_past_its_case_limit_is_still_held_when_it_is_reaped`(꾸러미 GATE-TEST): 찬 stdout과 stdin을 기다리는 프로그램에게 사례 한도 뒤, 거두기 바로 앞에서 더 말할 틈(1 s)을 준다. 거두기 전에 stdout을 읽거나 입력을 닫으면 프로그램이 그 틈에 말해 실패한다. 틈의 길이로 단언하지 않는다: 붙잡힌 프로그램은 틈이 길어도 말하지 않는다.
+- `src/unread.rs`의 `a_program_past_its_case_limit_is_still_held_when_it_is_reaped`(꾸러미 GATE-TEST, GATE-FIX)와 `a_program_a_write_or_a_stderr_wait_fails_is_still_held_when_it_is_reaped`(꾸러미 GATE-FIX): 찬 stdout과 stdin을 기다리는 프로그램을 `finish`의 사례 한도, `write`의 실패, `stderr_line`의 사례 한도로 끝낸다. 거두기 바로 앞에서 파이프를 본다: stdout은 아직 아무도 읽지 않고, 프로그램은 그때 쓴 입력 한 줄에 답한다. 거두기 전에 stdout을 읽거나 입력을 닫으면 언제나 실패한다. 시간에 기대지 않는다(GATE-FIX 전에는 더 말할 틈 1 s를 주어, 부하로 그 안에 말하지 못한 되돌림을 놓칠 수 있었고 `write`와 `stderr_line`의 차례는 보지 않았다).
 - `the_case_limit_ends_a_stderr_wait_and_an_exit_wait_after_reaping_the_tree`, `outside_a_worker_it_refuses_to_start_anything`.
 - 문 닫힌 시험: `talking_program`, `filling_program`, `src/unread.rs`의 `held_program`. 바깥 프로그램이나 실제 포트를 쓰는 표면이 아니다. 생성물은 작업자의 target 사례 폴더뿐이다.
 

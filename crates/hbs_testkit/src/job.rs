@@ -636,8 +636,9 @@ fn resume_initial_thread(child: &Child) -> io::Result<()> {
 }
 
 /// Lets a child created with `CREATE_SUSPENDED` run, once `join` made it a member of its job.
-/// When either fails, only this child, which has not run, is ended and waited for; the error
-/// says so.
+/// When either fails, only this child is ended and waited for; the error says so. It has not run,
+/// unless another program resumed it: then it may have run even before it joined, and what it
+/// started by then is no member of this job.
 pub(crate) fn start_suspended(
     child: &mut Child,
     join: impl FnOnce(&Child) -> io::Result<()>,

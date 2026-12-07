@@ -63,6 +63,8 @@ pub fn start_unread_stdout(
         written,
         stdout: Some(stdout),
         stderr: Captured::start(stderr, CALLER, "stderr"),
+        #[cfg(test)]
+        at_reap: None,
     }
 }
 
@@ -80,7 +82,13 @@ pub struct Unread {
     /// Held unread until the program's tree has ended.
     stdout: Option<ChildStdout>,
     stderr: Captured,
+    /// Called once, right before the tree is reaped, with the pipes as they are then.
+    #[cfg(test)]
+    at_reap: Option<AtReap>,
 }
+
+#[cfg(test)]
+type AtReap = Box<dyn FnOnce(&mut Unread)>;
 
 type Reaped = Result<(), job::ReapError>;
 
@@ -134,12 +142,7 @@ impl Unread {
     /// After the tree was reaped: when the case limit passed before the program exited, when the
     /// tree was not seen empty within the reap limit, when an output did not close or could not be
     /// read by then, or when writing its input failed other than by the program closing its input.
-    pub fn finish(self) -> Bounded {
-        self.finish_by(Self::reap)
-    }
-
-    /// [`Unread::finish`], its tree reaped by `reap`.
-    fn finish_by(mut self, reap: impl FnOnce(&mut Self, Instant) -> Reaped) -> Bounded {
+    pub fn finish(mut self) -> Bounded {
         let exited = job::wait_process(
             self.child.as_raw_handle(),
             job::deadline_after(self.start, self.limits.case),
@@ -151,7 +154,7 @@ impl Unread {
             stdout,
             stderr,
             input,
-        } = self.end(reap);
+        } = self.end();
         let problem = if reaped.is_err() {
             Some("the program's tree was not seen empty within the reap limit".to_owned())
         } else {
@@ -193,14 +196,14 @@ impl Unread {
         }
     }
 
-    /// Ends the program's tree with `reap`, and only then closes its stdin and reads its stdout:
+    /// Ends the program's tree, and only then closes its stdin and reads its stdout:
     /// a program that is still running is ended while it waits where it waited (a write to its
     /// full stdout, a read of its stdin), and says nothing more. Read first, its write could end
     /// before it was reaped and the program went on from there (GATE-TEST).
-    fn end(&mut self, reap: impl FnOnce(&mut Self, Instant) -> Reaped) -> Ended {
+    fn end(&mut self) -> Ended {
         let start = Instant::now();
         let deadline = job::deadline_after(start, self.limits.reap);
-        let reaped = reap(self, deadline);
+        let reaped = self.reap(deadline);
         self.input.take();
         let stdout = match self.stdout.take() {
             Some(pipe) => bounded::drain(pipe, "stdout"),
@@ -216,11 +219,15 @@ impl Unread {
     }
 
     fn reap(&mut self, deadline: Instant) -> Reaped {
+        #[cfg(test)]
+        if let Some(look) = self.at_reap.take() {
+            look(self);
+        }
         self.job.reap_by(deadline)
     }
 
     fn abort(&mut self, problem: &str) -> ! {
-        let ended = self.end(Self::reap);
+        let ended = self.end();
         self.fail(
             problem,
             &format!(
@@ -258,8 +265,10 @@ mod tests {
     use super::*;
     use crate::{Role, supervise};
     use std::{
-        io::{Read, Write},
+        cell::RefCell,
+        io::{BufRead, Write},
         panic::{self, AssertUnwindSafe},
+        rc::Rc,
         thread,
         time::Duration,
     };
@@ -271,23 +280,54 @@ mod tests {
     };
     /// What the held program writes to its stdout in one write: far more than a pipe holds.
     const HELD_BYTES: usize = 2 * 1024 * 1024;
-    /// How long a program that could go on is given to say so. Nothing fails by its length: a
-    /// program that is held says nothing however long it is.
-    const CHANCE: Duration = Duration::from_secs(1);
+    /// A piece of input larger than one write takes.
+    const TOO_LARGE: usize = 1024 * 1024 + 1;
 
-    /// The held program waits for its full stdout to be read and for its stdin to end, and says
-    /// so on stderr as soon as either comes. The case limit passes and, right before its tree is
-    /// reaped, it is given time to go on: it says nothing, for neither has come.
-    ///
-    /// Catches a stdout that is read, or a stdin that is closed, before the tree is reaped: the
-    /// race that a reap right behind it wins nearly always (the program's write has not ended
-    /// yet) is lost here every time.
+    /// A program past its case limit when [`Unread::finish`] waits for its exit.
     #[test]
     fn a_program_past_its_case_limit_is_still_held_when_it_is_reaped() {
         let test = "unread::tests::a_program_past_its_case_limit_is_still_held_when_it_is_reaped";
         if supervise(test, LIMITS) == Role::Supervisor {
             return;
         }
+        reaped_while_held(
+            "the case limit passed before the program exited",
+            |mut p| {
+                p.limits.case = Duration::ZERO;
+                p.finish();
+            },
+        );
+    }
+
+    /// A program whose input was refused, and one past its case limit at a wait for its stderr:
+    /// the failures that do not go through [`Unread::finish`].
+    #[test]
+    fn a_program_a_write_or_a_stderr_wait_fails_is_still_held_when_it_is_reaped() {
+        let test = "unread::tests::a_program_a_write_or_a_stderr_wait_fails_is_still_held_when_it_is_reaped";
+        if supervise(test, LIMITS) == Role::Supervisor {
+            return;
+        }
+        reaped_while_held("input chunk exceeds 1 MiB", |mut p| {
+            p.write(&vec![b'i'; TOO_LARGE]);
+        });
+        reaped_while_held(
+            "the case limit passed before the next stderr line",
+            |mut p| {
+                p.limits.case = Duration::ZERO;
+                p.stderr_line();
+            },
+        );
+    }
+
+    /// Starts the held program, which waits for its full stdout to be read and for its stdin to
+    /// end, and `end`s it, which must fail with `problem`. Right before its tree is reaped its
+    /// stdout is still unread and it still answers on its stdin ([`still_held`]); so it says
+    /// nothing of its own from there to its end.
+    ///
+    /// Catches a stdout that is read, or a stdin that is closed, before the tree is reaped. The
+    /// pipes themselves are looked at, so it depends neither on time nor on what the program
+    /// says in it: a reap right behind the slip ends the program before it goes on nearly always.
+    fn reaped_while_held(problem: &str, end: impl FnOnce(Unread)) {
         let args = [
             "--exact",
             "unread::tests::held_program",
@@ -303,29 +343,35 @@ mod tests {
             LIMITS,
         );
         assert_eq!(program.stderr_line().as_deref(), Some(&b"held\n"[..]));
-        // It runs and is held: from here its case limit has passed.
-        program.limits.case = Duration::ZERO;
-        let mut went_on = false;
-        let finished = panic::catch_unwind(AssertUnwindSafe(|| {
-            program.finish_by(|held, deadline| {
-                went_on = !matches!(held.stderr.line(Instant::now() + CHANCE), Line::NotYet);
-                held.reap(deadline)
-            })
+        let seen = Rc::new(RefCell::new(None));
+        let look = seen.clone();
+        program.at_reap = Some(Box::new(move |program| {
+            *look.borrow_mut() = Some(still_held(program));
         }));
-        let message = *finished.unwrap_err().downcast::<String>().unwrap();
+        let failed = panic::catch_unwind(AssertUnwindSafe(|| end(program)));
+        let message = *failed.unwrap_err().downcast::<String>().unwrap();
+        assert!(message.contains(problem), "{message}");
+        assert_eq!(*seen.borrow(), Some(Ok(())), "{message}");
         assert!(
-            message.contains("the case limit passed before the program exited"),
-            "{message}"
-        );
-        assert!(!went_on, "{message}");
-        assert!(
-            message.ends_with("--- program stderr ---\nheld\n"),
+            message.ends_with("--- program stderr ---\nheld\ngot a line\n"),
             "{message}"
         );
     }
 
-    /// Says `held` on stderr, then writes [`HELD_BYTES`] to its stdout in one write and reads its
-    /// stdin to its end, and says which of the two ended.
+    /// Whether nothing reads the program's stdout and its stdin is open: it answers a line.
+    fn still_held(program: &mut Unread) -> Result<(), &'static str> {
+        if program.stdout.is_none() {
+            return Err("its stdout is being read");
+        }
+        started::queue_input(program.input.as_ref(), b"a line\n")?;
+        match program.stderr.line(Instant::now() + LIMITS.case) {
+            Line::Full(line) if line == b"got a line\n" => Ok(()),
+            _ => Err("it did not answer on its stdin"),
+        }
+    }
+
+    /// Says `held` on stderr, then writes [`HELD_BYTES`] to its stdout in one write while it says
+    /// each line of its stdin, and says which of the two ended.
     #[test]
     fn held_program() {
         if !std::env::args().any(|arg| arg == GATE) {
@@ -333,7 +379,9 @@ mod tests {
         }
         eprintln!("held");
         thread::spawn(|| {
-            io::stdin().lock().read_to_end(&mut Vec::new()).unwrap();
+            for line in io::stdin().lock().lines() {
+                eprintln!("got {}", line.unwrap());
+            }
             eprintln!("stdin ended");
         });
         let mut stdout = io::stdout().lock();
