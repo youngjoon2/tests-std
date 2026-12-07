@@ -183,3 +183,7 @@
 - UXR-W3L: 지시에 별도 검토가 빠져 있었다(`hbs_engine`·`hbs_wire`·`hbs_cli`를 고침, ADR 0026). 병합 전에 붙인다.
 
 - GATE-JOBS(f1714af2): 차이를 읽고 받아들임. 요청 1: main 사본 gate는 옛 글을 견주어 실패하므로 E-1 전례대로 병합 뒤 새 gate의 전체 gate와 자체 시험. 2: 전체 gate가 도는 동안에는 `D:\hbstudio`에 병합하지 않는다(섞인 트리를 본다. `lead.md` 10절의 한 줄은 UXR-DOC2). 3: W3L 수정 회차의 띄우는 글에 적는다.
+
+## UXR-W3L (2026-12-07)
+
+- 끝 a4eefba0, 자기 핵심 gate PASS. 요청 1(새 글 셋) 받아들임, UXR-DOC2가 `ux.md` 7.2에. 2(이미 있는 127.0.0.1 대본 상대에 교환 하나를 더함) 받아들임: 새 소켓이 없고 실제 장비가 아니다. 3(흔들림 둘: `control::handshake_alone…`의 `lease.rs:38`, `hbs_simhost` `bundle_b::a_session_writes_the_same_lines_twice…`의 `StdoutClosed`)은 GATE-DIAG에 알림. 4: 화면 크레이트를 고치는 꾸러미의 범위 파일에 `crate hbstudio`도 넣는다. 별도 검토를 띄움.

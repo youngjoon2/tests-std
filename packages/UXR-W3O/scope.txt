@@ -29,3 +29,5 @@ crate hbs_engine
 crate hbs_station
 crate hbs_control_mcp
 crate hbs_shell
+crate hbs_cli
+crate hbstudio
