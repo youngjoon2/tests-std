@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@9e0c6239(GATE-TEST 병합, 전체 gate 두 번 FAIL: 서로 다른 흔들린 시험, push는 4ee0bcaa까지) | 도는 것: UXR-W3O 안전 검토 g1, GATE-SPAWN g2. 둘째가 끝나면 조용한 전체 gate, 그때까지 새로 띄우지 않음
+updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@9e0c6239(GATE-TEST 병합, 전체 gate 두 번 FAIL: 서로 다른 흔들린 시험, 조용한 셋째 실행, push는 4ee0bcaa까지) | 도는 것: GATE-SPAWN 안전 검토 g2, UXR-W3O 수정 회차 1 g1(gate가 끝날 때까지 cargo 멈춤)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
