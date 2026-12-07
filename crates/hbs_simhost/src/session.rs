@@ -2,16 +2,17 @@
 //! 22).
 //!
 //! The state is the world (with its clock), the table of open devices (device id to role and
-//! the one channel its open answer named), the safe plan stored for each device, the number of
-//! the next device, and the subscriptions with their credit, their last `seq` and the items
-//! the request being answered produced ([`crate::stream`]). A request is answered with a result
-//! or with an error object, after the `device.event` messages it produced (V2); an error answer
+//! the one channel its open answer named), the safe plan stored for each device and the sessions
+//! started on it ([`device_sessions`]), the number of the next device, and the subscriptions with
+//! their credit, their last `seq` and the items the request being answered produced
+//! ([`crate::stream`]). A request is answered with a result or with an error object, after the
+//! `device.session_event` and `device.event` messages it produced (V7, V2); an error answer
 //! changes none of these and has no message before it.
 //!
 //! The checks are made in the order of section 22: the shape of the request and the device
 //! (refused), then the conditions of `unsupported` and `out_of_range`, then the arguments of
 //! `device.invoke` (refused), and the world last. A method that is not a request from the host
-//! (`Method::kind`, `Method::direction`), in bundle A or B or outside both, is `unsupported`
+//! (`Method::kind`, `Method::direction`), in a bundle or outside all, is `unsupported`
 //! without its `params` being read (21.2, H26).
 //!
 //! The world's events are taken after the world is built and after every call of the world:
@@ -21,7 +22,7 @@
 //! instant produces, and whether time can pass does not depend on who listens (S2-C decisions
 //! 48 item 1). Each event becomes an item of every live subscription that receives its reading,
 //! or is dropped when none does (B5). A `sim.advance` stops early at the first change instant
-//! that gave a live subscription an item (V3).
+//! that gave a live subscription an item (V3) or at which a session ended by itself (V8).
 //!
 //! `device.safe` answers for each entry of the plan: an entry the world did not carry out, also
 //! for an event overflow, is not commanded and carries its reason; the entries before it
@@ -34,23 +35,29 @@
 //! endpoint id `twin` for one without (S2-C decisions 34 item 1, H39). A rating refusal of the
 //! twin (`OutsideRating`) is the device's refusal, `outcome` `rejected` (H40).
 
+mod device_sessions;
 mod eof;
 
-use hbs_catalog::{DeviceType, ReadingClass};
+use hbs_catalog::{DeviceType, Param, ReadingClass};
 use hbs_rpc::RawValue;
 use hbs_schema::language::LocalizedText;
-use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, human_text};
+use hbs_schema::{
+    ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, Value, ValueType, human_text,
+};
+use hbs_sim::session::{SessionError, TwinAggregateReply};
 use hbs_sim::{FaultKind, FaultPlan, SimError, TwinReply, TwinValue, World};
 use hbs_wire::device::{
     Body, Cancel, Close, Credit, DeviceOpen, DeviceOpened, Direction, Empty, Endpoint, ErrorData,
     ErrorKind, ErrorObject, Initialize, Initialized, Invoke, Invoked, Mark, Marked, MessageKind,
     Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlan, SafePlanStored,
-    SimAdvance, SimAdvanced, Subscribe, Subscribed, ValueOut, arg_from_wire, ratings_to_wire,
-    value_out_to_wire,
+    SafeReason, SafeReasonKind, SimAdvance, SimAdvanced, Subscribe, Subscribed, ValueOut,
+    arg_from_wire, ratings_to_wire, value_out_to_wire,
 };
-use hbs_wire::session::{SessionRead, SessionStart, SessionStop, SessionUpdate};
+use hbs_wire::session::{ArgSlot, Basis, SafeSession};
 use hbs_wire::{Known, PROTOCOL, RawJson};
 use std::collections::BTreeMap;
+
+use device_sessions::{DeviceSession, LiveSession};
 
 use crate::stream::{NewSubscription, Outgoing, Streams};
 use crate::text;
@@ -94,8 +101,8 @@ pub struct SessionRole {
     pub device_type: DeviceType,
 }
 
-/// An open device: the role it was opened for, the one channel its open answer named, and its
-/// stored safe plan.
+/// An open device: the role it was opened for, the one channel its open answer named, its
+/// stored safe plan and its sessions.
 struct OpenDevice {
     ordinal: u64,
     /// Index into [`Session::roles`].
@@ -103,10 +110,12 @@ struct OpenDevice {
     /// `1`, or `twin` for a type without channels.
     channel: String,
     plan: Option<StoredPlan>,
+    /// Every session started on it, by the id the host gave it.
+    sessions: BTreeMap<String, DeviceSession>,
 }
 
 /// A stored safe plan: its revision and, per entry in order, the verb that reaches the safe
-/// state. Every entry is endpoint `twin` on the device's channel; delays order virtual calls.
+/// state or the session to stop. Every entry is endpoint `twin` on the device's channel; delays order virtual calls.
 struct StoredPlan {
     revision: u64,
     entries: Vec<StoredEntry>,
@@ -114,10 +123,18 @@ struct StoredPlan {
 
 #[derive(Clone)]
 struct StoredEntry {
-    target: Name,
+    target: Target,
     delay_ms: u64,
     /// Retained as declared; a virtual call completes immediately (29.3).
     _grace_ms: u64,
+}
+
+#[derive(Clone)]
+enum Target {
+    /// A verb of the type, called without arguments.
+    Verb(Name),
+    /// The session with this id, started or not.
+    Session(String),
 }
 
 /// The winning host fault of one request (decision 33), in increasing precedence.
@@ -170,8 +187,8 @@ pub enum Answer {
 /// The answer to one request, the messages to send before it, its winning host fault,
 /// and whether the session ends once it is written (`shutdown`).
 pub struct Reply {
-    /// The `device.event` messages the request produced, in their order (V2). Each costs one
-    /// credit of its subscription.
+    /// The messages the request produced, in their order: the `device.session_event`s (V7), then
+    /// the `device.event`s (V2), each of which costs one credit of its subscription.
     pub messages: Vec<Outgoing>,
     /// The host fault selected from all world calls of this request (decision 33).
     pub fault: HostFault,
@@ -196,6 +213,8 @@ pub struct Session {
     /// `k` of the next device id `d<k>`.
     next_device: u64,
     streams: Streams,
+    /// The sessions that may still send their event, in the order they were started.
+    live_sessions: Vec<LiveSession>,
     /// The winning host fault of the request being answered.
     fault: HostFault,
 }
@@ -220,6 +239,7 @@ impl Session {
             opened,
             next_device: 1,
             streams: Streams::new(),
+            live_sessions: Vec::new(),
             fault: HostFault::None,
         }
     }
@@ -249,12 +269,18 @@ impl Session {
             });
         }
         match handled {
-            Ok(body) => Ok(Reply {
-                messages: self.streams.messages().map_err(Broken)?,
-                fault: self.fault,
-                answer: Answer::Result(body),
-                ends_session: method == Method::Shutdown,
-            }),
+            Ok(body) => {
+                // All of them are of one instant: a call moves no time, and an advance stops at
+                // the first instant that has one. Of an instant the sessions' come first (V7).
+                let mut messages = self.session_events().map_err(Broken)?;
+                messages.extend(self.streams.messages().map_err(Broken)?);
+                Ok(Reply {
+                    messages,
+                    fault: self.fault,
+                    answer: Answer::Result(body),
+                    ends_session: method == Method::Shutdown,
+                })
+            }
             Err(Refusal::Broken(detail)) => Err(Broken(detail)),
             // A refused call leaves the world as it was (`hbs_sim.md` 9, guarantee 5), so it
             // produced no item; one would have to go before the answer (V2), which an error
@@ -319,18 +345,9 @@ impl Session {
             Method::DeviceSubscribe => self.subscribe(read(params)?),
             Method::DeviceMark => self.mark(read(params)?),
             Method::DeviceSessionStart => self.session_start(read(params)?),
-            Method::DeviceSessionUpdate => {
-                let request: SessionUpdate = read(params)?;
-                Err(self.unknown_session(&request.device, &request.session_id))
-            }
-            Method::DeviceSessionRead => {
-                let request: SessionRead = read(params)?;
-                Err(self.unknown_session(&request.device, &request.session_id))
-            }
-            Method::DeviceSessionStop => {
-                let request: SessionStop = read(params)?;
-                Err(self.unknown_session(&request.device, &request.session_id))
-            }
+            Method::DeviceSessionUpdate => self.session_update(read(params)?),
+            Method::DeviceSessionRead => self.session_read(read(params)?),
+            Method::DeviceSessionStop => self.session_stop(read(params)?),
             // Not requests from the host; `answer` refuses them before this.
             Method::DeviceCredit
             | Method::DeviceEvent
@@ -342,29 +359,6 @@ impl Session {
             | Method::TunnelRead
             | Method::DriverDiscover
             | Method::DeviceSessionEvent => Err(Refusal::Unsupported),
-        }
-    }
-
-    /// `device.session_start`: this host starts no session of a twin yet, so every start of an
-    /// open device is `unsupported`. Nothing changes, also not the world.
-    fn session_start(&self, request: SessionStart) -> Result<Box<RawValue>, Refusal> {
-        let device = open_device(&self.devices, &request.device)?;
-        if request.endpoint != ENDPOINT {
-            return Err(wrong_endpoint(&request.endpoint));
-        }
-        check_channel(request.channel.as_deref(), device, &request.device)?;
-        Err(Refusal::Unsupported)
-    }
-
-    /// The refusal of a call to a session: the device is not open, or it has no such session
-    /// (none was started).
-    fn unknown_session(&self, device: &str, session: &str) -> Refusal {
-        match open_device(&self.devices, device) {
-            Ok(_) => rejected(human_text!(
-                "session {session} of device {device} is not known",
-                "장치 {device}의 모르는 세션: {session}"
-            )),
-            Err(refusal) => refusal,
         }
     }
 
@@ -529,16 +523,16 @@ impl Session {
                 role,
                 channel,
                 plan: None,
+                sessions: BTreeMap::new(),
             },
         );
         Ok(body)
     }
 
     /// `device.safe_plan`: replaces the device's plan. Every entry is endpoint `twin`, the
-    /// device's channel, a verb of the type, and any u64 delay and grace. A stored plan is replaced
-    /// only by a higher revision (`out_of_range` otherwise). A plan with a session entry is
-    /// refused whole: this host runs no session, so the entry's target is no verb to call, and a
-    /// plan stored without the entry would say the session is stopped by it.
+    /// device's channel, a verb of the type, and any u64 delay and grace. The target of a session
+    /// entry is a session the type declares; its id need not be started yet. A stored plan is
+    /// replaced only by a higher revision (`out_of_range` otherwise).
     fn safe_plan(&mut self, request: SafePlan) -> Result<Box<RawValue>, Refusal> {
         let Some(device) = self.devices.get_mut(&request.device) else {
             return Err(not_open(&request.device));
@@ -547,13 +541,6 @@ impl Session {
         let mut entries = Vec::with_capacity(request.plan.len());
         for (index, entry) in request.plan.iter().enumerate() {
             let place = index + 1;
-            if let Some(session) = &entry.session_id {
-                let target = &entry.target;
-                return Err(rejected(human_text!(
-                    "plan entry {place}: it stops session {session} ({target}), and this simulator host runs no session",
-                    "계획 항목 {place}: 세션 {session}({target}) 정지 항목, 이 시뮬레이터 호스트는 세션을 돌리지 않음"
-                )));
-            }
             if entry.endpoint != ENDPOINT {
                 let given = &entry.endpoint;
                 return Err(rejected(human_text!(
@@ -568,13 +555,26 @@ impl Session {
                     "계획 항목 {place}: 받지 않는 채널 {given}, 장치 {id}의 채널은 {own}"
                 )));
             }
-            let Some(target) =
-                Name::new(&entry.target).filter(|target| device_type.verb(target).is_some())
-            else {
+            let name = Name::new(&entry.target);
+            let (target, kind, kind_korean) = match &entry.session_id {
+                Some(id) => (
+                    name.filter(|name| device_type.session(name).is_some())
+                        .map(|_| Target::Session(id.clone())),
+                    "session",
+                    "세션이",
+                ),
+                None => (
+                    name.filter(|name| device_type.verb(name).is_some())
+                        .map(Target::Verb),
+                    "verb",
+                    "동작이",
+                ),
+            };
+            let Some(target) = target else {
                 let (target, type_id) = (&entry.target, &device_type.id);
                 return Err(rejected(human_text!(
-                    "plan entry {place}: {target} is not a verb of {type_id}",
-                    "계획 항목 {place}: {type_id}의 동작이 아닌 이름 {target}"
+                    "plan entry {place}: {target} is not a {kind} of {type_id}",
+                    "계획 항목 {place}: {type_id}의 {kind_korean} 아닌 이름 {target}"
                 )));
             };
             entries.push(StoredEntry {
@@ -606,12 +606,7 @@ impl Session {
             return Err(wrong_endpoint(&request.endpoint));
         }
         check_channel(request.channel.as_deref(), device, &request.device)?;
-        if request.artifact_dir.is_some() {
-            return Err(rejected(human_text!(
-                "a folder for artifacts is given; a twin makes none",
-                "아티팩트 자리가 있음(쌍둥이는 아티팩트를 만들지 않음)"
-            )));
-        }
+        no_artifact_dir(request.artifact_dir.as_deref())?;
         let Some(member) = Name::new(&request.verb) else {
             let verb = &request.verb;
             return Err(rejected(human_text!(
@@ -631,30 +626,15 @@ impl Session {
         } else {
             return Err(Refusal::Unsupported);
         };
-        let mut args = Vec::with_capacity(request.args.len());
-        for (name, raw) in &request.args {
-            let Some(param) = params.iter().find(|param| param.name.as_str() == name) else {
-                let member = member.as_str();
-                return Err(rejected(human_text!(
-                    "{name} is not a parameter of {kind} {member}",
-                    "{kind_korean} {member}에 선언되지 않은 인자: {name}"
-                )));
-            };
-            let Some(raw) = raw.value() else {
-                return Err(rejected(human_text!(
-                    "argument {name}: a secret's marker, which this simulator host does not take",
-                    "인자 {name}: 이 시뮬레이터 호스트가 받지 않는 비밀의 표지"
-                )));
-            };
-            let value = arg_from_wire(raw, &param.value_type, &self.units).map_err(|fault| {
-                rejected(human_text!(
-                    |lang| "argument {}: {}",
-                    "인자 {}: {}",
-                    name,
-                    text::value_fault(&fault).text(lang)
-                ))
-            })?;
-            args.push((param.name.clone(), value));
+        let args = arguments(
+            (kind, kind_korean),
+            &member,
+            params,
+            &request.args,
+            &self.units,
+        )?;
+        if device_type.resources.aggregate(&member).is_some() {
+            return self.aggregate(&role.name, &member, &args);
         }
         let role = role.name.clone();
         let now = self.world.now();
@@ -699,27 +679,56 @@ impl Session {
                 artifacts: None,
             }),
             Ok(TwinReply::Unsupported) => Err(Refusal::Unsupported),
-            Ok(TwinReply::Rejected { detail }) => Err(rejected(human_text!(
-                |lang| "the twin refuses the call: {}",
-                "쌍둥이가 호출을 거부함: {}",
-                detail.text(lang)
-            ))),
+            Ok(TwinReply::Rejected { detail }) => Err(twin_refuses(&detail)),
             // An answer a later contract adds (`TwinReply` is `#[non_exhaustive]`).
             Ok(_) => Err(rejected(human_text!(
                 "the twin gave an answer this version of the simulator host cannot carry",
                 "이 버전의 시뮬레이터 호스트가 실을 수 없는 쌍둥이의 답"
             ))),
-            Err(error) => Err(rejected(human_text!(
-                |lang| "the world has no answer: {}",
-                "세계에 답이 없음: {}",
-                text::sim_error(&error).text(lang)
-            ))),
+            Err(error) => Err(no_answer(&error)),
+        }
+    }
+
+    /// The `device.invoke` of an aggregate reading: the summary and the basis it stands on. A
+    /// summary the world could not compute (an arithmetic error) is `failed` and has no value.
+    /// The fault plan does not count it (`hbs_sim.md`, "P3-C1").
+    fn aggregate(
+        &self,
+        role: &Name,
+        reading: &Name,
+        args: &[(Name, Value)],
+    ) -> Result<Box<RawValue>, Refusal> {
+        let now = self.world.now();
+        match self.world.aggregate(role, reading, args) {
+            Ok(TwinAggregateReply::Done { basis, values }) => encode(&Invoked {
+                outcome: Known::Known(Outcome::Done),
+                values: out_values(values, now).map_err(Refusal::Rejected)?,
+                basis: Some(Basis {
+                    samples: basis.samples,
+                    lost: basis.lost,
+                    from_ns: basis.from.0,
+                    to_ns: basis.to.0,
+                    clock: Known::Known(ClockName::Virtual),
+                }),
+                artifacts: None,
+            }),
+            Ok(TwinAggregateReply::Unsupported) => Err(Refusal::Unsupported),
+            Ok(TwinAggregateReply::Rejected { detail }) => Err(twin_refuses(&detail)),
+            Err(SessionError::Sim(SimError::Value(_))) => encode(&Invoked {
+                outcome: Known::Known(Outcome::Failed),
+                values: Vec::new(),
+                basis: None,
+                artifacts: None,
+            }),
+            Err(SessionError::Sim(error)) => Err(no_answer(&error)),
         }
     }
 
     /// `device.safe`: every entry of the stored plan, in order, as a call of its verb without
-    /// arguments, each followed by taking the world's events (21.2). `commanded` is true when
-    /// that call was carried out (`Ok(Done)`). The plan stays stored. `deadline_ms` is not
+    /// arguments, each followed by taking the world's events (21.2), or as the stop of its
+    /// session. `commanded` is true when that call was carried out (`Ok(Done)`). The answer has
+    /// one element per verb entry in `channels`, also of one channel, and one per session entry
+    /// in `sessions`, both in the plan's order. The plan stays stored. `deadline_ms` is not
     /// looked at.
     ///
     /// Each entry answers for itself (S2-C decisions 48 item 3): an entry the world did not
@@ -742,8 +751,24 @@ impl Session {
         let mut order: Vec<usize> = (0..entries.len()).collect();
         order.sort_by_key(|index| (entries[*index].delay_ms, *index));
         let mut channels = Vec::with_capacity(entries.len());
+        let mut sessions = Vec::new();
         for index in order {
-            let target = &entries[index].target;
+            let target = match &entries[index].target {
+                Target::Verb(target) => target,
+                Target::Session(id) => {
+                    let stop = self.safe_stop(&request.device, id);
+                    sessions.push((
+                        index,
+                        SafeSession {
+                            session_id: id.clone(),
+                            commanded: stop.commanded,
+                            state: Known::Known(stop.state),
+                            reason: stop.reason.map(safe_reason),
+                        },
+                    ));
+                    continue;
+                }
+            };
             self.fault.add(self.world.fault_ahead(&role, target));
             let reply = self.world.invoke(&role, target, &[]);
             if matches!(self.fault, HostFault::Exit(_)) {
@@ -756,29 +781,28 @@ impl Session {
                 index,
                 SafeChannel {
                     commanded: reason.is_none(),
-                    reason: reason.map(|(kind, detail)| hbs_wire::device::SafeReason {
-                        kind: Known::Known(kind),
-                        detail: Some(text::on_wire(detail)),
-                    }),
+                    reason: reason.map(safe_reason),
                     endpoint: ENDPOINT.to_owned(),
                     channel: channel.clone(),
                 },
             ));
         }
         channels.sort_by_key(|(index, _)| *index);
-        let channels = channels.into_iter().map(|(_, channel)| channel).collect();
+        sessions.sort_by_key(|(index, _)| *index);
+        let sessions: Vec<SafeSession> = sessions.into_iter().map(|(_, session)| session).collect();
         encode_after_change(&SafeDone {
-            channels,
-            // No stored plan has a session entry (`safe_plan`).
-            sessions: None,
+            channels: channels.into_iter().map(|(_, channel)| channel).collect(),
+            sessions: (!sessions.is_empty()).then_some(sessions),
         })
     }
 
-    /// `device.close`: forgets the device id and its plan and ends its subscriptions (B3). The
-    /// id is not given again, and the twin stays in the world with its rules running.
+    /// `device.close`: stops the device's sessions, forgets the device id, its plan and its
+    /// sessions, and ends its subscriptions (B3). The id is not given again, and the twin stays in
+    /// the world with its rules running.
     fn close(&mut self, request: Close) -> Result<Box<RawValue>, Refusal> {
         open_device(&self.devices, &request.device)?;
         let body = encode(&Empty {})?;
+        self.end_sessions(&request.device)?;
         self.devices.remove(&request.device);
         self.streams.end_device(&request.device);
         Ok(body)
@@ -787,8 +811,8 @@ impl Session {
     /// `sim.advance` (V3): the world to `to_ns`, which is not before the current time
     /// (`out_of_range` otherwise), in steps, change instant by change instant, taking the
     /// world's events at each, whether or not a subscription is live (21.2, S2-C decisions 48
-    /// item 1). It stops at the first change instant that gave a live subscription an item;
-    /// without one the answer is `to_ns`.
+    /// item 1). It stops at the first change instant that gave a live subscription an item or
+    /// at which a session ended by itself (V8); without one the answer is `to_ns`.
     ///
     /// A refusal (the step bound, an error of the world, an answer that cannot be written)
     /// leaves the world, the time and the subscriptions as they were before the `sim.advance`:
@@ -813,7 +837,8 @@ impl Session {
     }
 
     /// The steps of a `sim.advance` (21.2 step 2 and 3): to the next change instant up to `to`,
-    /// its events taken, until a live subscription got an item or no change instant is left.
+    /// its events taken, until a live subscription got an item, a session ended by itself (V8), or
+    /// no change instant is left.
     fn steps(&mut self, to: Nanos) -> Result<Nanos, Refusal> {
         let mut passed = 0;
         while let Some(at) = self.world.next_event_time(to) {
@@ -832,7 +857,7 @@ impl Session {
                 .map_err(|error| advance_refused(at, &error))?;
             // The events of a reading nobody subscribed are dropped here (B5).
             self.take_events()?;
-            if self.streams.has_pending() {
+            if self.streams.has_pending() || self.a_session_finished() {
                 return Ok(at);
             }
         }
@@ -934,6 +959,94 @@ fn check_channel(channel: Option<&str>, device: &OpenDevice, id: &str) -> Result
             "no channel is given; it is {own}",
             "채널 없음(장치의 채널은 {own})"
         ))),
+    }
+}
+
+/// A twin makes no artifact: a call with a folder for one is refused.
+fn no_artifact_dir(dir: Option<&str>) -> Result<(), Refusal> {
+    match dir {
+        None => Ok(()),
+        Some(_) => Err(rejected(human_text!(
+            "a folder for artifacts is given; a twin makes none",
+            "아티팩트 자리가 있음(쌍둥이는 아티팩트를 만들지 않음)"
+        ))),
+    }
+}
+
+/// The arguments of a call of `member`, each read against the type its parameter declares. Where
+/// a secret stands, the twin looks only at whether it is given (`hbs_sim.md`, "P3-C1"): a secret
+/// parameter takes a marker and nothing else, a marker stands in no other parameter, and the world
+/// gets an empty text for it. A value in a secret's place is refused without its letters.
+fn arguments(
+    (kind, kind_korean): (&str, &str),
+    member: &Name,
+    params: &[Param],
+    given: &[(String, ArgSlot)],
+    units: &UnitTable,
+) -> Result<Vec<(Name, Value)>, Refusal> {
+    let mut args = Vec::with_capacity(given.len());
+    for (name, slot) in given {
+        let Some(param) = params.iter().find(|param| param.name.as_str() == name) else {
+            let member = member.as_str();
+            return Err(rejected(human_text!(
+                "{name} is not a parameter of {kind} {member}",
+                "{kind_korean} {member}에 선언되지 않은 인자: {name}"
+            )));
+        };
+        let secret = param.value_type == ValueType::Secret;
+        let value = match slot {
+            ArgSlot::Marker(_) if secret => Value::Text(String::new()),
+            ArgSlot::Marker(_) => {
+                return Err(rejected(human_text!(
+                    "argument {name}: a secret's marker, and the parameter is no secret",
+                    "인자 {name}: 비밀이 아닌 인자에 온 비밀의 표지"
+                )));
+            }
+            ArgSlot::Value(_) if secret => {
+                return Err(rejected(human_text!(
+                    "argument {name}: a value, and a simulated secret is given by its marker",
+                    "인자 {name}: 표지 대신 온 비밀의 값(시뮬레이션의 비밀은 표지로 줌)"
+                )));
+            }
+            ArgSlot::Value(raw) => {
+                arg_from_wire(raw, &param.value_type, units).map_err(|fault| {
+                    rejected(human_text!(
+                        |lang| "argument {}: {}",
+                        "인자 {}: {}",
+                        name,
+                        text::value_fault(&fault).text(lang)
+                    ))
+                })?
+            }
+        };
+        args.push((param.name.clone(), value));
+    }
+    Ok(args)
+}
+
+/// The refusal of a call the twin does not take.
+fn twin_refuses(detail: &LocalizedText) -> Refusal {
+    rejected(human_text!(
+        |lang| "the twin refuses the call: {}",
+        "쌍둥이가 호출을 거부함: {}",
+        detail.text(lang)
+    ))
+}
+
+/// The refusal of a call the world answers with an error.
+fn no_answer(error: &SimError) -> Refusal {
+    rejected(human_text!(
+        |lang| "the world has no answer: {}",
+        "세계에 답이 없음: {}",
+        text::sim_error(error).text(lang)
+    ))
+}
+
+/// The reason of a safe plan's entry that was not carried out, as the answer carries it.
+fn safe_reason((kind, detail): (SafeReasonKind, LocalizedText)) -> SafeReason {
+    SafeReason {
+        kind: Known::Known(kind),
+        detail: Some(text::on_wire(detail)),
     }
 }
 

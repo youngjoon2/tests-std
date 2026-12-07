@@ -1,7 +1,9 @@
-//! Package P3-N3W: the simulator host reads bundle E (`hbs_wire.md`, "P3-C2") and runs none of it.
-//! Every request of a session is refused with the contract's error, a safe plan that stops a
-//! session is refused whole, and a call with a secret's marker or a folder for artifacts is not
-//! carried out. No refusal changes the world or the stored plan.
+//! Bundle E (`hbs_wire.md`, "P3-C2") on a type that declares none of it, `supply@1`: every request
+//! of a session is refused with the contract's error, a safe plan with a session entry is refused
+//! whole, and a call with a secret's marker or a folder for artifacts is not carried out. No
+//! refusal changes the world or the stored plan. What the host runs is in `sessions`.
+
+mod sessions;
 
 use hbs_rpc::RawValue;
 use hbs_schema::Name;
@@ -83,7 +85,7 @@ fn verb(simulator: &mut Simulator, verb: &str, args: &[(&str, &str, Option<&str>
     assert_eq!(invoked.outcome, Known::Known(Outcome::Done), "{verb}");
 }
 
-/// A start is `unsupported` (this host runs no session), an update, a read and a stop of a session
+/// A start is `unsupported` (the type declares no session), an update, a read and a stop of a session
 /// it does not know are `rejected`, and so is each on a device that is not open and each whose
 /// params do not read. The adapter's event is no request. Catches a start answered `done`, a stop
 /// of nothing answered `stopped`, and a request left without an answer.
@@ -118,7 +120,8 @@ fn every_request_of_a_session_is_refused() {
     assert_eq!(simulator.finish().code, Some(0));
 }
 
-/// A plan that stops a session is refused whole, wherever the entry stands and also when its
+/// A plan with an entry of a session the type does not declare is refused whole, wherever the
+/// entry stands and also when its
 /// target is the name of a verb, and the plan stored before stays: `device.safe` carries out that
 /// plan, answers for its one channel and for no session. Catches a session entry taken for a verb
 /// entry (here it would switch the output on), one left out of a plan that is then stored, and a

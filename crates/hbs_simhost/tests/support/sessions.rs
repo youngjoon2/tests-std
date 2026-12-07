@@ -34,6 +34,10 @@ use crate::support::{Input, changed, program, store};
 /// The format line of a session of contract 29 (`hbs_wire.md` 20).
 pub const FORMAT_B: &str = "hbs-transcript 1 bundle B";
 
+/// How the format line of a session of bundle E starts (`hbs_wire.md`, "P3-C2"); what the session
+/// shows follows.
+const FORMAT_E: &str = "hbs-transcript 1 bundle E ";
+
 /// The stage-2 sessions the simulator answers on the example project's `ecu_a`
 /// (`hbs_wire.md` 20.1).
 pub const ECU_A_SESSIONS: [(&str, &str); 6] = [
@@ -163,10 +167,14 @@ impl Block {
     }
 }
 
-/// The blocks of a bundle-B session, in order.
+/// The blocks of a session of bundle B or E, in order.
 pub fn blocks(name: &str, text: &str) -> Vec<Block> {
     let mut lines = text.lines().enumerate();
-    assert_eq!(lines.next().map(|(_, line)| line), Some(FORMAT_B), "{name}");
+    let format = lines.next().map(|(_, line)| line);
+    assert!(
+        format.is_some_and(|line| line == FORMAT_B || line.starts_with(FORMAT_E)),
+        "{name}: {format:?}"
+    );
     let mut all: Vec<Block> = Vec::new();
     for (index, line) in lines {
         let context = format!("{name}:{}", index + 1);
@@ -602,12 +610,16 @@ pub fn replay(name: &str, text: &str, inputs: &[Input], cwd: &Path, credits: Cre
 /// the one of that line: the envelope is `hbs_rpc`'s and is not written by hand here (design
 /// 11, rule 5). The simulator answers with the id it got and looks at nothing else of it.
 pub fn request_line<T: Body>(method: Method, body: &T) -> Vec<u8> {
-    let all = blocks("s3_cycle", session("s3_cycle"));
+    request_line_in(&blocks("s3_cycle", session("s3_cycle")), method, body)
+}
+
+/// [`request_line`], with the line taken from this session.
+pub fn request_line_in<T: Body>(all: &[Block], method: Method, body: &T) -> Vec<u8> {
     let Some(template) = all
         .iter()
         .find(|block| block.is_request() && block.method() == Some(method))
     else {
-        panic!("s3_cycle has no request {}", method.as_str());
+        panic!("the session has no request {}", method.as_str());
     };
     let params = template.host.field("params").unwrap();
     let encoded = body.encode().unwrap();
