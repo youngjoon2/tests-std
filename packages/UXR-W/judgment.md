@@ -225,3 +225,12 @@
 
 - main 504dd113(GATE-SPAWN, GATE-FIX, UXR-W3O) 조용한 전체 gate PASS 19.3분, push함. 시험은 빨라졌다(`hbs_cli` 193 s, `hbstudio` 43 s). 늘어난 것은 컴파일이다: `hbs_wire`·`hbs_rpc`·`hbs_testkit`이 바뀌어 거의 전부를 다시 지었고 컴파일 다섯 번의 합이 약 10.2분(clippy 83+68 s, bins 140+60 s, 시험 263 s)이다. 다음에 볼 것은 컴파일(링커, 되풀이 빌드, 작업 수)이다: GATE-SPLIT 뒤 GATE-BUILD(진단).
 - SIM-REAP(g1)과 GATE-SPLIT(g2)을 504dd113에서 띄움. 범위는 겹치지 않는다.
+
+## SIM-REAP (2026-12-08)
+- 43c59433, 핵심 gate PASS, 안전 검토 PASS, 병합 9fe95c17(전체 gate는 GATE-SPLIT과 함께). 경미 F1(벤치의 거부 이유에 한 언어 글이 섞임)은 UXR-T3(언어), F3(`hbs_link.md`의 적합성 문장)은 UXR-DOC2. F2는 그대로 둔다: 새 기록 낱말을 만들지 않고 계약이 「그때까지 읽은 것」이라고 적는다.
+- **실장비 전에 볼 것(안전, 앞부터 있던 것, 코드로만 봄).** 남긴 장비 잠금이 같은 엔진의 다음 연결을 막지 못한다: `acquire_device`(FR-FNB-10)는 어댑터 프로세스가 끝났는지만 보고, Job의 남은 구성원은 보지 않는다. 지금 실장비가 없으므로 병합을 막지 않고 이어받기 안내의 실장비 앞 목록에 올린다(UXR-DOC2).
+
+## UXR-TAIL을 셋으로 자름 (2026-12-08, 소유자 「꾸러미를 작게」)
+- UXR-T1(g1, 지금): 멈춘 자리의 표(W3J), 중단점 표식·gutter 메뉴·재생의 알림(W3M).
+- UXR-T2: 벤치 쪽 [장비 더하기]와 꺼진 명령의 다음 동작(W3H), 허가 목록의 까닭과 시험(W3I F1·F2), `검토: 열기`의 포커스(W3N), 장면 도구의 PC 저장소 자리.
+- UXR-T3(N): 한 언어로 남은 글(W3O F5, SIM-REAP F1, `hbs_transport`의 `1 stop bits`, `hbs_runs` `control.rs`의 이유), UTC 날짜 계산 네 벌, `hbs_station`의 다시 내보내기.

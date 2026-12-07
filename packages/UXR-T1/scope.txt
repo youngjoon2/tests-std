@@ -1,0 +1,22 @@
+# UXR-T1: wave 3 leftovers: names and stop cause as a table with go to line and copy, breakpoint marks, gutter menu and the replay's lost-breakpoint notice
+base 9fe95c17c6e00fda9592805452a73251da71632e
+path crates/hbs_ui/**
+path crates/hbs_view_source/**
+path crates/hbs_view_run/**
+path crates/hbs_view_results/**
+path crates/hbs_workspace/**
+path crates/hbs_runs/**
+path crates/hbs_shell/**
+path crates/hbstudio/**
+path docs/spec/ux.md
+path docs/interfaces/hbs_ui.md
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_view_results.md
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbs_keymap.md
+path docs/interfaces/hbstudio.md
+crate hbs_cli
+crate hbstudio
