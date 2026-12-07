@@ -197,11 +197,20 @@ fn os_part(code: Option<i32>, text: &str, korean: bool) -> String {
     parts.join(" · ")
 }
 
-fn stop_bits(stop: StopBits) -> &'static str {
+/// `1 data bit`, `8 data bits`.
+fn data_bits_english(count: u8) -> String {
+    match count {
+        1 => "1 data bit".into(),
+        count => format!("{count} data bits"),
+    }
+}
+
+/// `1 stop bit`, `2 stop bits` / the number alone.
+fn stop_bits(stop: StopBits) -> Words {
     match stop {
-        StopBits::One => "1",
-        StopBits::OneAndHalf => "1.5",
-        StopBits::Two => "2",
+        StopBits::One => Words::new("1 stop bit", "1"),
+        StopBits::OneAndHalf => Words::new("1.5 stop bits", "1.5"),
+        StopBits::Two => Words::new("2 stop bits", "2"),
     }
 }
 
@@ -225,8 +234,15 @@ impl SettingsProblem {
                 let stop = stop_bits(stop);
                 pick(
                     korean,
-                    format!("{data_bits} data bits cannot take {stop} stop bits"),
-                    format!("함께 쓸 수 없는 데이터 비트와 정지 비트: {data_bits}, {stop}"),
+                    format!(
+                        "{} cannot take {}",
+                        data_bits_english(data_bits),
+                        stop.english
+                    ),
+                    format!(
+                        "함께 쓸 수 없는 데이터 비트와 정지 비트: {data_bits}, {}",
+                        stop.korean
+                    ),
                 )
             }
             Self::TransportMismatch => pick(

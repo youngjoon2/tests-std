@@ -166,13 +166,6 @@ const PLURAL_KEPT: &[(&str, &str, &str)] = &[
         "the value is a method's name and `produced` its verb, no count",
     ),
     (
-        "hbs_transport/src/words.rs",
-        "{data_bits} data bits cannot take {stop} stop bits",
-        "data bits are 5 to 8, never 1; `{stop} stop bits` says `1 stop bits` at 1, a fault this \
-         check found when it learned the noun before the counted one (package UXR-FIN2) in a crate \
-         outside that package's paths: reported to the lead",
-    ),
-    (
         "hbstudio/src/assembly_operate.rs",
         "The result exceeds the line bound ({bytes} bytes)",
         "a size above the line bound of many bytes",

@@ -23,6 +23,7 @@ mod time;
 mod tolerance;
 mod tree;
 mod unit;
+mod utc;
 mod value;
 
 #[cfg(feature = "fixtures")]
@@ -47,4 +48,5 @@ pub use tree::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 pub use unit::{
     Dimension, Quantity, QuantityError, QuantityParseError, Unit, UnitDecl, UnitProblem, UnitTable,
 };
+pub use utc::UtcTime;
 pub use value::{Value, ValueType};

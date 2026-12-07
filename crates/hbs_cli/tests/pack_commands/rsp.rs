@@ -182,6 +182,8 @@ fn a_copy_whose_given_write_overlaps_a_read_fails_the_independent_twin() {
 fn the_trace32_template_is_refused_with_the_result_of_having_no_peer() {
     // Mutation: the refusal loses its result (Declared, the person's approval, no unattended
     // permit), names a reason from the driver, starts anything or writes a record.
+    // Not alone: refused before a driver starts, so none of the product's deadlines bears on the
+    // verdict (`support::supervised_alone`).
     if support::supervised(
         "ahead::rsp::the_trace32_template_is_refused_with_the_result_of_having_no_peer",
     ) {

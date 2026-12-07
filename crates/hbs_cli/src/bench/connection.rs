@@ -450,46 +450,61 @@ impl DriverHost {
             .map(std::time::Duration::from_millis)
             .unwrap_or(HostLimits::PRODUCT.reap);
         let processes = self.link.finish(limit, err);
-        let mut failures = processes
-            .iter()
-            .filter_map(|(name, state)| match state {
-                hbs_rpc::Reaped::Exited(_) => None,
-                // The driver exited; what is left of its job may hold the device, so the locks
-                // stay, and it is not said to run (SIM-REAP).
-                hbs_rpc::Reaped::Unsettled { .. } => Some(format!(
-                    "{}: {}",
-                    name.as_str(),
-                    state.said(crate::presentation::language().labels())
-                )),
-                hbs_rpc::Reaped::StillRunning => Some(crate::console_format!(
-                    "{}: still running",
-                    "{}: 아직 실행 중",
-                    name.as_str()
-                )),
-                hbs_rpc::Reaped::Failed(e) => Some(format!("{}: {}", name.as_str(), e.detail)),
-            })
-            .collect::<Vec<_>>();
-        if !failures.is_empty() {
-            if let Err(cause) = result {
-                failures.push(crate::text::bench_error(&cause));
-            }
-            return Err(error(hbs_schema::human_text!(
-                "Could not confirm device process termination: {}",
-                "장비 프로세스 종료 확인 못 함: {}",
-                failures.join(" · ")
-            )));
+        if let Some(unconfirmed) = end_unconfirmed(&processes, result.as_ref().err()) {
+            return Err(unconfirmed);
         }
         match (result, self.locks.release()) {
             (Ok(value), Ok(())) => Ok(value),
             (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
-            (Err(e), Err(cleanup)) => Err(error(hbs_schema::human_text!(
-                "{}, unlock: {}",
-                "{}, 잠금 해제: {}",
-                crate::text::bench_error(&e),
-                crate::text::bench_error(&cleanup)
-            ))),
+            (Err(e), Err(cleanup)) => Err(not_unlocked(&e, &cleanup)),
         }
     }
+}
+
+/// Why the work fails when the end of a driver and of what its job holds was not confirmed, with
+/// the work's own failure (`cause`) after it, each language in its own words; `None` when every
+/// driver's end was confirmed.
+fn end_unconfirmed(
+    processes: &[(Name, hbs_rpc::Reaped)],
+    cause: Option<&CliError>,
+) -> Option<CliError> {
+    use hbs_rpc::Reaped;
+    let left: Vec<_> = processes
+        .iter()
+        .filter(|(_, state)| !matches!(state, Reaped::Exited(_)))
+        .collect();
+    if left.is_empty() {
+        return None;
+    }
+    Some(error(hbs_schema::human_text!(
+        |lang| "Could not confirm device process termination: {}",
+        "장비 프로세스 종료 확인 못 함: {}",
+        left.iter()
+            .map(|(name, state)| {
+                let said = match state {
+                    // The driver exited; what is left of its job may hold the device, so the
+                    // locks stay, and it is not said to run (SIM-REAP).
+                    Reaped::Exited(_) | Reaped::Unsettled { .. } => state.said(lang.labels()),
+                    Reaped::StillRunning => lang.label("still running", "아직 실행 중").into(),
+                    Reaped::Failed(e) => e.detail.clone(),
+                };
+                format!("{}: {said}", name.as_str())
+            })
+            .chain(cause.map(|cause| crate::text::bench_error_in(lang, cause)))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    )))
+}
+
+/// The work's failure `cause` and the failure to release its locks, each language in its own
+/// words.
+fn not_unlocked(cause: &CliError, cleanup: &CliError) -> CliError {
+    error(hbs_schema::human_text!(
+        |lang| "{}, unlock: {}",
+        "{}, 잠금 해제: {}",
+        crate::text::bench_error_in(lang, cause),
+        crate::text::bench_error_in(lang, cleanup)
+    ))
 }
 
 pub(super) fn exchange(
@@ -686,4 +701,107 @@ pub(super) fn no_address(device: &hbs_bench::Device) -> CliError {
         device.name.as_str(),
         super::layers::no_address_in(lang)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_rpc::{Error, ErrorKind, Exit, Reaped};
+    use hbs_schema::language::{Language, LocalizedText};
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
+    }
+
+    fn pair(english: &str, korean: &str) -> LocalizedText {
+        LocalizedText {
+            english: english.into(),
+            korean: korean.into(),
+        }
+    }
+
+    /// What the app's refusal gives as its reason; the console of each language says the same.
+    fn reason(failure: &CliError) -> LocalizedText {
+        let reason = super::super::service::control_reason(failure).unwrap();
+        for lang in [Language::English, Language::Korean] {
+            assert_eq!(
+                crate::text::bench_error_in(lang, failure),
+                reason.text(lang)
+            );
+        }
+        reason
+    }
+
+    /// The reason of an end that was not confirmed, per state, alone and before the work's own
+    /// failure: each language in its own words, whatever the console's language, and a failed
+    /// wait's text as it came. The slips: a state or the work's failure in the console's
+    /// language in both, a driver whose end was confirmed named, the work's failure dropped, and
+    /// a failure made where every end was confirmed (the locks would stay).
+    #[test]
+    fn an_unconfirmed_end_is_said_in_each_language_s_own_words() {
+        crate::presentation::korean_transcript();
+        let exit = Exit { code: Some(0) };
+        let failed = Error {
+            kind: ErrorKind::Worker,
+            operation: "join IO".into(),
+            detail: "EXAMPLE".into(),
+            path: None,
+            excerpt: Vec::new(),
+        };
+        let cause = error(pair("example cause", "보기 까닭"));
+        let ended = (name("load"), Reaped::Exited(exit));
+        for (state, english, korean) in [
+            (
+                Reaped::Unsettled {
+                    exit,
+                    failure: None,
+                },
+                "Exit code 0 · End of remaining processes and output unconfirmed after the limit",
+                "종료 코드 0 · 한도가 지나도 남은 프로세스와 출력의 끝 확인 못 함",
+            ),
+            (
+                Reaped::Unsettled {
+                    exit,
+                    failure: Some(failed.clone()),
+                },
+                "Exit code 0 · join IO · EXAMPLE",
+                "종료 코드 0 · join IO · EXAMPLE",
+            ),
+            (Reaped::StillRunning, "still running", "아직 실행 중"),
+            (Reaped::Failed(failed), "EXAMPLE", "EXAMPLE"),
+        ] {
+            let processes = [ended.clone(), (name("psu"), state)];
+            let english = format!("Could not confirm device process termination: psu: {english}");
+            let korean = format!("장비 프로세스 종료 확인 못 함: psu: {korean}");
+            assert_eq!(
+                reason(&end_unconfirmed(&processes, None).unwrap()),
+                pair(&english, &korean)
+            );
+            assert_eq!(
+                reason(&end_unconfirmed(&processes, Some(&cause)).unwrap()),
+                pair(
+                    &format!("{english} · example cause"),
+                    &format!("{korean} · 보기 까닭")
+                )
+            );
+        }
+        assert_eq!(end_unconfirmed(&[ended], Some(&cause)), None);
+    }
+
+    /// The work's failure and the failed release of its locks in each language's own words. The
+    /// slips: either in the console's language in both, the two swapped.
+    #[test]
+    fn locks_not_released_are_said_in_each_language_s_own_words() {
+        crate::presentation::korean_transcript();
+        assert_eq!(
+            reason(&not_unlocked(
+                &error(pair("example cause", "보기 까닭")),
+                &error(pair("example lock", "보기 잠금")),
+            )),
+            pair(
+                "example cause, unlock: example lock",
+                "보기 까닭, 잠금 해제: 보기 잠금"
+            )
+        );
+    }
 }

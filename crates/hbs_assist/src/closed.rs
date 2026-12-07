@@ -125,30 +125,9 @@ impl Kept {
     }
 }
 
-/// `seconds` since 1970-01-01 UTC as `YYYY-MM-DD hh:mm:ss` (proleptic Gregorian calendar, by the
-/// civil-from-days arithmetic of 400-year eras that start on March 1).
+/// `seconds` since 1970-01-01 UTC as `YYYY-MM-DD hh:mm:ss`.
 pub fn utc_text(seconds: i64) -> String {
-    let days = seconds.div_euclid(86_400);
-    let rest = seconds.rem_euclid(86_400);
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let of_era = shifted.rem_euclid(146_097);
-    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
-        rest / 3_600,
-        rest % 3_600 / 60,
-        rest % 60
-    )
+    hbs_schema::UtcTime::from_unix(seconds).to_string()
 }
 
 /// The time now in seconds since 1970-01-01 UTC; a clock before 1970 is a negative count.

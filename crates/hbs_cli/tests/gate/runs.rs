@@ -174,29 +174,54 @@ fn exercise(folder: &Path, test: &str, fault: Option<&str>) -> hbs_record::RunRe
     folded.result
 }
 
-#[test]
-fn real_engine_fault_simulator_never_passes_and_names_every_opened_channel() {
-    if support::supervised(
-        "gate::runs::real_engine_fault_simulator_never_passes_and_names_every_opened_channel",
-    ) {
-        return;
+/// Each fault of the simulator in a run and a test of its own, so that they run beside each other
+/// (UXR-T3): in one test they went on alone after every other case of this target was over.
+mod real_engine_fault_simulator_never_passes_and_names_every_opened_channel {
+    use super::{exercise, support};
+
+    fn faulted(case: &str, test: &str, fault: &str) {
+        let module =
+            "gate::runs::real_engine_fault_simulator_never_passes_and_names_every_opened_channel";
+        if support::supervised(&format!("{module}::{case}")) {
+            return;
+        }
+        exercise(&support::case_folder(), test, Some(fault));
     }
-    let folder = support::case_folder();
-    for fault in [
-        "reject",
-        "no_reply",
-        "late_reply",
-        "exit",
-        "out_of_limit",
-        "safe_exit",
-    ] {
-        exercise(&folder.join(fault), "power", Some(fault));
+
+    #[test]
+    fn reject() {
+        faulted("reject", "power", "reject");
     }
-    exercise(
-        &folder.join("parallel-safe-exit"),
-        "parallel",
-        Some("safe_exit"),
-    );
+
+    #[test]
+    fn no_reply() {
+        faulted("no_reply", "power", "no_reply");
+    }
+
+    #[test]
+    fn late_reply() {
+        faulted("late_reply", "power", "late_reply");
+    }
+
+    #[test]
+    fn exit() {
+        faulted("exit", "power", "exit");
+    }
+
+    #[test]
+    fn out_of_limit() {
+        faulted("out_of_limit", "power", "out_of_limit");
+    }
+
+    #[test]
+    fn safe_exit() {
+        faulted("safe_exit", "power", "safe_exit");
+    }
+
+    #[test]
+    fn parallel_safe_exit() {
+        faulted("parallel_safe_exit", "parallel", "safe_exit");
+    }
 }
 
 #[test]

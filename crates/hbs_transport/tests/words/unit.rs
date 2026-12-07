@@ -146,6 +146,49 @@ fn failures_the_crate_makes_are_said_in_both_languages() {
     );
 }
 
+/// UXR-T3 (ACC-7.27): a count of 1 is singular. The public value can say combinations that
+/// `to_dcb` never refuses. Mutation: `{stop} stop bits` or `{data_bits} data bits` for every
+/// count again (`1 stop bits`), the singular for 1.5, the English words in the Korean text.
+#[test]
+fn the_refused_bits_are_singular_at_one() {
+    for (data_bits, stop_bits, english, korean) in [
+        (
+            7,
+            StopBits::One,
+            "7 data bits cannot take 1 stop bit",
+            "7, 1",
+        ),
+        (
+            8,
+            StopBits::OneAndHalf,
+            "8 data bits cannot take 1.5 stop bits",
+            "8, 1.5",
+        ),
+        (
+            5,
+            StopBits::Two,
+            "5 data bits cannot take 2 stop bits",
+            "5, 2",
+        ),
+        (
+            1,
+            StopBits::Two,
+            "1 data bit cannot take 2 stop bits",
+            "1, 2",
+        ),
+    ] {
+        let problem = SettingsProblem::StopCombination {
+            data_bits,
+            stop_bits,
+        };
+        assert_eq!(problem.description_in(false), english);
+        assert_eq!(
+            problem.description_in(true),
+            format!("함께 쓸 수 없는 데이터 비트와 정지 비트: {korean}")
+        );
+    }
+}
+
 #[test]
 fn os_text_keeps_the_raw_marker_and_a_foreign_operation_stays_a_spelling() {
     // Mutation: OS text shown without its marker, a product detail shown as raw text, text of
