@@ -330,9 +330,11 @@ impl Host<'_, '_> {
     }
 
     /// Closes the simulator's stdin and waits for it to exit (`hbs_cli.md` 6.6, 4): a simulator
-    /// that did not exit within `reap` is `sim_not_exited` and is not killed; a wait that failed
-    /// is `sim_not_exited` with the error. `record` is false when the record takes no more
-    /// lines. Then the lines that count what the session did not say or serve, each when its
+    /// that did not exit within `reap` is `sim_not_exited` and is not killed; one whose exit was
+    /// not seen because the wait failed is `sim_not_exited` with the error. One that exited is no
+    /// fault, also when what is left of its job or its output was not confirmed to end: that is
+    /// said and not recorded (SIM-REAP). `record` is false when the record takes no more lines.
+    /// Then the lines that count what the session did not say or serve, each when its
     /// count is not 0: the messages of the simulator received past `LOG_LINES_MAX` lines (21.5),
     /// the `device.event` messages no engine took that failed a check (21.9 item 5), and the
     /// answers `unsupported` refused while the connection was alive (21.9 item 6).
@@ -353,6 +355,11 @@ impl Host<'_, '_> {
         } = ended;
         let stored = match reaped {
             Reaped::Exited(_) => Ok(()),
+            Reaped::Unsettled { failure, .. } => {
+                let error = failure.map(|error| error.to_string());
+                say(self.err, &text::sim_unsettled(reap, error.as_deref()));
+                Ok(())
+            }
             Reaped::StillRunning => {
                 say(self.err, &text::sim_not_exited(reap));
                 if record {
@@ -826,8 +833,9 @@ fn end_early(
         return host.tail();
     }
     // Nothing was opened. A simulator that stopped serving said why on its stderr: the link
-    // ends first so that all its words are there, and the fault keeps them when its own detail
-    // has no text (FR-VER-4); the record still holds the fault before what the end found.
+    // ends first so that the words read by then are there, and the fault keeps them when its
+    // own detail has no text (FR-VER-4); the record still holds the fault before what the end
+    // found.
     let ended = link.finish(host.limits.reap, host.err);
     let mut detail = why.detail();
     if detail.text.is_none() && !ended.stderr.is_empty() {
@@ -3333,3 +3341,7 @@ mod deferred {
 #[cfg(test)]
 #[path = "fixtures/stall_tests.rs"]
 mod stall_tests;
+
+#[cfg(test)]
+#[path = "fixtures/reap_tests.rs"]
+mod reap_tests;

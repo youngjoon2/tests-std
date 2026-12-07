@@ -49,7 +49,7 @@ use crate::link::Link;
 use crate::peer::{replay_peer, supervised};
 use crate::{HostLimits, InputRef, Install, RunRequest};
 
-const PASS: &str = include_str!("../../../../fixtures/s2/transcripts/a_pass.transcript");
+pub(super) const PASS: &str = include_str!("../../../../fixtures/s2/transcripts/a_pass.transcript");
 const SIM_LOST: &str = include_str!("../../../../fixtures/s2/transcripts/a_sim_lost.transcript");
 /// The reference record of `pass` (`fixtures/s2/runs/a_pass.run.jsonl`).
 const RUN_PASS: &str = include_str!("../../../../fixtures/s2/runs/a_pass.run.jsonl");
@@ -65,7 +65,7 @@ const LIMITS: HostLimits = HostLimits {
 };
 
 /// The `> ` lines of a transcript: what the host writes, in order.
-fn requests(transcript: &str) -> Vec<&str> {
+pub(super) fn requests(transcript: &str) -> Vec<&str> {
     transcript
         .lines()
         .filter_map(|line| line.strip_prefix("> "))
@@ -73,7 +73,7 @@ fn requests(transcript: &str) -> Vec<&str> {
 }
 
 /// The lines of `bytes`, split at LF only (a CR stays in its line).
-fn lines_of(bytes: &[u8]) -> Vec<String> {
+pub(super) fn lines_of(bytes: &[u8]) -> Vec<String> {
     let text = std::str::from_utf8(bytes).unwrap();
     let body = text.strip_suffix('\n').unwrap_or(text);
     if body.is_empty() {
@@ -83,7 +83,7 @@ fn lines_of(bytes: &[u8]) -> Vec<String> {
 }
 
 /// The lines of the error stream that are the session's (`hbs:`), without the diagnostics.
-fn host_lines(said: &[u8]) -> Vec<String> {
+pub(super) fn host_lines(said: &[u8]) -> Vec<String> {
     lines_of(said)
         .into_iter()
         .filter(|line| line.starts_with("hbs: "))
@@ -134,13 +134,13 @@ fn simulator_arguments(out: &Path) -> Vec<String> {
 }
 
 /// A run of `pass.hbt` on `board_a` against the peer, as `run_paced` left it.
-struct Ran {
-    result: Result<ExitCode, CliError>,
+pub(super) struct Ran {
+    pub(super) result: Result<ExitCode, CliError>,
     /// The `out` of the run.
     out: PathBuf,
-    stdout: Vec<u8>,
+    pub(super) stdout: Vec<u8>,
     /// The requests the peer received, masked.
-    received: Vec<String>,
+    pub(super) received: Vec<String>,
     /// Where the peer stands as `hbs-sim.exe`.
     sim: PathBuf,
     /// How many answers the host started to await.
@@ -163,7 +163,7 @@ impl Ran {
 
     /// The record's lines after its header, which is a header. A re-issued stage-1 record: its
     /// header declares no unit, so its table is the product table.
-    fn events(&self) -> Vec<EventBody> {
+    pub(super) fn events(&self) -> Vec<EventBody> {
         let text = fs::read_to_string(self.folder().join("run.jsonl")).unwrap();
         let lines = lines_of(text.as_bytes());
         let decode = |line: &String| decode_line(line, &UnitTable::product()).unwrap().value.body;
@@ -176,7 +176,7 @@ impl Ran {
     }
 
     /// The result lines: the profile line, `before`, then the folder line.
-    fn result_lines(&self, before: &[&str]) -> Vec<String> {
+    pub(super) fn result_lines(&self, before: &[&str]) -> Vec<String> {
         std::iter::once("[시뮬레이션 실행] DUT 프로필: board_a".to_owned())
             .chain(before.iter().map(|line| (*line).to_owned()))
             .chain(std::iter::once(format!(
@@ -187,10 +187,24 @@ impl Ran {
     }
 }
 
-/// Runs `pass.hbt` on `board_a` against the peer with `script` and the error stream `err`, in
-/// the worker's case folder; the `stall`-th answer the host awaits gets a limit that has passed.
-/// The simulator was given its arguments.
+/// [`run_against`] whose `stall`-th answer the host awaits gets a limit that has passed.
 fn run_stalled(script: &str, stall: usize, err: &mut dyn Write) -> Ran {
+    run_against(script, &LIMITS, err, &mut |awaited, link| {
+        if awaited == stall {
+            link.limit_replies(Duration::ZERO);
+        }
+    })
+}
+
+/// Runs `pass.hbt` on `board_a` against the peer with `script` under `limits` and the error
+/// stream `err`, in the worker's case folder; `at` is given the number of each answer the host
+/// starts to await, from 1, and the link. The simulator was given its arguments.
+pub(super) fn run_against(
+    script: &str,
+    limits: &HostLimits,
+    err: &mut dyn Write,
+    at: &mut dyn FnMut(usize, &mut Link),
+) -> Ran {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -233,15 +247,13 @@ fn run_stalled(script: &str, stall: usize, err: &mut dyn Write) -> Ran {
     let mut awaited = 0;
     let mut pace = |link: &mut Link| {
         awaited += 1;
-        if awaited == stall {
-            link.limit_replies(Duration::ZERO);
-        }
+        at(awaited, link);
     };
     let mut stdout = Vec::new();
     let result = crate::run::run_paced(
         &request,
         &Install::beside(&installed.join("hbs.exe")).with_user_packs(installed.join("사용자 자리")),
-        &LIMITS,
+        limits,
         TOOL_VERSION,
         &mut stdout,
         err,
@@ -269,6 +281,15 @@ fn run_stalled(script: &str, stall: usize, err: &mut dyn Write) -> Ran {
         sim,
         awaited,
     }
+}
+
+/// The lines of the reference record of `pass` after its header.
+pub(super) fn pass_events() -> Vec<EventBody> {
+    RUN_PASS
+        .lines()
+        .skip(1)
+        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
+        .collect()
 }
 
 /// The reason of a stall: the host's limit passed.
@@ -423,12 +444,7 @@ fn a_request_that_ends_the_session_and_gets_no_reply_is_said_and_nothing_follows
     let mut err = Vec::new();
     let ran = run_stalled(&script, close + 1, &mut err);
     assert_eq!(ran.result, Ok(ExitCode::Clean));
-    let pass: Vec<EventBody> = RUN_PASS
-        .lines()
-        .skip(1)
-        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
-        .collect();
-    assert_eq!(ran.events(), pass);
+    assert_eq!(ran.events(), pass_events());
     assert_eq!(
         lines_of(&ran.stdout),
         ran.result_lines(&["[시뮬레이션 실행] 통과: Power on draws nominal current"])

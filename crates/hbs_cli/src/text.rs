@@ -1087,6 +1087,22 @@ pub(crate) fn sim_not_exited(reap: Duration) -> String {
     )
 }
 
+/// A simulator that exited while what is left of its job and its output was not seen to end
+/// within `reap`, or the wait for it failed with `error` (SIM-REAP).
+pub(crate) fn sim_unsettled(reap: Duration, error: Option<&str>) -> String {
+    match error {
+        None => crate::console_format!(
+            "hbs: simulator exited. End of its remaining processes and output unconfirmed within {}",
+            "hbs: 시뮬레이터는 끝났다. 남은 프로세스와 출력의 끝을 {} 안에 확인하지 못했다",
+            millis(reap)
+        ),
+        Some(error) => crate::console_format!(
+            "hbs: simulator exited. End of its remaining processes and output unconfirmed: {error}",
+            "hbs: 시뮬레이터는 끝났다. 남은 프로세스와 출력의 끝을 확인하지 못했다: {error}"
+        ),
+    }
+}
+
 pub(crate) fn sim_reap_failed(text: &str) -> String {
     crate::console_format!(
         "hbs: simulator exit status unknown: {text}",
@@ -1888,6 +1904,14 @@ mod tests {
         assert_eq!(
             sim_not_exited(Duration::from_secs(5)),
             "hbs: 시뮬레이터가 5000 ms 안에 끝나지 않았다. 끝내지 않는다"
+        );
+        assert_eq!(
+            sim_unsettled(Duration::from_secs(5), None),
+            "hbs: 시뮬레이터는 끝났다. 남은 프로세스와 출력의 끝을 5000 ms 안에 확인하지 못했다"
+        );
+        assert_eq!(
+            sim_unsettled(Duration::from_secs(5), Some("join IO: Worker: gone")),
+            "hbs: 시뮬레이터는 끝났다. 남은 프로세스와 출력의 끝을 확인하지 못했다: join IO: Worker: gone"
         );
         assert_eq!(
             sim_reap_failed("wait: Worker: gone"),

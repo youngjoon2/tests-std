@@ -43,6 +43,7 @@ pub fn supervise_alone(test_name: &str, limits: Limits) -> Role; // 18절(FU3-CO
 #[derive(Clone, Debug, PartialEq, Eq)] pub struct Bounded { pub exit_code: Option<i64>, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
 pub fn run_bounded(program: &Path, args: &[OsString], cwd: &Path, stdin: &[u8], limits: Limits) -> Bounded;
 pub fn start_unread_stdout(program: &Path, args: &[OsString], cwd: &Path, limits: Limits) -> Unread; // 14절(LOAD)
+pub fn hold_member(root: u32) -> HeldMember; // 19절(SIM-REAP)
 
 pub fn scratch_dir(prefix: &str) -> PathBuf;
 
@@ -636,3 +637,20 @@ pub fn supervise_alone(test_name: &str, limits: Limits) -> Role;
 | `supervise_alone`의 본문은 작업자에서 돌고, 작업자는 다른 시험을 감독하지 않으며 그 문구가 `supervise_alone`을 적는다 | `cases::supervise::an_alone_case_runs_its_body_in_a_worker_that_supervises_nothing_else` |
 
 차례를 보는 시험의 기다림에는 넉넉한 한도(60 s, 120 s)가 있고 고장 난 경우만 묶는다(TS-14). 차례를 기다리는 사례가 보이는지는 시험 전용 `Turns::seen_waiting`이 차례의 상태가 바뀔 때마다 본다.
+
+## 19. 끝을 쥔 Job 구성원: `hold_member` (꾸러미 SIM-REAP)
+
+프로그램이 끝난 뒤 그 Job에 남은 구성원(콘솔 호스트, 자손)이 언제 끝나는지는 Windows가 정한다. 그 구성원이 한도를 넘겨 남는 사례를 부하나 시간의 우연 없이 만든다.
+
+```rust
+pub fn hold_member(root: u32) -> HeldMember;
+impl HeldMember { pub fn release(self); }
+```
+
+- `hold_member(root)`는 도는 프로세스 `root`의 자식으로 프로세스 하나를 만든다(`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`). 그래서 `root`의 Job의 구성원이 된다. 핸들을 물려받지 않고 창이 없다.
+- 그 프로세스는 시험 스레드의 디버그 대상으로 만든다(`DEBUG_ONLY_THIS_PROCESS`). 첫 스레드가 첫 명령 앞에서 디버거의 답을 기다리고 아무도 답하지 않으므로, 코드를 한 줄도 돌리지 않고, 누가 끝내도(`TerminateProcess`) 끝났다는 신호가 나지 않는다.
+- `release()`는 그 프로세스를 끝내고 놓아준 뒤 끝난 것을 보고 돌아온다. 핸들을 그냥 놓아도(panic 포함) 끝내고 놓아준다. 만든 스레드에서만 놓을 수 있어 `HeldMember`는 `Send`가 아니다.
+- 감독된 작업자 안에서, `root`가 끝나기 전에 부른다. 실패는 모두 panic이다. 작업자 밖에서는 아무것도 만들지 않고 panic한다.
+- 손대는 프로세스는 자기가 만든 하나뿐이다. `root`는 부모로 이름 붙이려고만 연다.
+- 근거: Microsoft Learn `UpdateProcThreadAttribute`(부모의 Job을 물려받는다), `Debugging Events`, `DebugActiveProcessStop`(만든 스레드에서 부른다). 끝낸 프로세스의 신호가 놓기 전에는 나지 않는 것은 문서가 아니라 아래 시험의 관찰이다.
+- 시험(`src/held.rs`): `a_held_member_ends_only_once_it_is_released_or_dropped`, `outside_a_worker_it_refuses_to_start_anything`. 쓰는 곳: `hbs_rpc`의 `tests/transport/safe_eof.rs`, `hbs_cli`의 `session::reap_tests`와 `bench::reap`.

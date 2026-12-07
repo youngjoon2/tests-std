@@ -235,7 +235,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `DevicePolicy { classify: fn(&Message) -> Intake, reserve: usize }` | 호출자의 분류표. 이 크레이트는 메서드 이름을 모른다. `Event::Message`가 될 받은 메시지(요청과 알림)마다 한 번 묻는다. 자기 요청의 응답은 그 `PendingResponse`로 가므로 묻지 않는다. `reserve`는 계약 31의 받는 큐 여유 칸이고, 0이 이 절의 받는 규칙이다(아래 계약 31 절) |
 | `connect_device(spec, policy).await` | `(Connection, Events)` 또는 `Error`. `connect`의 실행 규칙(실행 파일, CWD, 환경, 종료 정책, 스레드 넷)에 아래 받는 쪽 분류를 더한다. 받아들이지 않는 `reserve`는 띄우기 전에 거절한다(계약 31) |
 | `Connection::request_in(&mut self, lane, method, params)` | 칸을 고른 요청. `Lane::Normal`은 `request`와 같다. 거절은 보내기 전이고 `request`와 같은 종류를 쓴다. `Lane::Flow`는 계약 29a 절에 있다 |
-| `Connection::reap_within(&self, limit)` → `Reaped` | `Exited(Exit)`, `StillRunning`, `Failed(Error)` |
+| `Connection::reap_within(&self, limit)` → `Reaped` | `Exited(Exit)`, `Unsettled { exit, failure }`, `StillRunning`, `Failed(Error)`(아래 「한도 있는 회수」) |
 | `Connection::dropped(&self)` → `DropCount` | 연결이 버린 것의 누적값 사본. `stderr_loss()`와 같은 방식이다 |
 | `serve_stdio(policy)` | 이 프로세스의 stdin과 stdout을 받는 쪽 연결로 쓴다. `(Server, Events)` 또는 `Error`. 받아들이지 않는 `reserve`는 표준 입출력을 쥐기 전에 거절한다(계약 31) |
 | `Server` | 복제할 수 없다. `respond(&Id, Outcome)` → `Receipt`, `close_output()`, `end_reason()`, `termination()`. 알림을 보내는 `notify`는 계약 29a 절에 있다 |
@@ -304,8 +304,18 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 한도 있는 회수
 
-- `reap_within(limit)`은 `wait`이 주는 것(자식 종료와 IO worker 회수)을 호출 스레드에서 limit까지 기다린다. `Exited(Exit)`는 `wait`의 성공이고 `Failed(Error)`는 `wait`의 오류다.
-- `StillRunning`은 limit이 먼저 지났다는 뜻이고 아무것도 바꾸지 않는다. 종료 요청, stdin 닫기, Job 해제가 없다. 나중에 다시 `reap_within`이나 `wait`으로 기다릴 수 있다.
+- `reap_within(limit)`은 `wait`이 주는 것을 호출 스레드에서 limit까지 기다린다. `wait`은 셋을 차례로 기다린다: 자식 프로세스의 종료, 그 Job에 남은 구성원의 정리(`Cooperative`에는 없다), IO worker 회수(파이프의 끝). 셋이 다 오지 않으면 자식 프로세스 자신의 종료(`process_exit()`)를 기다림 없이 한 번 본다(꾸러미 SIM-REAP).
+
+| 답 | 뜻 |
+|---|---|
+| `Exited(Exit)` | `wait`의 성공. 셋이 다 끝났다 |
+| `Unsettled { exit, failure }` | 자식 프로세스는 끝났고(`exit`), 나머지는 확인되지 않았다: Job의 구성원이 남아 무엇을 쥐고 있을 수 있고, 파이프를 끝까지 읽지 못했을 수 있다. `failure`가 `None`이면 limit이 먼저 지났고, `Some(오류)`면 `wait`이 그 오류로 끝났다 |
+| `StillRunning` | limit이 먼저 지났고 자식의 종료를 보지 못했다 |
+| `Failed(Error)` | `wait`(또는 종료의 관찰)이 오류이고 자식의 종료를 보지 못했다 |
+
+- 앞에는 limit이 먼저 지나면 자식이 끝났어도 `StillRunning`이었고, 자식이 끝난 뒤의 정리 오류도 `Failed`였다. 그래서 쓰는 쪽이 끝난 프로세스를 끝나지 않았다고 말했다.
+- 장비를 쥘 수 있는 프로세스(드라이버)의 끝은 `Exited`만 확인한다. `Unsettled`에서 잠금을 풀지 않는다.
+- 어느 답도 아무것도 바꾸지 않는다. 종료 요청, stdin 닫기, Job 해제가 없다. 나중에 다시 `reap_within`이나 `wait`으로 기다릴 수 있다.
 - `Cooperative` 자식은 어떤 결과에서도 강제 종료하지 않는다(I8, HB-1). `OwnedTree`의 정리는 계약 10의 종료 정책 그대로다.
 - stdin을 닫지 않는다. 정상 종료를 기다리려면 먼저 `close_stdin()`한다.
 
@@ -333,6 +343,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - 긴급 송신이 이미 쓰고 있는 프레임을 앞지른다.
 - EOF가 프로세스를 끝낸다. `InputClosed`는 입력이 끝났다는 것뿐이고, 무엇을 할지는 호출자가 정한다(`SafeOnEof`는 계약 31).
 - `StillRunning`이 자식이 멈췄다는 뜻이다. `reap_within`이 무언가를 끝낸다.
+- `Unsettled`의 자식이 쥐었던 것이 놓였다. 자식의 자손이 남았을 수 있다. 그때까지 받은 출력이 전부다.
 - `Dropped`가 연결의 오류나 끝이다. 같은 사건 앞에 `Dropped`와 `StderrDropped`가 둘 다 있을 때 둘 사이의 순서.
 - 거절된 긴급 요청을 이 계층이 나중에 보낸다.
 
@@ -352,6 +363,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
   - 꾸러미 S1-3이 닫았다. 프로세스 시험은 `tests/transport/device.rs`(`an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood`, `each_receive_class_meets_its_own_limit_in_an_unread_queue`, `a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones`)와 `tests/transport/served.rs`(`the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers`, `the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one`)에 있다. 프로세스 없는 단위 시험은 `src/queue.rs`(받는 칸과 도착 순서, 손실 허용 여유, 버린 수 알림, 놓은 뒤의 계수, 포화)와 `src/rpc.rs`(긴급 프레임이 먼저, 칸마다 순서, 긴급 송신 칸, 쓰는 쪽의 파이프 이름)에 있다.
 - 실제 시간 한도가 지나는 시험은 둘이다(TS-14의 멈춤 시험). 상대가 응답을 장벽 뒤에 잡고 있는 동안 `wait_until`이 `Elapsed`를 돌려주고, 요청은 대기 중이며, 장벽이 열리면 같은 future가 응답을 받는다. `reap_within`은 장벽 뒤에 잡힌 자식에 `StillRunning`을, 장벽이 열린 뒤 `Exited`를 돌려준다. 둘 다 관측한 순서로 단언하고 걸린 시간으로 단언하지 않는다.
   - `tests/transport/device.rs`의 `an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply`와 `reap_within_reports_a_held_child_as_running_and_then_its_exit`다.
+- `Unsettled`(꾸러미 SIM-REAP)는 실제 시간 없이 본다. `tests/transport/safe_eof.rs`의 `an_exited_child_is_unsettled_until_the_other_members_of_its_job_ended`: `SafeOnEof`와 `OwnedTree` 자식의 Job에 시험이 끝을 쥔 구성원(`hbs_testkit::hold_member`)을 두고, 자식이 도는 동안의 `StillRunning`, 종료를 본 뒤의 `Unsettled`, 구성원을 놓은 뒤의 `Exited`를 본다. `src/rpc.rs`의 `a_bounded_wait_says_running_only_of_a_child_not_seen_to_exit`는 기다림의 답과 종료 관찰의 짝을 모두 본다.
 - 같은 꾸러미가 기존 프로세스 시험을 `hbs_testkit`으로 옮기고 `tests/support/`의 자체 감독기를 지운다. 새 시험은 `transport` 시험 대상의 모듈이다.
   - 옮겼다. 감독 한도와 `supervised`는 `tests/support/kit.rs`에 있다.
 
@@ -747,7 +759,7 @@ empty_environment_child_has_exactly_the_os_system_root는 자식의 환경이 �
 
 ### 자식 종료의 관찰 (33d, 판정 53)
 
-`Connection::process_exit()`는 그 연결이 띄운 자식의 OS 대기 결과 `Result<Exit, Error>`를 비동기로 돌려준다. 여러 관찰자가 같은 상태를 받을 수 있다. 프로세스 감독 스레드가 자식 핸들에서 얻은 결과를 파이프 작업자 합류보다 먼저 발행한다. `wait()`는 입출력 작업자 합류까지 포함한다. 표준 출력 EOF와 자식 종료는 독립 사건이다. 관찰 future에는 자식을 끝내는 권한이 없다.
+`Connection::process_exit()`는 그 연결이 띄운 자식의 OS 대기 결과 `Result<Exit, Error>`를 비동기로 돌려준다. 여러 관찰자가 같은 상태를 받을 수 있다. 돌려준 future는 `Clone`이고 복제마다 같은 결과를 준다(꾸러미 SIM-REAP). 프로세스 감독 스레드가 자식 핸들에서 얻은 결과를 파이프 작업자 합류보다 먼저 발행한다. `wait()`는 입출력 작업자 합류까지 포함한다. 표준 출력 EOF와 자식 종료는 독립 사건이다. 관찰 future에는 자식을 끝내는 권한이 없다.
 
 ## 적합성 실행의 유한 stderr 수집 (계약 34)
 
@@ -769,7 +781,7 @@ Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰�
 | `Error::said()` | `<operation> · <detail>`, 경로가 있으면 ` · <path>`, 발췌가 있으면 ` · <발췌>`. UTF-8이 아닌 발췌도 ` · ` 뒤에 오고, 바이트마다 16진 두 자리를 빈칸 하나로 띄운다(` · ff fe 41`). 언어와 상관없다. 뒤에 바뀜(꾸러미 BB3-FIX-FN, 판정 J96의 5): 앞에는 16진 앞에 ` · `가 없었다(바이트마다 ` <16진 두 자리>`). 설명서 「hbs engine」과 `hbs_cli.md` 22.5의 꼴이 맞았다 |
 | `EndReason::said(labels)` | `StdoutClosed` `Standard output closed` / `표준 출력이 닫힘`, `OwnerDropped` `Connection owner closed` / `연결 소유자가 닫힘`, `InputClosed` `Standard input closed` / `표준 입력이 닫힘`, `Fault(error)`는 `error.said()` |
 | `RequestError::said(labels)` | `No response: <끝 사유>` / `응답 없음: <끝 사유>` |
-| `Reaped::said(labels)` | `Exit code <n>` / `종료 코드 <n>`, 코드 없음 `Exit code unknown` / `종료 코드 알 수 없음`, `StillRunning` `Still running after the limit` / `한도가 지나도 실행 중`, `Failed(error)`는 `error.said()` |
+| `Reaped::said(labels)` | `Exit code <n>` / `종료 코드 <n>`, 코드 없음 `Exit code unknown` / `종료 코드 알 수 없음`, `StillRunning` `Still running after the limit` / `한도가 지나도 실행 중`, `Failed(error)`는 `error.said()`. `Unsettled`(꾸러미 SIM-REAP)는 그 종료 코드의 글 뒤에 ` · `와, `failure`가 없으면 `End of remaining processes and output unconfirmed after the limit` / `한도가 지나도 남은 프로세스와 출력의 끝 확인 못 함`, 있으면 `error.said()` |
 | `StderrLoss::said(labels)` | `Discarded stderr bytes: <n>` / `버린 표준 오류 바이트: <n>`. 넘쳐 아래 한계인 수는 뒤에 ` or more` / ` 이상` |
 | `DropCount::said(labels)` | `Discarded messages / faults: <messages> / <faults>` / `버린 메시지 / 형식 위반: <messages> / <faults>`. 넘침은 위와 같다 |
 | `Event::said(labels)` | 메시지는 받은 줄, stderr는 그 바이트(UTF-8이 아닌 바이트는 U+FFFD), 그 밖은 위의 글 |

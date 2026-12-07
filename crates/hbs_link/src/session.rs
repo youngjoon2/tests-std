@@ -305,7 +305,8 @@ pub struct Ended {
     pub unsaid: u64,
     pub unserved: Unserved,
     pub unanswered: u64,
-    /// The last [`STDERR_TAIL_BYTES`] bytes the simulator wrote to stderr, as received.
+    /// The last [`STDERR_TAIL_BYTES`] bytes received of the simulator's stderr: its last bytes
+    /// when `reaped` is `Exited`, else the last ones read by then.
     pub stderr: Vec<u8>,
 }
 
@@ -852,12 +853,26 @@ impl Link {
         }
     }
 
-    /// Closes the simulator's stdin and waits up to `reap` for it to exit (`hbs_cli.md` 6.6, 4),
-    /// then says what is left of its events, one batch at most: all of them once the
-    /// simulator exited (nothing writes to the queue then), and no more than a batch of a
-    /// simulator that is still running. A `device.event` left there goes to no engine and is
-    /// not said: the run has ended (as on the abort path, 21.3). A simulator that is still
-    /// running is not killed: the connection is dropped (`SafeOnEof`).
+    /// The identity of the simulator process, for a test that adds a member to its job or looks
+    /// at its life.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn stamp(&self) -> Result<hbs_rpc::ProcessStamp, hbs_rpc::Error> {
+        self.transport.connection().stamp()
+    }
+
+    /// Whether the simulator process itself was seen to exit within `limit`, for a test whose
+    /// next wait must not depend on when it does. Nothing is closed.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn exited(&self, limit: Duration) -> bool {
+        self.transport.connection().exited(limit).is_some()
+    }
+
+    /// Closes the simulator's stdin and waits up to `reap` for it to exit and for its job and
+    /// its pipes to be done (`hbs_cli.md` 6.6, 4), then says what is left of its events, one
+    /// batch at most: all of them once that wait completed (`Reaped::Exited`: nothing writes to
+    /// the queue then), and no more than a batch otherwise. A `device.event` left there goes to
+    /// no engine and is not said: the run has ended (as on the abort path, 21.3). A simulator
+    /// that is still running is not killed: the connection is dropped (`SafeOnEof`).
     pub fn finish(mut self, reap: Duration, err: &mut dyn Write) -> Ended {
         let reaped = self.transport.connection().finish(reap);
         let mut context = Context::from_waker(Waker::noop());

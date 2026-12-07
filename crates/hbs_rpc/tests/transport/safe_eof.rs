@@ -67,6 +67,52 @@ fn dropping_safe_events_never_forces_the_child_and_wait_keeps_the_self_exit() {
     });
 }
 
+/// SIM-REAP: a child that exited while another member of its job has not
+/// ended is `Unsettled` with its exit, never `StillRunning` and never
+/// `Exited`; with that member's end it is `Exited`. While the child itself
+/// runs it is `StillRunning`, whatever else its job holds. The member's end is
+/// held by the test and the child's exit is awaited, so the limit is zero and
+/// nothing depends on time. The slips: the exited child said to run (the limit
+/// looked at alone), the exit alone taken for the end of the job (a driver's
+/// locks would be released with a member left), a running child said to have
+/// exited.
+#[test]
+fn an_exited_child_is_unsettled_until_the_other_members_of_its_job_ended() {
+    if supervised(
+        "transport::safe_eof::an_exited_child_is_unsettled_until_the_other_members_of_its_job_ended",
+    ) {
+        return;
+    }
+    test(async {
+        for policy in [Termination::SafeOnEof, Termination::OwnedTree] {
+            let mut peer = Fixture::start("eof_exit", policy).await;
+            let member = hbs_testkit::hold_member(peer.conn().pid());
+            peer.conn().close_stdin();
+            peer.eof.wait();
+            assert!(alive(&peer.processes[0]));
+            assert_eq!(
+                peer.conn().reap_within(Duration::ZERO),
+                Reaped::StillRunning
+            );
+            peer.release.set();
+            let exit = peer.conn().process_exit().await.unwrap();
+            assert_eq!(exit.code, Some(37));
+            let unsettled = Reaped::Unsettled {
+                exit,
+                failure: None,
+            };
+            assert_eq!(peer.conn().reap_within(Duration::ZERO), unsettled);
+            // Looking changed nothing.
+            assert_eq!(peer.conn().reap_within(Duration::ZERO), unsettled);
+            member.release();
+            assert_eq!(
+                peer.conn().reap_within(Duration::from_secs(60)),
+                Reaped::Exited(exit)
+            );
+        }
+    });
+}
+
 #[test]
 fn explicit_safe_termination_waits_for_every_descendant() {
     if supervised("transport::safe_eof::explicit_safe_termination_waits_for_every_descendant") {

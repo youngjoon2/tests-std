@@ -5,7 +5,7 @@
 //! and the caller chooses one with its language's selector (`hbs_schema`'s `Language::labels`);
 //! this crate selects no language. No value is shown in its `Debug` form.
 
-use crate::{DropCount, EndReason, Error, Event, Reaped, RequestError, StderrLoss};
+use crate::{DropCount, EndReason, Error, Event, Exit, Reaped, RequestError, StderrLoss};
 
 /// Chooses one word of the pair `(English, Korean)`: the caller's language.
 pub type Labels = fn(&'static str, &'static str) -> &'static str;
@@ -74,15 +74,31 @@ impl Reaped {
     /// What a bounded wait for the process's exit found.
     pub fn said(&self, labels: Labels) -> String {
         match self {
-            Reaped::Exited(exit) => match exit.code {
-                Some(code) => format!("{} {code}", labels("Exit code", "종료 코드")),
-                None => labels("Exit code unknown", "종료 코드 알 수 없음").into(),
-            },
+            Reaped::Exited(exit) => exit_said(*exit, labels),
+            Reaped::Unsettled { exit, failure } => format!(
+                "{} · {}",
+                exit_said(*exit, labels),
+                match failure {
+                    Some(error) => error.said(),
+                    None => labels(
+                        "End of remaining processes and output unconfirmed after the limit",
+                        "한도가 지나도 남은 프로세스와 출력의 끝 확인 못 함",
+                    )
+                    .into(),
+                }
+            ),
             Reaped::StillRunning => {
                 labels("Still running after the limit", "한도가 지나도 실행 중").into()
             }
             Reaped::Failed(error) => error.said(),
         }
+    }
+}
+
+fn exit_said(exit: Exit, labels: Labels) -> String {
+    match exit.code {
+        Some(code) => format!("{} {code}", labels("Exit code", "종료 코드")),
+        None => labels("Exit code unknown", "종료 코드 알 수 없음").into(),
     }
 }
 
@@ -141,7 +157,7 @@ mod tests {
     //! name, braces), the two languages swapped, the system's text changed, a lower bound said
     //! as an exact count.
     use super::*;
-    use crate::{ErrorKind, Exit};
+    use crate::ErrorKind;
 
     const ENGLISH: Labels = |english, _| english;
     const KOREAN: Labels = |_, korean| korean;
@@ -219,6 +235,23 @@ mod tests {
                 Reaped::Exited(Exit { code: None }),
                 "Exit code unknown",
                 "종료 코드 알 수 없음",
+            ),
+            // SIM-REAP: an exited process is not said to run.
+            (
+                Reaped::Unsettled {
+                    exit: Exit { code: Some(3) },
+                    failure: None,
+                },
+                "Exit code 3 · End of remaining processes and output unconfirmed after the limit",
+                "종료 코드 3 · 한도가 지나도 남은 프로세스와 출력의 끝 확인 못 함",
+            ),
+            (
+                Reaped::Unsettled {
+                    exit: Exit { code: None },
+                    failure: Some(error(b"")),
+                },
+                "Exit code unknown · stdin · EXAMPLE system text · EXAMPLE.exe",
+                "종료 코드 알 수 없음 · stdin · EXAMPLE system text · EXAMPLE.exe",
             ),
             (
                 Reaped::StillRunning,

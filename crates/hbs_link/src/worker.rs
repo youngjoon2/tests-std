@@ -17,6 +17,7 @@ const DISPATCH_LIMIT: Duration = Duration::from_secs(10);
 const END_LIMIT: Duration = Duration::from_secs(5);
 const CAPACITY: [usize; 4] = [1, hbs_rpc::KICK_SEND_SLOTS, hbs_rpc::FLOW_SEND_SLOTS, 16];
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+type ExitWait = Box<dyn Fn(Duration) -> Option<Exit> + Send + Sync>;
 
 #[derive(Default)]
 struct Queues {
@@ -35,6 +36,7 @@ pub(crate) struct Worker {
     shared: Arc<Shared>,
     termination: TerminationSignal,
     stamp: Result<ProcessStamp, Error>,
+    exit: ExitWait,
 }
 
 pub(crate) fn error(kind: ErrorKind, detail: impl Into<String>) -> Error {
@@ -99,6 +101,7 @@ impl Worker {
     pub(crate) fn new(mut connection: Connection) -> Result<Self, Error> {
         let termination = connection.termination();
         let stamp = connection.stamp();
+        let exit = connection.process_exit();
         let shared = Arc::new(Shared::default());
         let running = Arc::clone(&shared);
         thread::Builder::new()
@@ -114,6 +117,7 @@ impl Worker {
             shared,
             termination,
             stamp,
+            exit: Box::new(move |limit| wait_until(&mut exit.clone(), limit).ok()?.ok()),
         })
     }
 
@@ -220,8 +224,20 @@ impl Worker {
                 ErrorKind::Closed,
                 "endpoint worker ended before reaping",
             )),
-            Err(_) => Reaped::StillRunning,
+            // The dispatcher did not get to the wait: only the process's own exit is known.
+            Err(_) => match self.exited(Duration::ZERO) {
+                Some(exit) => Reaped::Unsettled {
+                    exit,
+                    failure: None,
+                },
+                None => Reaped::StillRunning,
+            },
         }
+    }
+
+    /// The exit of the process itself, when it was seen within `limit`.
+    pub(crate) fn exited(&self, limit: Duration) -> Option<Exit> {
+        (self.exit)(limit)
     }
 
     /// Called only by the host's EndAdapter branch. No other route kills a process.

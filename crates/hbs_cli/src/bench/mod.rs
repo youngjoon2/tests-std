@@ -21,6 +21,9 @@ pub(crate) use selection::digest as input_digest;
 pub(crate) use selection::pin as verify_input;
 
 mod execute;
+#[cfg(test)]
+#[path = "../../tests/bench_run/reap.rs"]
+mod reap;
 mod recovery;
 #[cfg(test)]
 #[path = "../../tests/gate/rehearsal.rs"]

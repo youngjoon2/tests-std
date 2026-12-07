@@ -181,7 +181,7 @@ hbs run --suite <묶음 파일> [--dut <file.dut.toml>]... (--simulated | --benc
 |---|---|---|
 | `CALL_DEADLINE_MS` | 5000 | 모든 요청의 `deadline_ms`다(`hbs_wire.md` 7절). 1단계 쌍둥이는 기다리지 않으므로 넉넉하고, 기한을 지키는 어댑터는 사람이 포기하기 전에 걸린 호출을 알린다 |
 | `HostLimits::PRODUCT.sim_reply` | 10 s | 응답 하나를 기다리는 한도. 호출 기한보다 크다: 기한을 지키는 어댑터가 먼저 답한다. 쌍둥이는 곧바로 답하므로 고장 나거나 멈춘 시뮬레이터만 여기에 닿는다. `sim.advance` 하나가 지나는 활성화 시각의 수에도 상한이 있어 그 답도 곧바로 온다: 넘으면 쌍둥이가 거부하고 시뮬레이터는 오류 `rejected`로 답한다(`hbs_sim.md` 6.3절, 22절) |
-| `HostLimits::PRODUCT.reap` | 5 s | `shutdown`과 입력 끝 뒤에 시뮬레이터가 스스로 끝나기를 기다리는 한도. 시뮬레이터는 장비를 쥐지 않으므로 넘어도 위험한 것이 남지 않고, 호스트는 끝없이 기다리는 대신 그렇다고 적는다(`sim_not_exited`) |
+| `HostLimits::PRODUCT.reap` | 5 s | `shutdown`과 입력 끝 뒤에 시뮬레이터가 스스로 끝나기를 기다리는 한도. 시뮬레이터는 장비를 쥐지 않으므로 넘어도 위험한 것이 남지 않고, 호스트는 끝없이 기다리는 대신 그렇다고 적는다(`sim_not_exited`). 이 한도 안에 끝난 시뮬레이터는 그 Job의 다른 구성원이 남았어도 `sim_not_exited`가 아니다(6.6절의 4) |
 
 - 한도는 실제 시간(`hbs_rpc::wait_until`, `Connection::reap_within`)이고 시뮬레이터의 생존만 본다. 시험 시간은 가상 시간이다. 호스트는 시험 시간만큼 자지 않는다(계획 3.12절 규칙 5).
 - 모든 요청(`initialize`, `device.open`, `device.safe_plan`, `device.invoke`, `device.safe`, `sim.advance`, `device.close`, `shutdown`)의 응답을 `sim_reply`까지 기다린다. 요청은 하나씩 쓴다: 요청 하나를 쓰고 그 응답이나 한도까지 기다린 뒤 다음을 쓴다. 시뮬레이터의 받는 쪽은 답보다 앞서 쓴 요청을 많아야 `EVENT_CAPACITY`개 받으므로(`hbs_sim.md` 20절) 이 차례에 기댄다.
@@ -304,7 +304,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 1. `Finished(Completed)`: 연 역할마다(연 순서) `device.close`, 그다음 `shutdown`.
 2. `Finished(PortLost)`: 요청을 더 보내지 않는다.
 3. `handshake_failed`와 `initialize`의 한도로 낸 `launch_failed` 뒤에는 요청을 더 보내지 않는다. 그 고장 줄을 저장하지 못해도 그렇다: 요청 없이 stdin을 닫고 기다린 뒤 저장 오류와 미완 줄을 쓴다(8.3절). `open_failed` 뒤에는 그때까지 연 역할을 닫고 `shutdown`한다. 그 고장 줄을 저장하지 못하면 6.1절의 안전화(`device.safe`, `device.close`, `shutdown`)를 한다.
-4. 자식의 stdin을 닫고 `reap_within(limits.reap)`. `StillRunning`이면 `fault` `sim_not_exited`(자세한 것 없음)이고 죽이지 않는다. `Failed(오류)`면 `fault` `sim_not_exited`, 자세한 것 `{kind: reap, text: <오류의 글>}`. `Exited`면 아무것도 쓰지 않는다: 시뮬레이터의 종료 코드는 읽지 않는다(`hbs_wire.md` 9.1절).
+4. 자식의 stdin을 닫고 `reap_within(limits.reap)`. `StillRunning`이면 `fault` `sim_not_exited`(자세한 것 없음)이고 죽이지 않는다. `Failed(오류)`면 `fault` `sim_not_exited`, 자세한 것 `{kind: reap, text: <오류의 글>}`. `Exited`면 아무것도 쓰지 않는다: 시뮬레이터의 종료 코드는 읽지 않는다(`hbs_wire.md` 9.1절). `Unsettled`면(시뮬레이터는 끝났고 그 Job의 남은 구성원이나 출력의 끝만 확인되지 않았다) 기록하지 않고 8.5절의 줄을 `err`에 쓴다. 그래서 실행의 기록과 종료 코드는 시뮬레이터 프로세스가 한도 안에 끝났는지로 정해진다(꾸러미 SIM-REAP).
 5. 꼬리.
 
 - 요청 하나가 `sim_reply` 안에 응답을 받지 못하면 호스트는 그 연결에 요청을 더 쓰지 않는다: 닫기, `shutdown`, 6.1절의 안전화의 `device.safe`도 보내지 않는다. 쓰기 전의 `Closed` 거절에서 끝 이유가 `sim_reply` 안에 오지 않은 때(6.5절)도 같다. 그 요청의 고장이나 줄을 쓰고(8.5절) 4번으로 간다. 그래서 `device.open`이 한도 안에 응답을 받지 못한 `open_failed`(`{kind: deadline}`) 뒤에는 연 역할을 닫지 않고 `shutdown`도 보내지 않는다(꾸러미 S1-15 수정 전달의 결정 1).
@@ -606,6 +606,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `fault` `open_failed` | `hbs: 역할 <역할>의 장비를 열지 못했다: <까닭>` (11.2절) | `hbs: could not open device for role {role}: {reason}` |
 | `fault` `port_lost` | `hbs: 시뮬레이터와의 연결을 잃었다: <까닭>` (6.5절, 11절) | `hbs: simulator connection lost: {reason}` |
 | `fault` `sim_not_exited` | `hbs: 시뮬레이터가 <reap> 안에 끝나지 않았다. 끝내지 않는다` (`<reap>`은 ms 정수와 ` ms`), `Failed`면 `hbs: 시뮬레이터가 끝났는지 알 수 없다: <글>` | `hbs: simulator did not exit within {}. Termination withheld` |
+| 시뮬레이터는 끝났으나 남은 프로세스와 출력의 끝을 확인하지 못함(6.6절의 4, `Unsettled`). 기록하지 않고 종료 코드도 그대로다 | `hbs: 시뮬레이터는 끝났다. 남은 프로세스와 출력의 끝을 <reap> 안에 확인하지 못했다`, 기다림이 오류로 끝났으면 `hbs: 시뮬레이터는 끝났다. 남은 프로세스와 출력의 끝을 확인하지 못했다: <글>` | `hbs: simulator exited. End of its remaining processes and output unconfirmed within {}`, `hbs: simulator exited. End of its remaining processes and output unconfirmed: {error}` |
 | 정적 검사가 계획을 거부함(6.1절 8번) | `hbs: 정적 검사가 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`(지금의 글. FX-GEN2가 이 행을 맞췄다: 그 앞의 행은 `사전 점검이`였다). `<n>`은 `refused` 줄의 진단 수. 계약 25의 사전 점검(`preflight`)이 거절한 실행은 이 줄 대신 거절마다 20.9절의 줄이다(20.7절의 8, 20.19절의 8) | `hbs: static check refused the plan ({diagnostics} {noun}). Tests did not run` (`{noun}`은 1이면 `diagnostic`, 아니면 `diagnostics`` |
 | 테스트가 없음(6.1절 9번) | `hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다` | `hbs: no tests. Simulator was not started` |
 | 선택(`--test`, `--tag`)이 테스트가 있는 계획의 어느 테스트도 고르지 않음(`Preflight::selected`가 빔, 20.7절의 9) | `hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다`. 거절이 아니다: 실행은 그대로 돌고 아무 테스트도 돌지 않아 종료 3이다. 시뮬레이터를 띄우기 전에 쓴다(꾸러미 S2-RF-N 행 r2, 단계 전체 검토의 계약의 문제 4: 이 줄이 없으면 제목을 잘못 쓴 `--test`가 말없이 "돈 테스트 없음"이 된다) | `hbs: no tests matched the selection (--test, --tag)` |
@@ -796,14 +797,14 @@ S3-N4l 뒤 연결·구독·응답 판정의 구현은 hbs_link에 있다(계약 
 - 한글과 공백이 든 임시 폴더에 지은 설치 배치(`hbs.exe`, `hbs-sim.exe`, `packs\std\types\supply.type.toml`. S2-N16b부터 `packs`는 `hbs_files::fixtures::product_place()`의 자리를 옮긴 것이고 기준은 `a_<id>`다, 10절)로 시뮬레이터 시나리오 일곱을 진짜 `hbs-sim.exe`로 돈다: 종료 코드 0, 1, 1, 2, 2, 3, 0(`scenarios::real`). `run.jsonl`이 `mask_header` 뒤에 기준 기록과 같다. 테스트 줄이 10절과 바이트로 같고 폴더 줄과 10절의 stderr 줄이 있다. 머리의 가리는 자리도 가리지 않은 채 본다: `inputs[].path`는 6.3절의 글 그대로, `tool.version`은 받은 판, `run`과 `started_utc`는 그 꼴이다. 레지스트리 다이제스트와 실행 입력 다이제스트는 `runs.txt`의 값이고 그것이 가리키는 해시한 글이 머리의 입력으로 지은 글이다(`hbs_files.md` 11절).
 - 재생 상대를 `hbs-sim.exe`로 놓고(OD-36): 실제 시뮬레이터 대화록 다섯마다 상대의 일지에 적힌 `hbs.exe`가 보낸 줄이 대화록의 `> ` 줄과 `mask_transcript_line` 뒤에 같다. `peer_faults`와 `sim_lost`가 기준 기록을 주고 종료 2다(`scenarios::peer`). 일곱 모두 위와 같은 머리와 다이제스트의 검사를 지난다.
 - 멈춤 시험: 상대가 답하지 않는다(`sim_lost` 대본의 `! exit` 줄을 시험이 `! hold`로 바꾼다). 짧은 `sim_reply`로 `run`이 `port_lost`를 기록한다(TS-14, `scenarios::peer::a_simulator_that_does_not_answer_is_lost_at_the_deadline`).
-- 끝내기(6.6절)는 재생 상대로 본다(`scenarios::peer`): 다른 다이제스트의 인사(`handshake_failed`, 그 뒤 요청 없음), 한도 안에 오지 않는 인사(`launch_failed` `{kind: deadline}`, 그 뒤 요청 없음), 그 둘의 고장 줄을 저장하지 못함(요청 없음, 종료 4), 채널 둘을 연 답(`open_failed`, 닫고 `shutdown`), 한도 안에 답이 없는 열기(`open_failed` `{kind: deadline}`, 그 뒤 요청 없음), 인사 뒤 끝나는 상대(`open_failed`의 자세한 것이 실제 끝 이유, 끝내기 줄의 `<까닭>`이 같은 이유), 끝내는 요청의 오류 답과 알아듣지 못한 답(말하고 이어 감, 기록은 그대로), 답이 없는 끝내는 요청(말하고 그 뒤 요청 없음). 끝나지 않는 시뮬레이터의 `sim_not_exited`는 `session::tests`가 본다.
+- 끝내기(6.6절)는 재생 상대로 본다(`scenarios::peer`): 다른 다이제스트의 인사(`handshake_failed`, 그 뒤 요청 없음), 한도 안에 오지 않는 인사(`launch_failed` `{kind: deadline}`, 그 뒤 요청 없음), 그 둘의 고장 줄을 저장하지 못함(요청 없음, 종료 4), 채널 둘을 연 답(`open_failed`, 닫고 `shutdown`), 한도 안에 답이 없는 열기(`open_failed` `{kind: deadline}`, 그 뒤 요청 없음), 인사 뒤 끝나는 상대(`open_failed`의 자세한 것이 실제 끝 이유, 끝내기 줄의 `<까닭>`이 같은 이유), 끝내는 요청의 오류 답과 알아듣지 못한 답(말하고 이어 감, 기록은 그대로), 답이 없는 끝내는 요청(말하고 그 뒤 요청 없음). 끝나지 않는 시뮬레이터의 `sim_not_exited`는 `session::tests`와 `session::reap_tests`가 본다.
 - 사건을 한 묶음씩 비우는 것(6.4절): 끝없는 가짜 사건 흐름의 단위 시험(`link::waiting`)과, 쉬지 않고 stdout과 stderr에 쓰는 시험 상대의 프로세스 시험(`peer::tests`: 답하는 상대, 답하지 않는 상대, 응답 밖의 출력이 모두 `err`에 보인다). 시험 상대는 이 크레이트의 단위 시험 실행 파일 안에 `#[cfg(test)]`로 있고(`src/peer.rs`, `hbs_rpc`의 시험 상대와 같은 방식), 연결 모듈(`Link`)을 거쳐 한도 있는 감독기 아래에서 띄운다(꾸러미 S1-C 결정 19절).
 - 표 시험: `peer_faults.transcript`의 모든 응답 줄과 메시지 `variants.lines`의 응답 줄을 11절의 대응에 넣어 이 표에서 쓴 기대와 견준다(`src/link.rs`의 단위 시험. invoke 본문의 이름을 쓰므로 연결 모듈 안에 있다). S2-N16b부터 세션은 다시 낸 `a_peer_faults.transcript`다(21.10절의 1). `variants.lines`는 그대로다. 선언은 S2-N16b 행 r3까지 `packs/std/types/supply.type.toml`의 파일이었고, 수정 회차부터 그 시험이 손으로 쓴 `supply@1`의 최소 선언이다(21.11절의 3, `fixtures/README.md` 덧붙임 1).
 - 3.3절의 표의 행마다(`args`), 8절의 표의 행마다 사례 하나(`binary`, `load`, `results`와 `src/text.rs`, `src/main.rs`의 단위 시험). 유니코드가 아닌 인자(짝 없는 서로게이트)도 사례 하나다. `run`으로 만들 수 없는 8절의 행(`Syntax { range: None }`, 저장소의 여러 오류, 찢긴 기록, 엔진 오류, fold 오류, 실행 파일 경로를 모름)은 글을 단위 시험으로만 본다. 1단계의 `Registry(DuplicateType)`(설치가 타입 파일을 하나만 이름 지어 `run`으로 만들 수 없던 행)은 S2-N16b가 그 갈래와 그 글의 시험과 함께 없앴다(20.19절의 13). 실행 id의 열여섯 번째 `Exists`는 `run::tests`가 실제 폴더로 본다.
 - 쓰기가 실패하는 `out`으로 `run`이 `Output`을 돌려주고 그 `exit_code`가 기록의 fold라는 것(13절 1, `results`, `exit`).
 - 포트를 잃은 자세한 것이 실제 끝 이유라는 것: 재생 상대가 끝나는 `sim_lost`는 `stdout_closed`, 짧은 `sim_reply`의 멈춤 시험은 `deadline`, 인사 뒤 끝나는 상대는 `stdout_closed`이거나 `pipe_write_failed`다: 상대의 끝과 호스트의 다음 쓰기(`device.open`)가 경합하고, 시험은 계약이 그 사건에 허용하는 두 낱말을 받는다. `sim_lost`에는 그런 경합이 없다: 상대가 끝난 뒤 호스트의 쓰기가 파이프에 닿지 않으므로 첫 끝 이유가 `pipe_write_failed`일 수 없다(17절, 꾸러미 S1-C 결정 20절, 후속 꾸러미 S1-F2).
 - 단계 전체 검토의 수정 꾸러미 S1-F3이 더한 시험(꾸러미 S1-R 판정): 6.1절의 안전화를 지나는 두 길(`scenarios::peer::a_record_that_fails_after_a_role_was_opened_safes_it_and_ends_the_session`과 단위 시험 `session::aborted::an_engine_error_after_the_roles_were_opened_safes_them_then_ends_the_session`), 안전화 결과의 줄(`scenarios::peer::a_safing_reply_that_is_not_understood_is_said_with_the_channel_it_leaves_unknown`, `scenarios::peer::a_safing_reply_that_did_not_command_the_channel_is_said_with_it`, `text::tests::the_safing_of_a_failed_run_has_its_words`), 같은 채널을 두 번 든 `device.safe`의 답(`link::tests::a_safe_reply_that_names_the_opened_channel_twice_is_not_understood`), `Closed` 거절의 끝 이유(`link::refused`의 셋), `initialize`의 `host.version`(`scenarios::peer::the_greeting_carries_the_version_run_was_given`), 받는 큐를 넘기는 시뮬레이터(`peer::tests::a_reply_is_taken_after_the_simulator_wrote_past_the_receive_queue`). `run`으로는 엔진 오류에 닿을 수 없어(계획과 레지스트리가 같은 파일에서 온다) 엔진 오류의 길은 빈 레지스트리를 준 단위 시험이고, 먼저 지은 재생 상대(`hbs-peer.exe`)를 쓴다.
-- 동작 시험이 없는 것: `Reaped::Failed`의 기록(`{kind: reap}`). `hbs_rpc`의 기다림을 시험에서 실패시킬 길이 없어 그 글만 단위 시험으로 본다.
+- 실제 프로세스로 만든 시험이 없는 것: `Reaped::Failed`의 기록(`{kind: reap}`). `hbs_rpc`의 기다림을 시험에서 실패시킬 길이 없어 호스트에 그 값을 준 단위 시험으로 본다(`session::reap_tests`).
 - 시험은 `hbs-sim.exe`와 재생 상대를 cargo가 지은 `hbs.exe` 옆(`CARGO_BIN_EXE_hbs`와 같은 폴더)에서 찾고, 없으면 없는 파일을 이름으로 대며 실패한다. gate가 둘을 먼저 짓는다(`testBins`). 따로 돌릴 때는 `hbs_simhost`와 `hbs_testkit`의 실행 파일을 먼저 지어야 한다.
 - 빈 환경(`ExplicitOnly(vec![])`)으로 띄운 `hbs-sim.exe`가 시나리오를 돈다(18절 12).
 - `tests/link/`는 계약 때의 것 그대로다. 계약 때의 `tests/skeleton/`은 동작 시험(`args`, `binary`, `load`, `results`, `scenarios`의 `real`과 `peer`)으로 바뀌었다. `tests/scenarios/`의 기대 줄은 10절의 것이고, 실제 출력과 견주는 데 쓴다.
@@ -2457,7 +2458,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 **실행 폴더의 길이(FR-VER-3).** 시뮬레이터는 실행 폴더에서 시작하므로(6.4절) 실행 폴더가 258자(UTF-16, `MAX_PATH`에서 끝 문자와 붙는 역슬래시를 뺀 것)보다 길면 폴더를 만들기 전에 거부한다: `hbs: --out: Unavailable (the run folder would be <n> characters long; the simulator cannot start in a folder longer than 258)` / `hbs: --out: 쓸 수 없음(실행 폴더가 <n>자가 된다. 시뮬레이터는 258자보다 긴 폴더에서 시작하지 못한다)`, 종료 2.
 
-**시뮬레이터가 말한 원인(FR-VER-4의 기록 몫).** 역할을 열기 전에 시작이 실패하면(`handshake_failed`, 시작 중 `launch_failed`) 링크를 먼저 끝내고, 결함의 `detail`에 글이 없으면 시뮬레이터가 stderr에 쓴 마지막 1024바이트를 `detail.text`로 싣는다(`hbs_link::Ended::stderr`). 결함 줄은 그대로 끝이 찾은 것(`sim_not_exited`)보다 앞이다.
+**시뮬레이터가 말한 원인(FR-VER-4의 기록 몫).** 역할을 열기 전에 시작이 실패하면(`handshake_failed`, 시작 중 `launch_failed`) 링크를 먼저 끝내고, 결함의 `detail`에 글이 없으면 시뮬레이터가 stderr에 쓴 마지막 1024바이트를 `detail.text`로 싣는다(`hbs_link::Ended::stderr`. 링크의 끝이 다 확인되지 않았으면 그때까지 읽은 마지막 1024바이트이고, 다 읽었는지는 모른다: 끝내기의 줄이 그렇다고 말한다, 6.6절의 4). 결함 줄은 그대로 끝이 찾은 것(`sim_not_exited`)보다 앞이다.
 
 **콘솔 알림(FR-FNB-12).** `run_console`과 `run_bench_console`은 알림을 설치하지 못하면 22.3절의 `Control` 줄을 쓰고 실행하지 않는다. 실행 뒤 해제가 실패하면 그 줄을 쓰되 종료 코드는 기록의 접은 값이다.
 
@@ -3146,3 +3147,20 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **줄의 한도.** 검사 결과가 제어 응답의 한 줄(256 KiB)을 넘으면 먼저 바이트가 가장 긴 실패부터, 그다음 바뀐 파일을 끝에서부터 목록에서 빼고 그 수를 `failures_omitted`·`changes_omitted`에 더한다. 그래도 넘으면 앞처럼 거부한다.
 - **글.** 정적 검사의 거부(`Static check: …`)의 레지스트리 문제는 두 언어로 짓는다(`load_text::registry_problem_in`).
 - **시험.** `packs::management::tests`의 `a_changed_pack_names_the_files_changed_since_it_was_allowed`, `a_report_too_long_for_its_line_counts_the_failures_it_drops`, `packs::command_test::tests`의 `a_commands_failure_stands_in_the_control_answer`, `tests/bench_run/interactive/conformance.rs`의 `the_apps_conformance_test_finds_and_records_what_hbs_pack_test_does`(같은 손 팩을 두 길로 돌려 판정, `conformance.json`의 바이트, 실패 줄을 견준다), `a_running_conformance_test_is_busy_for_packs_and_holds_back_no_safing`, `what_the_test_cannot_run_is_refused_with_its_reason`. 수정 회차 1: 같은 파일의 `a_session_ended_during_a_conformance_test_ends_before_the_test`(L1), `the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too`(L1), `the_apps_conformance_test_opens_the_tunnel_and_nothing_else`(F2: 재생 상대가 드라이버로 받은 `device.open`의 주소와 인자), `packs::management::tests`의 `a_conformance_test_refuses_another_interpreter_than_the_permitted`(F3), `a_grant_keeps_the_digests_of_at_most_1024_files`(F4).
+
+## 꾸러미 SIM-REAP · 끝난 프로세스를 끝나지 않았다고 말하지 않기 (계약 변경)
+
+`hbs_rpc`의 `reap_within`은 프로세스의 종료만이 아니라 그 Job에 남은 구성원(예: 콘솔 호스트 `conhost.exe`)의 정리와 파이프의 끝까지 기다린다. 앞에는 그 셋이 한도 안에 다 오지 않으면 모두 `StillRunning`이었고, 이 크레이트는 그것을 「끝나지 않았다」, 「아직 실행 중」으로 말했다. 이제 프로세스 자신이 끝난 것은 `Unsettled`다(`hbs_rpc.md`의 「한도 있는 회수」).
+
+| 쓰는 곳 | `Exited` | `Unsettled` | `StillRunning` |
+|---|---|---|---|
+| 시뮬레이션 실행(6.6절의 4) | 아무것도 쓰지 않는다 | 기록하지 않는다. 종료 코드 그대로. 8.5절의 줄 | `sim_not_exited`(앞과 같다) |
+| 장비를 쥔 길(벤치 실행, 열린 벤치, 탐침, 안전화. `DriverHost::finish`) | 잠금을 푼다 | 잠금을 풀지 않고 실패다. 글은 `장비 프로세스 종료 확인 못 함: <연결>: <Reaped::said의 글>` / `Could not confirm device process termination: …` | 잠금을 풀지 않고 실패다. `<연결>: 아직 실행 중` / `still running`(앞과 같다) |
+| 탐색(`bench/discovery.rs`. 잠금을 쥐지 않는다) | 0이면 성공, 아니면 그 코드(앞과 같다) | 실패다. 원인 철자가 없는 호스트의 거부(`bench_request_refused`)이고 이유는 `탐색 드라이버 종료 확인 못 함: <Reaped::said의 글>` / `Could not confirm discovery driver termination: …` | `driver_still_running`(앞과 같다) |
+
+- **잠금.** 드라이버 프로세스와 그 Job의 구성원이 모두 끝난 것이 확인된 때(`Exited`)에만 푼다. 남은 구성원이 장비를 쥐고 있을 수 있다.
+- **그대로인 것.** 종료 정책, Job의 정리, 한도의 값, 기록과 전송의 판과 낱말. 새 원인 철자는 없다.
+- **시험.** 구성원의 끝을 시험이 쥐고(`hbs_testkit::hold_member`, `hbs_testkit.md` 19절) 프로세스의 종료를 먼저 기다린 뒤 한도 0으로 보므로 실제 시간에 기대지 않는다.
+  - `session::reap_tests`(`src/fixtures/reap_tests.rs`, `hbs run` 전체): `a_simulator_that_exited_before_its_job_is_empty_is_no_fault`(기록이 `pass`의 것 그대로, 종료 0, 8.5절의 줄), `a_simulator_that_does_not_exit_is_still_sim_not_exited_and_runs_on`(`sim_not_exited`, 종료 2, 시뮬레이터는 살아 있다), `a_failed_wait_is_a_fault_only_when_the_simulator_was_not_seen_to_exit`.
+  - `bench::reap`(`tests/bench_run/reap.rs`): `a_driver_that_exited_with_a_member_of_its_job_left_keeps_the_lock`(구성원이 없으면 같은 드라이버의 잠금이 풀린다), `a_driver_that_runs_on_is_said_to_run_and_keeps_the_lock`.
+  - `bench::discovery::tests`의 `a_discovery_driver_is_said_to_run_only_when_it_was_not_seen_to_exit`.

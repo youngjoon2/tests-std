@@ -138,12 +138,8 @@ pub(crate) fn discover(
     })();
     let states = host.finish(HostLimits::PRODUCT.reap, err);
     for (_, state) in states {
-        let detail = match state {
-            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) }) => continue,
-            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(code) }) => code.to_string(),
-            hbs_rpc::Reaped::Exited(_) => "driver_exit_unknown".into(),
-            hbs_rpc::Reaped::StillRunning => "driver_still_running".into(),
-            hbs_rpc::Reaped::Failed(e) => e.detail,
+        let Some((detail, failure)) = driver_end(state) else {
+            continue;
         };
         super::line(
             err,
@@ -152,12 +148,35 @@ pub(crate) fn discover(
                 "탐색 드라이버 종료 · {detail}"
             ),
         )?;
-        return answer.and(Err(CliError::BenchRequest(
-            control::ErrorKind::Io,
-            Some(detail),
-        )));
+        return answer.and(Err(failure));
     }
     answer
+}
+
+/// Why a discovery fails by how its driver ended, and the detail of its line; `None` when the
+/// driver ended with 0. A driver that exited while what is left of its job was not confirmed to
+/// end is not said to run and has no spelling of its own: the host's refusal with its reason in
+/// both languages (SIM-REAP).
+fn driver_end(state: hbs_rpc::Reaped) -> Option<(String, CliError)> {
+    use hbs_rpc::{Exit, Reaped};
+    let detail = match state {
+        Reaped::Exited(Exit { code: Some(0) }) => return None,
+        Reaped::Exited(Exit { code: Some(code) }) => code.to_string(),
+        Reaped::Exited(_) => "driver_exit_unknown".into(),
+        Reaped::Unsettled { .. } => {
+            let reason = hbs_schema::human_text!(
+                |lang| "Could not confirm discovery driver termination: {}",
+                "탐색 드라이버 종료 확인 못 함: {}",
+                state.said(lang.labels())
+            );
+            let said = state.said(crate::presentation::language().labels());
+            return Some((said, error(reason)));
+        }
+        Reaped::StillRunning => "driver_still_running".into(),
+        Reaped::Failed(e) => e.detail,
+    };
+    let failure = CliError::BenchRequest(control::ErrorKind::Io, Some(detail.clone()));
+    Some((detail, failure))
 }
 
 fn candidate_address(text: &str, expected: &str) -> Result<(), control::DiscoveryIssueKind> {
@@ -186,4 +205,85 @@ fn candidate_address(text: &str, expected: &str) -> Result<(), control::Discover
         P::PortForm => K::PortForm,
         P::PortRange => K::PortRange,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_rpc::{Error, ErrorKind, Exit, Reaped};
+    use hbs_schema::language::LocalizedText;
+
+    /// How the driver of a discovery ended, as the request's refusal (its kind and detail, and
+    /// the host's reason) and as the detail of its line. SIM-REAP: a driver that exited is never
+    /// `driver_still_running`, and what is left of its job is no success. The slips: the exited
+    /// driver said to run, its end taken for a confirmed one, the reason in one language, and the
+    /// spelling of a driver that runs changed.
+    #[test]
+    fn a_discovery_driver_is_said_to_run_only_when_it_was_not_seen_to_exit() {
+        crate::presentation::korean_transcript();
+        let said = |state: Reaped| {
+            driver_end(state).map(|(line, failure)| {
+                (
+                    line,
+                    super::super::service::control_error(&failure),
+                    super::super::service::control_reason(&failure),
+                )
+            })
+        };
+        let spelled = |detail: &str| {
+            Some((
+                detail.to_owned(),
+                (control::ErrorKind::Io, Some(detail.to_owned())),
+                None,
+            ))
+        };
+        let exit = |code| Exit { code };
+        assert_eq!(said(Reaped::Exited(exit(Some(0)))), None);
+        assert_eq!(said(Reaped::Exited(exit(Some(3)))), spelled("3"));
+        assert_eq!(
+            said(Reaped::Exited(exit(None))),
+            spelled("driver_exit_unknown")
+        );
+        assert_eq!(said(Reaped::StillRunning), spelled("driver_still_running"));
+        let error = Error {
+            kind: ErrorKind::Worker,
+            operation: "join IO".into(),
+            detail: "EXAMPLE".into(),
+            path: None,
+            excerpt: Vec::new(),
+        };
+        assert_eq!(said(Reaped::Failed(error.clone())), spelled("EXAMPLE"));
+        for (failure, english, korean) in [
+            (
+                None,
+                "Exit code 0 · End of remaining processes and output unconfirmed after the limit",
+                "종료 코드 0 · 한도가 지나도 남은 프로세스와 출력의 끝 확인 못 함",
+            ),
+            (
+                Some(error),
+                "Exit code 0 · join IO · EXAMPLE",
+                "종료 코드 0 · join IO · EXAMPLE",
+            ),
+        ] {
+            assert_eq!(
+                said(Reaped::Unsettled {
+                    exit: exit(Some(0)),
+                    failure,
+                }),
+                Some((
+                    korean.to_owned(),
+                    (
+                        control::ErrorKind::InvalidRequest,
+                        Some("bench_request_refused".into())
+                    ),
+                    Some(LocalizedText {
+                        english: format!(
+                            "Could not confirm discovery driver termination: {english}"
+                        ),
+                        korean: format!("탐색 드라이버 종료 확인 못 함: {korean}"),
+                    }),
+                ))
+            );
+        }
+    }
 }
