@@ -14,3 +14,7 @@
 - 문서에 고칠 것: `ux.md` 2.1·2.3, ACC-7.40~7.42, 용어집, 기능 사양서(FS-DUT-7·11, 1479행), 코드 지도(새 파일들, `app.md` 1094행), 설명서, `hbs_machine_store.md`, 설계 10장.
 
 REPORT UXR-W3H d8b8f8d934ccb46612141bebcdd462d1c4a564a8 gate=PASS
+
+## 수정 회차 1 (주도 세션이 옮김)
+
+- 끝 57bf06f0. F1: 마법사가 고른 벤치를 쥐고(`set_chosen_bench`) 저장한 벤치가 아니면 [사전 점검 시작]은 `쓸 수 없음(저장한 벤치를 고르지 않음)`, 다음 동작 [벤치로 고르기], 조립도 사건을 다시 확인. F2: `change_dut_and_bench`로 한 번의 확인. F3: 템플릿 요청 한 번에 하나(`요청 응답 대기 중`). F4: 기다리는 마법사가 있으면 다른 갈래를 열지 않고 그것을 다시 보임. 시험: 앱 `the_end_screen_checks_only_the_saved_bench_and_a_waiting_wizard_is_kept` 등. 핵심 gate PASS.
