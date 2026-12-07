@@ -267,7 +267,7 @@
 
 ### 3.15 UI/UX 리뷰 물결 3: 첫 벤치 흐름과 허가, 디버그 깊이, AI 검토·조작, 팩 관리 ([ADR 0072](../adr/0072-ui-review-wave-3.md))
 
-새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 UXR-C4가 썼고 꾸러미 UXR-W3H~UXR-W3O와 UXR-T1이 구현했다(2026-12-07~08). 손 기준은 구현 꾸러미가 계약 글대로 손으로 쓴 `fixtures/s16/`이다. 실장비와 실제 AI 에이전트로는 확인하지 않았다. `PROTOCOL`(1), `CONTROL_PROTOCOL`(1), `RECORD_VERSION`은 오르지 않는다: 전송은 더하기만이고 기록의 줄은 바뀌지 않는다.
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 UXR-C4가 썼고 꾸러미 UXR-W3H~UXR-W3O와 UXR-T1, UXR-T2가 구현했다(2026-12-07~08). 손 기준은 구현 꾸러미가 계약 글대로 손으로 쓴 `fixtures/s16/`이다. 실장비와 실제 AI 에이전트로는 확인하지 않았다. `PROTOCOL`(1), `CONTROL_PROTOCOL`(1), `RECORD_VERSION`은 오르지 않는다: 전송은 더하기만이고 기록의 줄은 바뀌지 않는다.
 
 | 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
@@ -281,7 +281,7 @@
 | 59 | 동작 표는 서른다섯 그대로. 사람만에 허가 거두기, 템플릿 두기, 장비 더하기. 적합성 시험과 새 화면 명령은 도구 없음. `set_breakpoint`와 꺼 둔 중단점 | `hbs_control_mcp`(표면은 그대로) | [hbs_control_mcp.md](../interfaces/hbs_control_mcp.md)의 「계약 변경 UXR-C4」 | 그대로임을 시험이 본다(UXR-W3I, UXR-W3N, UXR-W3O) |
 | 42의 뷰, 팩 관리자 | 검토의 선택·목록 줄·원문으로 가기·모두 거절의 물음, 대화의 기다리는 카드로 가기·끊긴 세션의 기록·닫은 대화, 팩의 검사에서 허용까지·바뀐 파일·적합성 시험 | `hbs_view_review`, `hbs_view_conversation`, `hbs_view_packs` | 각 문서의 「계약 변경 UXR-C4」 | 구현됨(UXR-W3N, UXR-W3O) |
 
-- 계약 변경 UXR-C4가 글을 두지 않은 크레이트(`hbs_workspace`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_monitor`, `hbs_view_source`, `hbs_view_settings`, `hbs_runs`, `hbs_keymap`, `hbs_machine_store`, `hbs_cli`, `hbs_assist`, `hbs_schema`, `hbstudio`)의 글은 그 일을 맡은 구현 꾸러미가 각 문서의 「꾸러미 UXR-W3…」와 「꾸러미 UXR-T1」 절에 썼다.
+- 계약 변경 UXR-C4가 글을 두지 않은 크레이트(`hbs_workspace`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_monitor`, `hbs_view_source`, `hbs_view_settings`, `hbs_runs`, `hbs_keymap`, `hbs_machine_store`, `hbs_cli`, `hbs_assist`, `hbs_schema`, `hbstudio`)의 글은 그 일을 맡은 구현 꾸러미가 각 문서의 「꾸러미 UXR-W3…」와 「꾸러미 UXR-T1」 절에 썼다(UXR-T2의 몫은 그 절들 안에 적었다).
 - 3.14절의 구현 꾸러미(P3-N2, P3-N3, P3-N4, P3-N6)와 같은 크레이트를 고쳤다. 그 꾸러미들은 물결 3이 든 main에서 시작한다. P3-C4(제어 통로, 비밀 저장소, `ux.md` 3절의 낱말)가 민감한 값의 표지를 정하면 멈춘 자리의 이름의 `sensitive`도 그 낱말을 쓴다.
 
 ## 4. 유지한 계약의 보장

@@ -25,7 +25,7 @@
 | IO | `hbs_link` | 어댑터 호스팅. `CheckedCall`만 받는다. 적합성 세션(터널로만 연다)과 그 판정 |
 | IO | `hbs_engine_client` | 모델 계층이 엔진에 닿는 유일한 길 |
 | IO | `hbs_adapter` | 제품 어댑터 런타임(EOF 감시, 시각 찍기, credit) |
-| IO | `hbs_transport` | TCP, 시리얼, HID, DLL 적재. 얇은 통신 trait. 3단계의 1부는 TCP, 시리얼 열기, 메모리 쌍이고 DLL 적재는 5단계 `hbs_driver_t32`와 함께 온다 |
+| IO | `hbs_transport` | TCP, 시리얼, HID, DLL 적재. 얇은 통신 trait. 순수 크레이트 `hbs_bench`(주소의 모양)와 `hbs_schema`(원문 표지의 낱말, 꾸러미 UXR-FIN)에만 의존한다. 3단계의 1부는 TCP, 시리얼 열기, 메모리 쌍이고 DLL 적재는 5단계 `hbs_driver_t32`와 함께 온다 |
 | IO | `hbs_agent`, `hbs_knowledge_mcp` | ACP 클라이언트와 변경 제안, 조회 전용 지식 통로 |
 | IO | `hbs_control_mcp` | AI 조작 통로: 에이전트가 띄우는 stdio MCP 서버(실행 파일)와, 대화마다 앱이 여는 이름 있는 파이프의 앱 쪽 끝(`hbs_assist`가 쓴다). 판단은 앱이 한다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md), 계약 59) |
 | 실행 파일 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | 엔진과 CLI, 시뮬레이터 호스트, 기술 파일 실행기, GDB RSP 드라이버, TRACE32 드라이버 |

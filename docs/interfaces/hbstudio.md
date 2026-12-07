@@ -1279,6 +1279,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **옛 그림.** `capture.ps1`은 첫 장을 찍기 전에 `target\uix\shots\`를 비운다(장면 도구의 것인지, 연결된 폴더가 아닌지 먼저 본다). 그래서 갤러리 `index.html`에는 이번에 찍은 그림만 있다. 앞에는 옛 그림이 섞였다.
 - **모니터 메뉴.** 모니터의 열린 머리 메뉴는 장면 `uc10-monitor-menu`가 되었다(`Scene::MonitorMenu`, 모니터와 같은 확대: 기본과 +4, 두 언어·두 테마). 그 그림은 다른 장면처럼 `shots\`에 있고 `--list-variants`, 장 수, 갤러리에 든다. 앞에는 모니터 장면이 `shots\monitor-menu\`에 8장을 따로 써서 장 수와 갤러리 밖이었다. 촬영 행렬은 25개 장면, 176장이다: 보통 크기 100장, +4 72장(열여덟 장면 × 두 언어 × 두 테마), −2 4장. 예제의 시험은 `capture_matrix_has_104_default_and_76_zoomed_files`다(뒤에 바뀜(꾸러미 UXR-W3K): 기록 걷기의 장면이 들어 26개 장면, 180장, 보통 크기 104장).
 - **환영 장면의 최근 폴더.** 환영 장면은 최근 폴더로 문서용 가짜 경로 `C:\EXAMPLE\bench-demo`를 그린다(앞에는 촬영한 worktree의 절대 경로). 환영 쪽은 최근 폴더를 읽지 않고 이름과 경로만 보인다.
+뒤에 바뀜(꾸러미 UXR-T2): 장면은 엔진을 띄우지 않는다. 장면이 앱에 주는 엔진 자리는 그 장면 폴더의 없는 파일(`no-engine\hbs.exe`)이고, 엔진을 청하는 장면은 `엔진 파일이 없음`을 보일 뿐이다. `hbs.exe`는 앱이 준 자리를 모르고 이 PC의 로컬 앱 데이터(`hbstudio\station`, `hbstudio\packs`)를 쓰므로, 앞처럼 지은 `target\debug\hbs.exe`를 주면 장면이 소유자의 PC 저장소에 닿을 수 있었다(코드로 본 바로는 그런 장면은 없었다). `capture.ps1`은 장면 예제만 짓고 `hbs.exe`와 `hbs-sim.exe`를 짓지 않는다. 그래서 실제 시뮬레이션 실행의 장면은 찍을 수 없다. 예제의 시험은 `examples/uix/main.rs`의 `a_scene_has_no_engine_to_start_and_its_places_are_its_own`이다.
 뒤에 바뀜(꾸러미 FU3-UI, 보드 ⑪): 같은 장면을 다시 찍으면 같은 그림이다. 디버그 멈춤이 있는 장면은 멈춤이 캐럿을 옮긴 다음 창을 한 번 그린다. 편집기는 그릴 때 그 줄로 스크롤하므로, 이 그리기가 멈춤의 스크롤을 늘 먼저 받고 그 뒤에 장면이 자기 줄을 드러낸다. 앞에는 창 자신의 프레임이 그 사이에 왔는지에 따라 장면의 드러내기가 멈춤의 스크롤을 대신해 `uc03-project`의 첫 가시 줄이 1이거나 7이었다.
 
 ## 꾸러미 LOAD-3: 실제 엔진 시험의 실시간 임대와 시험 시계의 맥박
@@ -1398,7 +1399,9 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 리뷰 UXR의 P2, P3, P6(U3, U4, U5, U11, U28, U29, G13, G14), ADR 0070 A.3, 판정 UXR-W의 3과 8.
 
 - **알림 목록**(`notice_list.rs`, `NoticeList`, 대화 상자 id `NOTICE_LIST_DIALOG` = `hbstudio.notices`). 메시지 항목의 누름과 팔레트 명령 `보기: 알림 목록` / `View: Notices`(`hbstudio.view.notices`)가 연다. 다른 겹침이 떠 있으면 셸의 거절이 알림이다. 연 때의 기록 전부를 새것부터 보인다(`NoticeList::rows`, `notices`). 머리 줄은 `알림 {n}건 · 기록 상한 {NOTICES_MAX}건`에 버린 것이 있으면 ` · 버린 알림 {d}건`이다(`head_in`). 여러 줄인 알림은 줄마다 한 행이고, 첫 행에 수준의 아이콘, [복사](`copy`: 알림의 전체 글, 모든 줄), 다음 동작이 있으면 그 단추(`act`)가 있다. 행은 높이가 고정이고 가상 목록이다. 열면 모든 알림이 본 것이 된다. [닫기]와 Escape가 닫는다. 다음 동작의 단추는 목록을 닫고 그 동작을 한다. 행은 열 때와 화면 언어가 바뀔 때 짓는다: 두 언어로 지은 알림은 열린 동안 언어가 바뀌어도 새 언어의 행이 되고(`Notice::text_in`), [복사]도 그 언어의 글이다(UXR-L2, 리뷰 I9).
-- **다음 동작**(`next_action.rs`, `NextAction`). 사람이 고쳐서 풀 수 있는 이유에서 고치는 자리로 가는 한 걸음이다: `PickDutProfile`(상태 표시줄의 DUT 프로필 찾기), `Setting(SettingKey)`(설정 창의 그 항목: 범주를 고르고 찾기 칸에 항목 이름, `hbs_view_settings::SettingsView::show_item`), `OpenFile(path)`(그 파일의 탭), `ShowBenchPanel`(벤치 패널). 앱은 값을 고르거나 허용하거나 답하지 않는다. `Notice::with_action`이 알림에 붙이고 `Assembly::next_action`이 한다. 붙인 자리는 보고 UXR-FLOW의 표다.
+- **다음 동작**(`next_action.rs`, `NextAction`). 사람이 고쳐서 풀 수 있는 이유에서 고치는 자리로 가는 한 걸음이다: `PickDutProfile`(상태 표시줄의 DUT 프로필 찾기), `PickBenchFile`(상태 표시줄의 벤치 파일 찾기, 꾸러미 UXR-T2), `Setting(SettingKey)`(설정 창의 그 항목: 범주를 고르고 찾기 칸에 항목 이름, `hbs_view_settings::SettingsView::show_item`), `OpenFile(path)`(그 파일의 탭), `ShowBenchPanel`(벤치 패널). 앱은 값을 고르거나 허용하거나 답하지 않는다. `Notice::with_action`이 알림에 붙이고 `Assembly::next_action`이 한다. 붙인 자리는 보고 UXR-FLOW의 표다.
+  - DUT 프로필과 벤치 파일의 고르기는 그 명령(`COMMAND_PICK_DUT`, `COMMAND_PICK_BENCH`)을 거친다: 지금 고를 수 없으면(열린 폴더 없음, 실행 중) 그 이유를 알린다. 앞에는 말없이 아무 일도 없었다(꾸러미 UXR-T2).
+  - 키만이 아니라 메뉴에서 거부된 명령의 알림(`run_menu`)에도 그 이유의 다음 동작이 붙는다(직행 시작의 이유와 `벤치: 장비 더하기…`의 이유, 꾸러미 UXR-T2).
   - 사전 점검과 연결이 저장 안 된 벤치·DUT 프로필 때문에 끝나면 알림은 `저장 안 됨 · {파일 이름들}` / `Unsaved · {names}`이고(전에는 `저장 안 됨 · 벤치 또는 DUT 프로필`) 다음 동작은 첫 파일의 탭이다. 그 조작을 기다리는 AI 조작도 같은 글로 끝난다.
   - 문제 패널의 `DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)` 행의 Enter(`hbs_view_problems::ProblemsEvent::PickDutProfile`)가 DUT 프로필 찾기를 연다.
   - 대화 패널의 에이전트 경로 이유(비었음, 파일이 없음, 파일이 아님)와 `AI 조작 · 승인 없이 진행(설정 11)` 줄의 [설정 열기](`ConversationAction::OpenSetting`, `OpenApprovalSetting`)가 그 설정 항목을 연다. 이유의 설정은 `HostMessage::setting`이다.
@@ -1443,7 +1446,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **F5의 길.** 등록이 `Registry::add_key_route(hbs_shell::DEBUG_START_OR_CONTINUE, …)`로 F5의 길을 준다(`stage5::start_or_continue`): 걸을 것(진행 중인 실행, 결과 패널 포커스의 기록, 패널의 계획 재생)이 있으면 `디버그: 계속`, 없으면 `디버그: 디버그 시작`. 디버그 키의 걷기(`Walker`)에 "새 계획 재생"은 없다. AI 조작 `replay_plan`의 판단은 `디버그: 계획 재생`의 가용성이다.
 - **키 정책 표**(`COMMAND_KEY_POLICIES`, 133줄)는 `hbs_keymap.md` 12.2와 12.5다. 새 기본 묶음(`WAVE2_DEFAULTS`, 23줄)은 카탈로그의 기본 묶음 끝에 `Shell` 문맥으로 더해지고, `f5`는 셸의 표가 F5의 동작에 준다. 12.5의 명령 가운데 묶음 B·C·E의 스물(`fixtures::keys::NOT_YET_REGISTERED`)은 카탈로그에 선언되고 키가 등록되지만 그 꾸러미가 명령을 등록하기 전에는 팔레트에 줄이 없고 키는 아무 일도 하지 않는다(등록되지 않은 명령의 키, `hbs_shell.md` 55.3). Help의 키 목록은 그 줄의 제목 대신 id를 보인다.
 - **실행 패널의 더 보기**(수정 회차 1). 머리의 [실행]·[디버그]가 좁은 머리에서 먼저 숨으므로 더 보기에 `디버그 없이 실행`(`more_commands`)과 `디버그 시작`(메뉴 Debug에서 나눠 받은 줄)이 있고, 둘 다 셸의 판단으로 같은 이유에 꺼진다.
-- **키의 알림.** `ShellNotice::KeyRefused`는 경고 알림 `{명령의 제목}: 쓸 수 없음({이유})`이고, 직행 시작의 이유이면 다음 동작이 붙는다. 같은 글의 알림이 아직 보지 않은 채 가장 새것이면 다시 쌓지 않는다(`NoticeLog::push_unless_newest`, 키의 알림에만. 안전 상태로 같은 다른 알림은 누를 때마다 쌓인다).
+- **키의 알림.** `ShellNotice::KeyRefused`는 경고 알림 `{명령의 제목}: 쓸 수 없음({이유})`이고, 직행 시작의 이유나 `벤치: 장비 더하기…`의 이유(꾸러미 UXR-T2)이면 다음 동작이 붙는다. 같은 글의 알림이 아직 보지 않은 채 가장 새것이면 다시 쌓지 않는다(`NoticeLog::push_unless_newest`, 키의 알림에만. 안전 상태로 같은 다른 알림은 누를 때마다 쌓인다).
 - **실행이 끝난 뒤.** 지켜본 실행이 깨끗하지 않게 끝나면(`hbs_view_run::ended_unclean`, 프로필 여럿이면 마지막 실행이 끝난 뒤에 그 가운데 하나라도) 결과 패널을 그 영역의 앞으로 낸다(닫혀 있으면 연다, 포커스는 그대로: `bring_results_forward`). 깨끗한 끝에는 패널을 바꾸지 않는다. `결과: 다음 실패`·`결과: 이전 실패`가 돌면 같은 방법으로 결과를 앞으로 낸다.
 
 ## 꾸러미 UXR-TEST: 테스트 중심 실행, 문맥 메뉴, 팔레트 (계약 변경 UXR-C2, ADR 0071의 묶음 B·F)
@@ -1543,8 +1546,9 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **원문 줄로 가기.** `ReviewAction::GoToSource { file, line }`을 받으면 그 첨부(대화의 첨부 목록 `targets`: 열린 문서의 경로, 열지 않은 파일의 경로)를 `remember_place` 뒤에 `NavTarget::Position { line, column: None, expect: None }`으로 연다(뛰는 이동, `ux.md` 4.9. 그 줄이 글에 없으면 줄로 가기의 알림). 첨부가 더는 없으면 `쓸 수 없음(원문 파일이 더는 붙어 있지 않음)` 알림이다.
 - **모두 거절의 물음.** 검토 패널의 `ReviewPrompt`를 셸의 물음(`open_prompt`)으로 보이고 셸의 답(id가 `hbstudio.review.reject_all.`로 시작)을 `answer_reject_all`로 돌려준다(중단점 모두 지우기와 같은 길). 열지 못하면 취소로 답하고 알린다. `ReviewAction::RejectAll { basis }`는 `Assist::reject_review(basis, None)`이고 `ReviewAction::Notice`는 경고 알림이다. 검토를 반영하는 동안(`editing`)에는 버리지 않는다.
 - **신호 항목.** 상태 표시줄의 신호 항목의 줄을 누르면, 그 줄이 대화 패널을 가리키고 대화 패널에 답 단추로 기다리는 카드가 있을 때 `focus_waiting_card`의 길로 간다(`signal_to_waiting_card`). 단추 없는 기다림(무장 확인, 벤치 실행 확인, 실행 전 확인, 마법사)은 앞처럼 패널만 보인다.
+- **검토를 열 때의 포커스(꾸러미 UXR-T2).** `검토: 변경 열기`(팔레트, `Ctrl+Shift+R`)와 대화 패널의 [변경 검토 열기]는 검토를 보인 뒤 `ReviewPanel::take_focus`로 검토의 키가 듣는 자리에 포커스를 둔다(`assembly_assist.rs`의 `open_review`). 다른 겹침 층이 떠 있어 셸이 거절했거나 검토가 놓인 영역이 그려지지 않으면 포커스를 옮기지 않는다. 검토 탭을 누르거나 `Ctrl+PageDown`으로 고르면 앞처럼 포커스는 가운데 영역이다(`hbs_shell.md` 46.4).
 - **에이전트 경로의 [찾아보기…].** 설정 창의 `BrowseRequested(key)`는 다른 경로 창과 같이 벤치가 연결된 동안 먼저 안전 상태로 키의 경고를 거친다(`before_path`의 `PathPurpose::AgentPath`). 시스템 경로 창(`path_window::open_one`, 파일 하나, `파일 선택`)이 고른 경로는 설정 창의 `browsed`로 칸에 들어가 친 것과 같이 쓰인다. 그새 설정 창이 닫혔으면 `Settings::set`로 쓰고 거부는 알림이다. 유니코드 글이 아닌 경로는 쓰지 않고 `저장하지 못함: 고른 경로가 유니코드 글이 아님: <경로>` 알림이다. 닫은 창은 아무것도 바꾸지 않는다.
-- 시험: `tests/uxr_w3n/mod.rs`. `closed_conversations_are_read_in_this_run_only`(팔레트의 세 이유, 닫은 대화의 목록과 읽기, 대화 폴더 밖의 파일에 그 글이 없음, 다시 띄운 앱에 닫은 대화 없음, 조작 동작 서른다섯), `the_browse_button_writes_the_chosen_file_and_a_closed_window_changes_nothing`, `the_review_and_the_waiting_card_with_a_stand_in_agent`(손 대본의 가짜 상대 `review.script`: 기다리는 카드로 가기가 답하지 않음, 검토가 첫 조각으로 열림, 원문 줄로 가기와 `보기: 뒤로`, 모두 거절의 셸 물음과 `escape`, 확인한 거절, 닫은 세션의 행).
+- 시험: `tests/uxr_w3n/mod.rs`. `closed_conversations_are_read_in_this_run_only`(팔레트의 세 이유, 닫은 대화의 목록과 읽기, 대화 폴더 밖의 파일에 그 글이 없음, 다시 띄운 앱에 닫은 대화 없음, 조작 동작 서른다섯), `the_browse_button_writes_the_chosen_file_and_a_closed_window_changes_nothing`, `the_review_and_the_waiting_card_with_a_stand_in_agent`(손 대본의 가짜 상대 `review.script`: 기다리는 카드로 가기가 답하지 않음, 검토가 첫 조각으로 열리고 포커스가 목록에 있음, 원문 줄로 가기와 `보기: 뒤로`, 모두 거절의 셸 물음과 `escape`, 확인한 거절, 닫은 세션의 행). 포커스는 `tests/uxr_t2`의 `the_review_opened_from_the_palette_hears_its_keys`(열자마자 `Shift+Alt+Z`가 물음을 엶, 여는 것은 답하지 않음, 팔레트가 떠 있으면 포커스 그대로, 보이지 않는 검토는 제안이 와도 포커스를 가져가지 않음).
 
 ## 꾸러미 UXR-W3H: 첫 벤치를 한 흐름으로 (계약 변경 UXR-C4, ADR 0072의 묶음 H)
 
@@ -1558,18 +1562,29 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **끝 화면.** `ChooseBench`는 DUT 프로필과 벤치 파일을 한 바뀜으로 고른다(`change_dut_and_bench`: 배선 변경의 확인 한 번, 둘 다 바뀌거나 둘 다 그대로. 수정 회차 1의 F2). 그동안 마법사는 층에서 내려가고, 바로 바뀌었거나 그 물음이 답해지면(`after_wiring_question`) 돌아온다: 그 뒤 끝 화면의 [사전 점검 시작]이 켜진다. `Preflight`는 저장한 벤치가 문맥의 고른 벤치일 때만 마법사를 닫고 벤치 패널의 [사전 점검 시작]과 같은 `bench_action`이다. 아니면 알림 `사전 점검 시작 · 쓸 수 없음(저장한 벤치를 고르지 않음)`이고 아무것도 청하지 않는다(F1). 마법사는 문맥의 바뀜을 `set_chosen_bench`로 받는다. `OpenPackManager`는 저장했으면 닫고 아니면 내린 뒤 팩 관리자를 보인다. 저장(`Saved`)만으로는 아무것도 고르거나 점검하지 않는다(앞에는 저장하면 그 벤치를 대상으로 골랐다).
 - **명령.** `벤치: 장비 더하기…`(`hbstudio.bench.add_device`, 자유, `hbs_keymap.md` 12.9). 메뉴 Bench의 `장비 더하기…`와 벤치 패널 머리의 더 보기에 있다. 가용성은 DUT 프로필과 벤치 파일이 골라졌고, 벤치 연결도 실행도 없고, 레지스트리가 있을 때다(`쓸 수 없음(벤치 파일과 DUT 프로필을 먼저 고르세요)`, `쓸 수 없음(벤치 연결 또는 실행 중)`). 팔레트의 명령은 139개다. 명령은 창의 갱신 안에서 돌므로 대화상자는 그 뒤에 연다.
 - **템플릿 자리.** `main.rs`가 `hbs_workspace::app_places`의 `templates`(실행 파일 옆 `templates`)를 `PackPlaceInputs::with_templates`로 준다.
-- **이름 붙은 한계.** 벤치 쪽(문서 탭)의 [장비 더하기] 단추는 없다: 메뉴, 벤치 패널의 더 보기, 팔레트로 연다. 고르지 않았을 때의 다음 동작(고르기 창 열기)도 없다: 꺼진 이유만 보인다.
-- **시험.** `tests/uxr_w3h/mod.rs`: `the_driver_steps_template_is_placed_and_allowed_through_the_pack_manager`(재생 상대 `template.peer`: 거부된 두기와 행의 이유, 둔 상태, 엔진에 간 `template` 몸, 허용 흐름의 검사, id와 확인 전에는 `enable`이 가지 않음, 확인 뒤 마법사가 드라이버 걸음으로 돌아옴), `the_close_question_is_the_shells_and_the_add_command_needs_the_chosen_files`(물음의 처음 답, [취소]로 돌아온 값, [닫기], 장비 더하기의 꺼진 이유와 더하기 갈래). 열쇠 표: `fixtures/keys.rs`의 `FREE` 124.
+- **벤치 쪽의 입구와 다음 동작(꾸러미 UXR-T2).** 벤치 쪽(문서 탭)에 [장비 더하기…]가 있다(`hbs_view_bench.md` 38.3의 「UXR-T2」). 조립은 쪽이 생길 때와 상태 표시줄의 고르기·연결·실행이 바뀔 때마다 쪽에 켜짐이나 꺼진 이유를 알리고(`refresh_bench_pages` → `BenchEditor::set_add_device`), 누름(`page_add_device`)은 조립이 다시 판단한 뒤 같은 명령으로 보낸다. 판단은 한 함수(`add_refusal`)다.
+
+  | 상태(이 차례) | 이유 | 다음 동작 |
+  |---|---|---|
+  | 벤치 파일을 고르지 않음 | `벤치 파일과 DUT 프로필을 먼저 고르세요` | `PickBenchFile` |
+  | 고른 벤치가 이 쪽의 파일이 아님(쪽에서만) | `고른 벤치가 아님 · 고른 벤치 {이름}` / `not the chosen bench · chosen bench {name}`. 두 파일의 이름이 같으면 이름 대신 경로다 | `PickBenchFile` |
+  | DUT 프로필을 고르지 않음 | `벤치 파일과 DUT 프로필을 먼저 고르세요` | `PickDutProfile` |
+  | 벤치 연결 또는 실행 중 | `벤치 연결 또는 실행 중` | 없음(고르기로 풀리지 않는다) |
+  | 레지스트리 없음 | `레지스트리 없음` | 없음 |
+
+  다음 동작은 고르기 창을 열 뿐 고르지 않는다. 쪽에서는 꺼진 단추 곁의 단추이고, 명령의 키와 메뉴에서는 알림의 단추다.
+- **시험.** `tests/uxr_w3h/mod.rs`: `the_driver_steps_template_is_placed_and_allowed_through_the_pack_manager`(재생 상대 `template.peer`: 거부된 두기와 행의 이유, 둔 상태, 엔진에 간 `template` 몸, 허용 흐름의 검사, id와 확인 전에는 `enable`이 가지 않음, 확인 뒤 마법사가 드라이버 걸음으로 돌아옴), `the_close_question_is_the_shells_and_the_add_command_needs_the_chosen_files`(물음의 처음 답, [취소]로 돌아온 값, [닫기], 장비 더하기의 꺼진 이유와 더하기 갈래). 열쇠 표: `fixtures/keys.rs`의 `FREE` 124. 꾸러미 UXR-T2: `tests/uxr_t2`의 `the_bench_pages_add_device_adds_to_the_chosen_bench_only`, `the_refused_add_command_offers_the_missing_choice`.
 
 ## 꾸러미 UXR-W3I: 이 PC의 무인 실행 허가 목록과 거두기 (계약 변경 UXR-C4, ADR 0072의 묶음 I)
 
 `ux.md` 2.3절의 「무인 실행 허가의 목록」의 조립이다(`assembly_w3i.rs`).
 
 - **명령.** `hbstudio.bench.permits` `벤치: 무인 실행 허가 목록` / `Bench: Unattended permits`(자유, 늘 쓸 수 있음). 메뉴 Bench의 `무인 실행 허가 목록`, 벤치 패널 머리의 더 보기, 팔레트다. 등록된 명령은 140개다(확인이 뒤따름 12, 키 없음 3, 자유 125). 기본 키는 없다.
-- **열기.** 목록(`hbs_view_bench::PermitListDialog`)을 셸의 대화 상자 `hbstudio.permits`로 열고 엔진에 `list`를 청한다. 엔진 세션이 없으면 세션을 열고 `Ready`가 되면 청한다(세션이 먼저 끝나면 청하지 않는다). [새로 고침]이 다시 청한다. 스스로 다시 읽지 않는다.
+- **열기.** 목록(`hbs_view_bench::PermitListDialog`)을 셸의 대화 상자 `hbstudio.permits`로 열고 엔진에 `list`를 청한다. 엔진 세션이 없으면 세션을 열고 `Ready`가 되면 청한다. 세션이 먼저 끝나면 청하지 않는다. [새로 고침]이 다시 청한다. 스스로 다시 읽지 않는다.
+- **읽기를 청하지 못한 까닭(꾸러미 UXR-T2).** 그 까닭은 알림이 아니라 목록 안의 줄 `쓸 수 없음({이유})`다(`PermitListDialog::set_read`). 엔진 세션이 닫히는 중이면 `엔진 세션 닫는 중` / `closing the engine session`, 제어 통로가 끝났으면 `제어 통로 끝남: {원인}` / `control channel ended: {cause}`, 준비되기 전에 끝났으면 `엔진 세션이 끝남: {원인}` / `the engine session ended: {cause}`이고, 세션을 열지 못하거나 요청을 보내지 못했으면 그 이유다. 닫히는 중이거나 제어 통로가 끝난 세션은 기다리지도 바꾸지도 않는다: 끝난 뒤의 [새로 고침]이 새 세션을 연다. 까닭은 세션의 상태를 따라 바뀌고 다음에 청한 읽기가 끝낸다.
 - **거두기.** 행의 [거두기]가 목록을 층에서 내리고 셸의 물음 `hbstudio.permits.revoke`를 연다: 제목 `무인 실행 허가를 거둠`, 그 행의 줄, 글 `거둔 허가는 되살릴 수 없다. …`, 단추 [취소]와 [거두기], 처음 포커스와 Escape는 [취소]다. [거두기](답 1)만 `Station::request_permits(PermitRequest::Revoke(id))`를 부른다. 어느 답이든 목록이 그대로 돌아오고, 엔진의 답이 오면 목록이 바뀐다. 보내지 못하면 알림 `{id} · 거두기 · 쓸 수 없음({이유})`이다.
 - **사람만.** 거두기는 명령이 아니어서 키 파일과 키 편집기가 키를 줄 동작이 없다. AI 조작에는 그 도구가 없다(계약 59의 표, `hbs_wire.md`의 「꾸러미 UXR-W3I」).
-- **시험.** `tests/uxr_w3i`: `a_person_revokes_a_permit_from_the_list_behind_the_shells_question`(재생 상대 `permits.peer`: 명령이 목록을 열고 `list`를 청함, 물음의 처음 포커스와 Escape가 [취소]이고 Escape는 아무것도 보내지 않음, [거두기]가 그 id의 `revoke`를 보내고 답의 목록이 행을 바꿈, `permit_unknown` 거부의 이유, [새로 고침]의 빈 목록, 벤치는 건드리지 않음), `no_command_and_so_no_key_revokes_a_permit`(허가를 이름에 지닌 명령은 발급(키 없음)과 목록(자유)뿐).
+- **시험.** `tests/uxr_w3i`: `a_person_revokes_a_permit_from_the_list_behind_the_shells_question`(재생 상대 `permits.peer`: 명령이 목록을 열고 `list`를 청함, 물음의 처음 포커스와 Escape가 [취소]이고 Escape는 아무것도 보내지 않음, [거두기]가 그 id의 `revoke`를 보내고 답의 목록이 행을 바꿈, `permit_unknown` 거부의 이유, [새로 고침]의 빈 목록, 벤치는 건드리지 않음), `no_command_and_so_no_key_revokes_a_permit`(허가를 이름에 지닌 명령은 발급(키 없음)과 목록(자유)뿐). 꾸러미 UXR-T2: `tests/uxr_t2`의 `a_permit_list_that_was_not_read_says_why`(세 상태의 열기와 [새로 고침], 세션을 대신 열지 않음)와 `revoke::a_permit_is_revoked_only_by_the_answer_of_the_question`(거두기가 거쳐야 하는 이름 다섯이 모든 크레이트의 `src`에서 적힌 자리를 파일과 함수로 못박는다. 명령의 이름과 상관없이 다른 거두기의 길을 잡는다. 보지 못하는 것: 열린 셸의 물음을 코드가 대신 답하는 길, 그 다섯 이름을 매크로로 짓는 것).
 
 ## 꾸러미 UXR-W3J: 멈춘 자리의 이름과 멈춘 까닭 (계약 변경 UXR-C4, ADR 0072의 묶음 J)
 
@@ -1582,7 +1597,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **진행 중인 실행.** 실행 모델이 바뀔 때마다 패널에 `set_run_active`로 알린다(`packs_run`). 적합성 시험은 그동안 `쓸 수 없음(다른 실행이 진행 중임)`이다.
 - **id 칸의 포커스.** 패널의 `AllowReady`에 id 칸으로 포커스를 옮기는 것은 팩 관리자가 가운데에 보이고 겹침 층이 없을 때뿐이다(`packs_shown`): 검사를 기다리는 사이에 다른 탭으로 갔으면 포커스를 빼앗지 않는다. 벤치 설정 마법사의 [허용…]도 같은 길이다.
 - **허용.** 확인 창은 앞의 `PackConfirmation` 그대로다: 취소가 처음이고 Escape다.
-- **시험.** `tests/uxr_w3o`의 `a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says`(재생 상대, 손 대화록 `fixtures/s16/control/pack-flow.transcript`와 `pack-flow.lines`. 설치 대화상자의 칸에 다른 폴더를 남긴 채 목록에서 고른 팩으로 지난다), `a_run_in_progress_turns_the_conformance_test_off`. 장면 도구의 그림은 엔진을 띄우지 않는 `uc12-packs`(상세 머리의 [폴더 검사])뿐이다. 바뀐 파일과 적합성 결과의 구역은 엔진의 답이 있어야 해서 찍지 않았다: 장면 도구가 엔진의 PC 저장소 자리를 바꿔 쥐지 않는다.
+- **시험.** `tests/uxr_w3o`의 `a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says`(재생 상대, 손 대화록 `fixtures/s16/control/pack-flow.transcript`와 `pack-flow.lines`. 설치 대화상자의 칸에 다른 폴더를 남긴 채 목록에서 고른 팩으로 지난다), `a_run_in_progress_turns_the_conformance_test_off`. 장면 도구의 그림은 엔진을 띄우지 않는 `uc12-packs`(상세 머리의 [폴더 검사])뿐이다. 바뀐 파일과 적합성 결과의 구역은 엔진의 답이 있어야 해서 찍지 않았다: 장면은 엔진을 띄우지 않는다(「문서 도구 줄과 상태 표시줄」의 꾸러미 UXR-T2).
 
 ## 꾸러미 UXR-T1: 멈춘 자리의 줄로 가기, 재생의 알림 (`ux.md` 7.2)
 

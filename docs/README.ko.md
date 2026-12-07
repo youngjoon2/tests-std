@@ -34,7 +34,7 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 제목 표시줄의 메뉴와 패널을 바꾸는 방법은 [화면 둘러보기](manual/README.md#화면-둘러보기)에 있습니다. 프로젝트 트리, 테스트 보기, 실은 글꼴과 모양 설정의 기준은 [UX 기준](spec/ux.md)에서 확인할 수 있습니다.
 
 - **읽는 사람:** 앱을 쓰는 사용자와 테스트 작성자.
-- **든 것:** 한국어 설명서 하나 [manual/README.md](manual/README.md)이고, 맨 위에 목차가 있습니다. 화면, 단추, 키마다의 설명, 보드·벤치·팩을 적는 파일, AI 도우미, 명령줄과 종료 코드, 상태 낱말, 문제 해결, 지금 판의 한계를 다룹니다. 끝까지 확인하지 못한 동작은 그렇다고 밝혀 두었습니다. [manual/images/](manual/images)의 사진은 main `6217106`의 한국어 화면입니다. One Dark 테마, 1400×860 창이고, 화면 다듬기의 장면 도구가 격리된 견본 프로젝트 `bench-demo`(문제 패널 사진은 `problems-demo`)로 찍은 그림에서 잘라 냈습니다.
+- **든 것:** 한국어 설명서 하나 [manual/README.md](manual/README.md)이고, 맨 위에 목차가 있습니다. 화면, 단추, 키마다의 설명, 보드·벤치·팩을 적는 파일, AI 도우미, 명령줄과 종료 코드, 상태 낱말, 문제 해결, 지금 판의 한계를 다룹니다. 끝까지 확인하지 못한 동작은 그렇다고 밝혀 두었습니다. [manual/images/](manual/images)의 사진은 main `6217106`의 한국어 화면입니다. One Dark 테마, 1400×860 창이고, 화면 다듬기의 장면 도구가 격리된 견본 프로젝트 `bench-demo`(문제 패널 사진은 `problems-demo`)로 찍은 그림에서 잘라 냈습니다. 빌드가 이 폴더를 통째로 앱 폴더의 `manual\`로 복사합니다. 그래서 이 폴더에는 설명서와 그 사진만 두고, 설명서는 폴더 밖으로 링크하지 않습니다.
 - **시작할 곳:** [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어), 그다음 장비 없이 예제를 돌리는 [빠른 시작](manual/README.md#빠른-시작).
 
 ### `design/`: 규범 설계
@@ -60,7 +60,7 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 ### `adr/`: 결정 기록
 
 - **읽는 사람:** 무언가가 왜 지금 모양인지 알고 싶은 누구나.
-- **든 것:** 2026-11-19의 범용 벤치 스튜디오 전환([ADR 0016](adr/0016-generic-bench-studio-pivot.md))부터의 기록 0016~0054입니다. 그 전의 기록 0001~0015는 git 태그 `pre-pivot`에 있습니다.
+- **든 것:** 2026-11-19의 범용 벤치 스튜디오 전환([ADR 0016](adr/0016-generic-bench-studio-pivot.md))부터의 기록으로, 번호는 0016부터입니다. 그 전의 기록 0001~0015는 git 태그 `pre-pivot`에 있습니다.
 - **시작할 곳:** 색인 [adr/README.md](adr/README.md). 기록마다 요약, 결정자, 날짜, 상태가 있습니다.
 
 ### `spec/`: 요구와 화면 기준
@@ -89,7 +89,7 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [dependencies.md](architecture/dependencies.md) | 쓸 수 있는 외부 크레이트, 라이선스, git 출처, 기각한 것 |
 | [interfaces.md](architecture/interfaces.md) | 접점 등록부: 계약마다 번호, 크레이트, 문서, 상태, 그리고 프로토콜 묶음마다 동결한 때 |
 | [runtime.md](architecture/runtime.md) | 실행 구조: 프로세스와 띄우는 자리, 통로, 스레드, 주요 흐름, 디스크 위의 상태, 빌드와 설치 배치, 시계 |
-| [code-map/README.md](architecture/code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 53개, 기능에서 코드로, 자주 하는 변경을 고치는 법 |
+| [code-map/README.md](architecture/code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 54개, 기능에서 코드로, 자주 하는 변경을 고치는 법 |
 | [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | 크레이트마다 파일별 코드 지도: 순수 크레이트, IO 크레이트·창 없는 실행 파일·시험 도구·데이터 폴더, 모델·UI·조립 |
 
 - **시작할 곳:** [overview.md](architecture/overview.md), 그다음 [code-map/README.md](architecture/code-map/README.md).

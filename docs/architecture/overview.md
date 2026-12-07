@@ -38,8 +38,9 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 | UI | 그린다 | `hbs_ui`, `hbs_shell`, `hbs_view_*` |
 | 실행 파일(앱 창) | 조립만. 모델과 UI를 묶어 창을 띄운다. gpui를 쓴다(`tools/policy/layers.json`의 `layer: exe`, `gpui: all`) | `hbstudio`(`hbstudio.exe`) |
 | 개발 전용 | 시험 도구. 제품에 들어가지 않는다 | `hbs_testkit` |
+| 도구 | 네이티브 gate. 제품에 들어가지 않고, 다른 `hbs_*`에 의존하지 않으며 어느 크레이트도 그것에 닿지 않는다([ADR 0069](../adr/0069-native-gate-for-allsigned-pcs.md)) | `hbs_gate`(`hbs-gate.exe`) |
 
-지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다(53개). 위 표의 크레이트는 모두 들어왔다. 크레이트는 단계마다 계약과 함께 들어왔고, 7단계 뒤의 `hbs_control_mcp`도 계약 59와 함께, `hbs_keymap`은 계약 변경 KEY-C([ADR 0064](../adr/0064-user-keymap-and-key-editor.md))와 함께, `hbs_cmd_calc`는 꾸러미 CALC-N2([ADR 0059](../adr/0059-calc-code-commands.md))와 함께 들어왔다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 3단계 끝에 지웠고, 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔다. `legacy\` 폴더는 7단계에 없어졌다(원천은 태그 `pre-pivot`).
+지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다(54개). 위 표의 크레이트는 모두 들어왔다. 크레이트는 단계마다 계약과 함께 들어왔고, 7단계 뒤의 `hbs_control_mcp`도 계약 59와 함께, `hbs_keymap`은 계약 변경 KEY-C([ADR 0064](../adr/0064-user-keymap-and-key-editor.md))와 함께, `hbs_cmd_calc`는 꾸러미 CALC-N2([ADR 0059](../adr/0059-calc-code-commands.md))와 함께, `hbs_gate`는 계약 꾸러미 E-C([ADR 0069](../adr/0069-native-gate-for-allsigned-pcs.md))와 함께 들어왔다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 3단계 끝에 지웠고, 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔다. `legacy\` 폴더는 7단계에 없어졌다(원천은 태그 `pre-pivot`).
 
 ## 3. 의존 규칙
 
@@ -100,7 +101,7 @@ Rust 코드는 Zed의 방식을 따른다([quality-rules.md](quality-rules.md) 1
 |---|---|
 | [설계](../design/11-modules.md) | 크레이트별 책임, 의존 규칙의 이유, Rust 방식 |
 | [runtime.md](runtime.md) | 실행 구조: 프로세스와 띄우는 자리, 통로, 스레드, 주요 흐름, 디스크 위의 상태, 빌드와 설치 배치, 시계 |
-| [code-map/README.md](code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 53개의 표, 기능에서 코드로, 고치는 법. 크레이트마다의 파일 지도는 [pure.md](code-map/pure.md), [io.md](code-map/io.md), [app.md](code-map/app.md) |
+| [code-map/README.md](code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 54개의 표, 기능에서 코드로, 고치는 법. 크레이트마다의 파일 지도는 [pure.md](code-map/pure.md), [io.md](code-map/io.md), [app.md](code-map/app.md) |
 | [interfaces.md](interfaces.md) | 단계마다 먼저 병합하는 계약의 목록과 상태 |
 | [quality-rules.md](quality-rules.md) | 규칙 목록과 확인 방법 |
 | [dependencies.md](dependencies.md) | 허용 의존성과 요청 절차 |

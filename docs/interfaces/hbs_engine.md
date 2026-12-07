@@ -1883,7 +1883,7 @@ P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인
 
 「FX-LIVE: 멈춤의 들여다보기」의 `Inspection`을 넓힌다. 설계 8장의 "멈춘 자리의 이름"과 "멈춘 까닭"의 엔진 몫이다. 전송의 꼴은 `hbs_wire.md`의 「UXR-C4」다.
 
-- **상태.** 계약만이다. 구현은 ADR 0072의 묶음 J이고 3단계 엔진 꾸러미 P3-N2(이 크레이트의 세션과 걷기를 고치는 중이다)가 병합된 뒤에 자른다. 그때까지 `Inspection`은 앞의 셋(`held`, `targets`, `observers`)뿐이다.
+- **상태.** 구현됨(꾸러미 UXR-W3J, 아래 「꾸러미 UXR-W3J」). 3단계 엔진 꾸러미 P3-N2보다 먼저 병합되었다. 아래 「확인한 것과 확인하지 못한 것」의 답도 그 절에 있다.
 - **원칙.** 엔진이 이미 쥔 상태만 준다. 이것을 위해 호출을 만들지 않고(효과가 없다), 식을 계산하지 않고, 값을 다시 읽지 않는다. 멈춤이 아니면 지금처럼 `None`이다.
 
 ### 표면 (구현 꾸러미가 넣는다)
@@ -1947,7 +1947,7 @@ pub enum StopCause { Failure, Error }                                           
 
 ## 꾸러미 UXR-W3J · 멈춤의 이름과 멈춘 까닭 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 J)
 
-위 「UXR-C4」를 구현했다. 그 절의 「상태」(계약만)는 이 절로 끝났다.
+위 「UXR-C4」를 구현했다.
 
 - **표면.** `Inspection::bindings: Bounded<BindingEntry>`, `Inspection::stopped_by: Option<StoppedBy>`, `BindingEntry { name, kind, step, state }`, `BindingKind { Let, Loop }`, `BindingState { Value { value, origin, not_known, inputs }, Empty, Missing(MissingWhy), Sensitive }`, `MissingWhy { Failed, Errored }`, `StoppedBy { cause, step, verdicts: Bounded<VerdictEvent> }`, `StopCause { Failure, Error }`. 이름과 모양은 계약의 글 그대로다(판정 줄의 사본은 `hbs_record::VerdictEvent` 그 자체다).
 - **이름(`inspect.rs`, `walk.rs`의 `Walk::names`).** 멈춘 자리가 테스트 안이면 그 테스트의 준비·본문·정리와 그 파일의 파일 준비·정리의 줄이 이름 붙인 슬롯(`let`과 `for each` 변수, 부른 그룹 안 포함), 파일 준비·정리이면 파일 범위의 것만, 실행 묶음의 준비·정리이면 묶음의 것만이다. 계획의 슬롯 차례이고 핸들은 없다. 상태는 슬롯 그대로다: 채워짐 → `Value`, 비어 있음 → `Empty`, 값을 내지 못함 → `Missing(Failed | Errored)`. `PlanSlot::sensitive`인 슬롯은 채워져 있어도 `Sensitive`다(`binding_state`).
