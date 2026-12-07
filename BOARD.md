@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 3 구현** | main@6c3e99fc(UXR-W3J 병합, 전체 gate 둘째 실행 중, push는 51f3079a까지) | 도는 것: UXR-W3L g1(Opus)
+updated: 2026-12-07 | **UXR 물결 3 구현** | main@6c3e99fc(UXR-W3J까지, 전체 gate 둘째 실행 PASS, push) | 도는 것: UXR-W3L g1(Opus)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
@@ -20,7 +20,7 @@ updated: 2026-12-07 | **UXR 물결 3 구현** | main@6c3e99fc(UXR-W3J 병합, �
 | UXR-NAV | 물결 2 구현 4: 선언으로 가기·쓰는 곳·프로젝트 찾기와 「찾기」 패널·줄로 가기·위치 이력·안내선(C) | g1, Opus | merged(main 9ec63bfd. 끝 c36ffda5, 남은 둘(빠른 수정, 상태 표시줄 누르기)은 UXR-FIN, 전체 gate PASS) | — |
 | UXR-WORK | 물결 2 구현 5: 패널 옮기기·영역 최대화, 탭 전환기·닫은 탭 다시 열기·다른 탭 닫기, 캐럿·스크롤·펼침·열 폭 복원, 창 활성 때 견줌, UI 상태 판(E) | g2, Opus | merged(main df27b1cb. 끝 12f81756, 남은 셋(탭 전환기 둘, 다른 탭 닫기)과 재진입 패닉은 UXR-FIN. 병합 뒤 전체 gate FAIL: 범위 밖 언어 원본 시험) | — |
 | UXR-FIN | 언어 후속(지적 필드 닫기, 표지 없는 시스템 글, transport 표지, assist 통로 오류)과 물결 2 경미(실패만 다시 줄 시험, 표지 툴팁, 찾는 중 아이콘, 빠른 수정, 상태 표시줄 줄·열 누르기, 탭 전환기·다른 탭 닫기, 재진입 패닉). 먼저 main gate 실패 | g1, Opus | merged(main 26f5bd79. 끝 45097072, 남은 것은 UXR-FIN2, 전체 gate PASS, 자체 시험 696 PASS) | — |
-| UXR-FIN2 | 물결 2 남은 코드: 재진입 패닉, 탭 전환기·다른 탭 닫기, 지적 필드 닫기, 남은 표지, 끊긴 줄 미평가 뜻, 찾기 글, 프로필 여럿 실패만 다시, 시험 없는 갈래, 용어집 독자 gate | g1, Opus | merged(main 06468106. 끝 7b22b438, 전체 gate PASS, 자체 시험 698 PASS) | 물결 3을 묶음 하나씩: W3K(merged db054166) → W3M(merged aaf93cbd) → W3N(merged 8ee29d91) → W3H(merged 913e3dfc, 별도 검토 수정 회차 1) → W3I(merged 51f3079a, 검토 PASS) → W3J(merged 6c3e99fc, 엔진 검토 수정 회차 2) → W3L(running) → W3N → W3H(안전) → W3I(안전) → W3J(엔진) → W3L → W3O(안전) → 문서 정리(lead.md 8절 절차 바꿈 포함) |
+| UXR-FIN2 | 물결 2 남은 코드: 재진입 패닉, 탭 전환기·다른 탭 닫기, 지적 필드 닫기, 남은 표지, 끊긴 줄 미평가 뜻, 찾기 글, 프로필 여럿 실패만 다시, 시험 없는 갈래, 용어집 독자 gate | g1, Opus | merged(main 06468106. 끝 7b22b438, 전체 gate PASS, 자체 시험 698 PASS) | 물결 3을 묶음 하나씩: W3K(merged db054166) → W3M(merged aaf93cbd) → W3N(merged 8ee29d91) → W3H(merged 913e3dfc, 별도 검토 수정 회차 1) → W3I(merged 51f3079a, 검토 PASS) → W3J(merged 6c3e99fc, 엔진 검토 수정 회차 2) → W3L(running) → W3O(안전) → 문서 정리(lead.md 8절 절차 바꿈 포함) |
 | UXR-C3 | 물결 2 계약 정리(문서만): 직행 시작 규칙, 문서 묶음, 미평가 뜻, 한계·소유자 확인, 찾기 낱말, L3 줄, ACC 상태 | n2, Fable | merged(main 0d5890bb. 끝 204972fe) | UXR-FIN2(C3·FIN의 코드 몫), UXR-DOC2(물결 2 문서 정리) |
 | UXR-C4 | 물결 3 계약(ADR 0072): 첫 벤치 한 흐름과 로컬 층, 멈춘 자리의 값·걷기와 원문·콘솔·수동 읽기·중단점 유지, 검토 조각·닫은 대화, 팩 검사→허용·앱 안 적합성 시험. 승인 단위와 허용 두 확인은 그대로 | n2, Fable | merged(main 4e740143. 끝 d6349d64, ADR 0072, 전체 gate 둘째에 PASS(첫째는 hbs_testkit 시간 시험 흔들림)) | 물결 3 구현 |
 

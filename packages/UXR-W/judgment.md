@@ -174,3 +174,5 @@
 - UXR-W3J 수정 회차 2(4ee2b3bc): 주도 세션이 차이를 읽음(`round`가 반복 안의 모든 이름을 표시, 정리 부분은 메모를 적지 않음). 받아들여 병합. 요청 1(출처 없는 `let` 값 = `없음(계획이 적은 값)`)은 받아들이고 UXR-DOC2가 `hbs_wire.md`·`ux.md` 7.2에.
 
 - main 6c3e99fc(UXR-W3J 병합) 전체 gate 첫 실행이 `hbs_cli` `fx_live::a_halt_carries_the_hand_transcripts_inspection_and_reads_nothing_for_it`에서 실패(`lease.rs:38` `transport ended`, 1.47 s). 혼자 통과. UXR-FIN gate에서도 같은 꼴로 한 번 실패했다(둘째). 흔들리는 시험 후보(LOAD 무리): `hbs_testkit` `unread`, `fx_simmon`, 이것. 다시 돌린다.
+
+- main 6c3e99fc 전체 gate 둘째 실행 PASS(12분 54초: 시험 실행 536 s, 그 가운데 `hbs_cli` 205 s·`hbstudio` 142 s). push함.
