@@ -34,7 +34,7 @@ Most documents are written in Korean. The names of files and sections below are 
 Start with the [studio tour](manual/README.md#화면-둘러보기) for the title bar menus and panel switches. The [UX specification](spec/ux.md) describes the project tree, test views, bundled fonts and appearance settings.
 
 - **Who:** users of the app and test authors.
-- **What:** one Korean manual, [manual/README.md](manual/README.md), with its table of contents at the top. It explains every screen, button and key, the files for boards, benches and packs, the AI assistant, the command line and its exit codes, the state words, troubleshooting and the limits of this version. Behaviour that was not checked to the end is marked as such. The screenshots in [manual/images/](manual/images) are of main `6217106` in Korean, in the One Dark theme and a 1400×860 window. They are cut from pictures that the UI overhaul's scene tool took with an isolated sample project, `bench-demo` (`problems-demo` for the problems panel photo).
+- **What:** one Korean manual, [manual/README.md](manual/README.md), with its table of contents at the top. It explains every screen, button and key, the files for boards, benches and packs, the AI assistant, the command line and its exit codes, the state words, troubleshooting and the limits of this version. Behaviour that was not checked to the end is marked as such. The screenshots in [manual/images/](manual/images) are of main `6217106` in Korean, in the One Dark theme and a 1400×860 window. They are cut from pictures that the UI overhaul's scene tool took with an isolated sample project, `bench-demo` (`problems-demo` for the problems panel photo). The build copies this whole folder into the app folder as `manual\`, so it holds only the manual and its pictures, and the manual links to nothing outside the folder.
 - **Start with:** [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어), then [빠른 시작](manual/README.md#빠른-시작), which runs the example without any device.
 
 ### `design/`: the normative design
@@ -60,7 +60,7 @@ Start with the [studio tour](manual/README.md#화면-둘러보기) for the title
 ### `adr/`: decision records
 
 - **Who:** anyone who wants to know why something is the way it is.
-- **What:** records 0016 to 0054, from the 2026-11-19 change to a generic bench studio ([ADR 0016](adr/0016-generic-bench-studio-pivot.md)) on. Records 0001–0015 come from before that change and are kept in the git tag `pre-pivot`.
+- **What:** records 0016 onward, from the 2026-11-19 change to a generic bench studio ([ADR 0016](adr/0016-generic-bench-studio-pivot.md)) on. Records 0001–0015 come from before that change and are kept in the git tag `pre-pivot`.
 - **Start with:** the index [adr/README.md](adr/README.md), with each record's summary, decider, date and state.
 
 ### `spec/`: requirements and screen rules
@@ -89,7 +89,7 @@ Start with the [studio tour](manual/README.md#화면-둘러보기) for the title
 | [dependencies.md](architecture/dependencies.md) | The external crates that may be used, licenses, git sources, and what was rejected |
 | [interfaces.md](architecture/interfaces.md) | The contract registry: number, crates, document and state of every contract, and when each protocol bundle froze |
 | [runtime.md](architecture/runtime.md) | How the tree runs: processes and who starts them, the channels, threads, the main flows, state on disk, build and install layout, clocks |
-| [code-map/README.md](architecture/code-map/README.md) | The code map's index: the root folders, the 53 crates, from features to code, and how to make common changes |
+| [code-map/README.md](architecture/code-map/README.md) | The code map's index: the root folders, the 54 crates, from features to code, and how to make common changes |
 | [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | The code map per crate, file by file: pure crates; IO crates, windowless executables, test tools and data folders; models, UI and the assembly |
 
 - **Start with:** [overview.md](architecture/overview.md), then [code-map/README.md](architecture/code-map/README.md).

@@ -237,9 +237,11 @@ flowchart LR
 | `mask.rs` | 기준 파일과 견줄 때의 가림 둘 | 내부 |
 | `device.rs`, `device/bundle_c.rs`, `device/settings.rs` | 장비 프로토콜 묶음 A, B, C의 메서드와 몸, 선언한 타입에 대는 값 변환(호스트 쪽과 시뮬레이터 쪽), 장비 대화록의 가림, 기술 파일 설정 사전 | `Method`, `Body`, `Initialize`, `DeviceOpen`, `Invoke`, `value_to_wire`, `value_from_wire`, `arg_from_wire`, `event_from_wire`, `mask_transcript_line`, `Cancel`, `Kick`, `Health`, `settings_from_wire` |
 | `discovery.rs` | 장비를 열지 않는 후보 조회의 몸 | `DiscoveryQuery`, `DiscoveryResult`, `CANDIDATES_MAX` |
-| `control.rs`, `control/shapes.rs`, `control/bench.rs`, `control/debug.rs`, `control/monitor.rs`, `control/packs.rs`, `control/person.rs` | 엔진 제어 프로토콜(계약 33c와 넓힘)의 몸: 시작, 멈춤, 심장박동, 진행, 벤치 세션, 디버그, 수동 조작과 모니터, 팩 관리, 사람의 줄. 제어 대화록의 가림 | `CONTROL_PROTOCOL`, `Start`, `StartReply`, `Heartbeat`, `Progress`, `BenchConnection`, `BenchRecovery`, `DebugStart`, `ManualRequest`, `MonitorUpdate`, `PackReport`, `PersonAsked`, `MASKED_TRANSCRIPT_FIELDS`, `mask_transcript_line` |
+| `session.rs` | 묶음 E의 몸(계약 변경 P3-C2, ADR 0061): 세션의 시작·바꿈·읽기·멈춤과 사건의 모양과 철자. 부호화와 복호는 아직 없다(꾸러미 P3-N3) | `SessionStart`, `METHODS` |
+| `secret.rs` | 비밀 값과 민감한 값의 가림(계약 변경 P3-C2, ADR 0062): 표지의 글과 가림의 골격. `redact`는 `NotInThisStage`다(꾸러미 P3-N4가 채운다) | `secret_marker_text`, `redact`, `REDACT_MIN_BYTES` |
+| `control.rs`, `control/shapes.rs`, `control/bench.rs`, `control/debug.rs`, `control/monitor.rs`, `control/packs.rs`, `control/permits.rs`, `control/person.rs` | 엔진 제어 프로토콜(계약 33c와 넓힘)의 몸: 시작, 멈춤, 심장박동, 진행, 벤치 세션, 디버그, 수동 조작과 모니터, 팩 관리(템플릿 두기와 적합성 시험까지), 무인 실행 허가의 목록과 거두기(`permit.manage`, 꾸러미 UXR-W3I), 사람의 줄. 제어 대화록의 가림 | `CONTROL_PROTOCOL`, `Start`, `StartReply`, `Heartbeat`, `Progress`, `BenchConnection`, `BenchRecovery`, `DebugStart`, `ManualRequest`, `MonitorUpdate`, `PackReport`, `PersonAsked`, `MASKED_TRANSCRIPT_FIELDS`, `mask_transcript_line` |
 | `command.rs` | 묶음 D(코드 명령, 계약 39)의 메서드와 몸. 계약 변경 P2-C가 계산 출력의 타입(시각 없음)과 계산 명령의 콜백 거부 철자를 더했고, 꾸러미 CALC-N1이 `Finished`의 계산 출력과 `detail`, 그 코덱(`bodies/command.rs`), 계산 출력을 타입에 대는 `device::computed_from_wire`를 더했다 | `Method`, `Run`, `Invoke`, `Finished`, `ComputedValue`, `CommandOutput`, `CALLBACK_REFUSED_COMPUTED` |
-| `bodies.rs`와 `bodies/` 아래 열(`bench_control.rs`, `bench_control/evidence.rs`, `bundle_c.rs`, `command.rs`, `control.rs`, `debug_control.rs`, `discovery.rs`, `monitor_control.rs`, `packs.rs`, `person_control.rs`) | 위 몸들의 코덱: 계약 표의 차례로 쓰고, 이 판이 모르는 멤버를 경로로 보고하며 읽는다 | 내부 trait `Shape` |
+| `bodies.rs`와 `bodies/` 아래 열하나(`bench_control.rs`, `bench_control/evidence.rs`, `bundle_c.rs`, `command.rs`, `control.rs`, `debug_control.rs`, `discovery.rs`, `monitor_control.rs`, `packs.rs`, `permits.rs`, `person_control.rs`) | 위 몸들의 코덱: 계약 표의 차례로 쓰고, 이 판이 모르는 멤버를 경로로 보고하며 읽는다 | 내부 trait `Shape` |
 | `record.rs` | 기록 줄(`run.jsonl`) 한 줄의 부호화와 복호, 기록의 단위 표, 머리 가림 | `encode_line`, `decode_line`, `unit_table`, `mask_header`, `MASKED_HEADER_FIELDS` |
 | `line_read.rs`, `line_read/stage_three.rs`, `line_read/started_by.rs` | 기록 줄 읽기(멤버 차례 자유, 모르는 멤버는 경로로 보고). 판 5의 계산 값의 근원(`from`, `computed_from`)은 `computed_inputs`(꾸러미 CALC-N1). 판 6의 `slot` 줄과 `ordinal`·`read_late`(꾸러미 SLOT-N2) | 내부 |
 | `line_write.rs`, `line_write/stage_three.rs`, `line_write/started_by.rs` | 기록 줄 쓰기(`k`, `n`, 그 종류의 멤버, 마지막 `source`). 판 5의 계산 값의 근원은 `origin` 바로 뒤(꾸러미 CALC-N1). 판 6의 `slot` 줄, `ordinal`은 `mode` 뒤, `read_late`는 `gap` 뒤(꾸러미 SLOT-N2) | 내부 |
@@ -387,7 +389,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 |---|---|---|
 | `lib.rs` | 모듈 셋(`format`, `read`, `write`)과 `fixtures` | |
 | `read.rs` | 앱이 쓸 수 있는 유일한 표면: 저장 뿌리, 신뢰 기록 읽기, 팩 상태 | `StoreRoot`, `product_root`, `TrustReader`, `read_trust`, `pack_states`, `pack_states_in_project` |
-| `write.rs` | 호스트 전용 표면: 팩 허용과 철회(한 팩의 모든 허용을 거두는 `disable_pack_everywhere`, 꾸러미 PKX), 적합성 결과, 허가 발급과 읽기, 장비 잠금, 버스 열기 의도, 통전 기록 | `MachineStore`, `open_writer`, `enable_pack`, `disable_pack_everywhere`, `record_conformance`, `issue_permit`, `read_permits`, `acquire_device`, `release_device`, `intend_bus_open`, `settle_bus_open`, `survivors` |
+| `write.rs` | 호스트 전용 표면: 팩 허용과 철회(한 팩의 모든 허용을 거두는 `disable_pack_everywhere`, 꾸러미 PKX), 적합성 결과, 허가 발급과 읽기와 거두기(`revoke_permit`, 꾸러미 UXR-W3I), 장비 잠금, 버스 열기 의도, 통전 기록 | `MachineStore`, `open_writer`, `enable_pack`, `disable_pack_everywhere`, `record_conformance`, `issue_permit`, `read_permits`, `acquire_device`, `release_device`, `intend_bus_open`, `settle_bus_open`, `survivors` |
 | `records.rs` | 저장하는 값(전송 메시지도 프로세스 핸들도 아니다) | `TrustRecord`, `ConformanceResult`, `Permit`, `DeviceKey`, `DeviceLock`, `RecoveryPlan`, `Survivor` |
 | `format.rs` | 파일 종류와 판 철자(이 저장소의 JSON 스키마, `hbs_wire` 것이 아니다) | `FileKind`, `FORMAT_REVISION`, `VERSION_MEMBER` |
 | `codec.rs` | 엄격한 판 있는 저장 JSON. 모르는 판은 원문 그대로 보존 | 내부 |
@@ -559,6 +561,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 32c 표면: 한도 있는 바이트 채널 trait, 설정, 오류, 열기 전 주소 검증 | `Channel`, `ChannelSettings`, `TransportError`, `AddressRefusal`, `validate_open`, `open`, `MAX_TRANSFER_BYTES` |
+| `words.rs` | 이 크레이트의 고장의 영어와 한국어 글(꾸러미 UXR-L1). 운영체제가 준 글은 표지 뒤에 그대로 둔다 | `operation`, `detail`, `Words` |
 | `platform.rs` | 채널 하나의 소유와 공통 상한 | `open` |
 | `platform/tcp.rs` | IPv4 TCP(유한한 기다림) | 내부 |
 | `platform/windows_serial.rs`, `platform/windows_serial/tests.rs` | 동기 Windows 시리얼 IO와 단위 시험(설정만 짓고 COM을 열지 않는다) | 내부 |
@@ -776,7 +779,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `run_bridge.rs`, `run_bridge/debug.rs`, `run_bridge/person.rs` | 제어 소유자와 실행 일꾼 하나 사이의 한도 있는 통신: 진행, 디버그 조작, 사람의 물음과 답 | 내부 |
 | `monitor.rs` | 받은 관찰을 모니터 묶음으로 투영(벤치 연결과 시뮬레이션 실행이 함께 씀). 읽기를 계획하지 않는다 | 내부 |
 | `machine.rs` | 호스트 전용 PC 저장의 증거, 장비 잠금의 수명, 고아 프로세스 찾기와 회복 | `MachineLocks`, `OrphanRecovery`, `SystemProcesses` |
-| `permits.rs` | `hbs permit list`(읽기만) | `permit_list`, `PermitListFormat` |
+| `permits.rs` | `hbs permit list`(읽기만)와, 엔진 모드의 `permit.manage`(`manage`: 목록과 거두기. 제어 소유자가 벤치 작업자를 거치지 않고 곧바로 답한다, 꾸러미 UXR-W3I) | `permit_list`, `PermitListFormat` |
 | `probe_report.rs` | 나눠도 되는 탐침 사실(가린 장치) | `RedactedDevice`, `IdentityResult` |
 | `console.rs`, `console/tests/flow.rs` | 네이티브 콘솔과 전원 알림을 엔진 안전 입력으로. 시험은 같은 신호를 주입한다 | 내부 |
 | `output.rs` | stdout의 결과 줄: 다시 읽어 접은 기록의 투영, `ux.md` 3절의 고정 낱말. 실행 묶음의 기록은 마지막 줄 앞에 묶음의 줄(7.1절의 3a행, SUITE-N2). 테스트 줄 바로 뒤에 넘긴 슬롯마다의 `슬롯 시간 넘김` 줄(7.1절의 2f행, SLOT-N2) | 내부 |
@@ -803,7 +806,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `packs/mod.rs` | 호스트의 팩 명령(저장 뿌리와 설치 경로는 명시 입력) | 내부 |
 | `packs/testing.rs`, `packs/testing/tests.rs`, `packs/projection.rs`, `packs/command_test.rs`, `packs/command_vectors.rs` | `hbs pack test`: 선언한 스키마만 적합성 사례로, 코드 명령 팩의 프로토콜 적합성. 실행 드라이버의 `test_peer`는 `framing.kind`로 복호기를 고르고(`rsp_framing`, `test_peer`), RSP 가상 타깃이면 `hbs_plan::validate_rsp_peer`와 쌍둥이 모델 `projection::rsp_model`을 쓴다(꾸러미 REV-DBG-N). `testing/tests.rs`는 손 기준 `fixtures/s14/debugger/`의 시험이다. 메모리 벡터의 까닭은 콘솔 언어이고 연결 고장은 `hbs_link::command::Fault`의 `words`다(꾸러미 FU3-ENG). 카탈로그의 고장은 그 철자(`projection.rs`). 꾸러미 CALC-N2: 손 계산 벡터(`command_vectors.rs`가 파일을 사례로 읽고, 사례의 인자를 선언의 타입으로 읽고, 답을 철자로 견준다. `command_test.rs`가 형식 벡터 뒤에 한 연결에서 돌린다), 계산 명령의 형식 벡터는 그 명령의 첫 `outputs` 사례의 인자, 확인된 제품 자리의 팩은 허용 기록 없이(`pinned_for_test`) | 내부 |
 | `packs/trust.rs` | `hbs pack enable`, `hbs pack dev`(같은 확인에 개발 중 기록, 프로젝트 자리만), `hbs pack disable`(그 팩의 허용을 모두 거둠)과 `hbs pack list`: 사람의 확인, 신뢰 기록. `pack list`는 대응표가 있는 선택된 팩의 줄 아래에 대응표 줄(명령 수, 바깥 타입과 그것을 주는 팩, `map_line`, 꾸러미 REV-CSV1)을 쓴다. `pack list <폴더>`는 위의 프로젝트를 찾기 전에 `given_folder`가 그 경로가 폴더인지 보고, 아니면(없는 경로, 파일) `쓸 수 없음(폴더 없음)` / `Unavailable (No such folder)`로 아무것도 쓰지 않고 2다(검토 BB3-FN의 F8, 꾸러미 BB3-FIX-FN. 앞에는 프로젝트 안의 없는 폴더가 부모 프로젝트의 팩을 0으로 보였다) | 내부 `given_folder` |
-| `packs/management.rs`, `packs/management/tests.rs` | 엔진 모드의 팩 관리자: 게시와 신뢰 변경. 기대 다이제스트(`expected_digest`)를 견주고(`stated`, `mismatch`), zip은 `from_archive`가 준비 폴더로 풀어 같은 길(`act`)로 검사·설치한 뒤 준비 폴더를 지운다(ADR 0060) | 내부 |
+| `packs/management.rs`, `packs/management/tests.rs` | 엔진 모드의 팩 관리자: 게시와 신뢰 변경, 실린 템플릿을 프로젝트에 두기(`template`), 허용 뒤 바뀐 파일의 목록(`changes`), 적합성 시험(`test`)(꾸러미 UXR-W3H, UXR-W3O). 기대 다이제스트(`expected_digest`)를 견주고(`stated`, `mismatch`), zip은 `from_archive`가 준비 폴더로 풀어 같은 길(`act`)로 검사·설치한 뒤 준비 폴더를 지운다(ADR 0060) | 내부 |
 | `packs/install.rs` | `hbs pack digest`와 `hbs pack install --expect`: 폴더의 팩 다이제스트나 zip의 SHA-256을 짓고 견준 뒤 `management::apply`로 검사와 설치 | 내부 |
 | `packs/next_step.rs`, `packs/next_step/tests.rs` | 팩 거부의 다음 할 일(꾸러미 REV-HINT, 리뷰 R-11): 까닭 뒤의 `· 다음 할 일: …`. 글은 `hbs_schema::next_step`에 있고(꾸러미 PKG-HINT-G, 팩 관리자와 함께 쓴다) 이 모듈은 거기에 경로의 글과 매니페스트의 인터프리터를 넘긴다. 실제 팩 자리(받은 사용자 자리의 `<id>\<판>`, `hbs_files::project_pack_place`, 모르는 프로젝트는 꼴)와 있는 명령(`pack digest`, `pack install --expect`, `pack enable`, `pack dev`, `pack test`, 선언한 인터프리터의 `--interpreter`). `trust.rs`(`place`, `enable_inner`), `command_test.rs`(`pinned_for_test`), `management.rs`(`act`)가 부른다 | 내부 |
 | `packs/command.rs`, `packs/command/host.rs`, `packs/command/values.rs` | 실행의 코드 명령 호스트 하나(벤치와 시뮬레이션이 함께 씀): 팩마다 연결, 콜백을 엔진 입력으로, 값 검사. 계산 명령(꾸러미 CALC-N1)의 콜백은 호스트가 `computed_command`로 거부하고, 계산 출력은 그 호출의 타입으로 읽어 엔진이 받은 순간을 붙이며, 실패의 `detail`은 엔진에 주는 원인의 글이 된다. 엔진과 기록에 주는 고장의 글은 `Fault::detail`이라 바이트가 앞과 같다(`values.rs`의 `run`, `invoked`, `finished_on`, 꾸러미 FU3-ENG). 인코딩하지 못한 값의 고장은 `hbs_link`의 `Fault::unencodable`을 부른다(꾸러미 BB3-FIX-FN: 이 파일의 사본을 지웠다) | 내부 |
@@ -1070,6 +1073,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제�
 | `lib.rs` | 표면 | `supervise`, `supervise_alone`, `Limits`, `Role`, `run_bounded`, `start_bounded`, `scratch_dir`, `TestSignal`, `loopback_peer` |
 | `supervisor.rs` | 한도 있는 감독기(TS-11): 시험 사례 하나가 자기 Windows Job 안의 일꾼 프로세스로 다시 돌고, 일꾼이 통과해야 통과한다. 감독 쪽은 일꾼을 띄우기 전에 시험 프로세스의 차례를 받는다: `supervise`는 공유 차례, `supervise_alone`은 혼자 차례다(꾸러미 FU3-CONF, main `baf777ae`). 차례를 기다린 시간은 사례 한도에 들지 않는다 | `supervise`, `supervise_alone`, `Limits`, `Role` |
 | `turns.rs` | 시험 프로세스 하나의 감독된 사례들의 차례(꾸러미 FU3-CONF): 공유 차례끼리는 함께 쥐고, 혼자 차례는 쥔 차례가 없을 때 하나씩 받는다. 혼자 차례가 기다리거나 쥐어진 동안 새 공유 차례는 기다려서, 뒤에 온 공유 사례가 혼자 사례를 밀어내지 않는다. 기다림은 차례를 돌려주는 사건으로 끝나고(시계 없음), panic한 사례의 차례도 돌아온다. 다른 시험 프로세스는 막지 않는다. 단위 시험이 있다 | 내부 `Turns`, `Sharing`, `TURNS` |
+| `held.rs` | 다른 프로세스의 Job에 든 구성원 하나를 시험이 놓을 때까지 끝나지 않게 쥔다(꾸러미 SIM-REAP) | `hold_member`, `HeldMember` |
 | `job.rs` | Windows Job 객체: 감독기와 `run_bounded`의 소유 나무. 완료 메시지 대신 구성원 목록을 본다 | 내부 |
 | `bounded.rs` | 감독된 일꾼에서 프로그램 하나를 인자 벡터로 한도 있게 돌리기. `run_closed_stdout`은 첫 입력 바이트 전에 stdout의 읽는 끝을 닫아, 그 뒤 프로그램의 stdout 쓰기가 모두 실패하게 한다(제어 쪽이 사라진 때. 꾸러미 BB3-FIX-FN이 엔진의 마지막 답 쓰기 실패를 보려고 더했다) | `run_bounded`, `run_closed_stdout`, `Bounded` |
 | `unread.rs`, `lines.rs` | stdout을 읽지 않은 채 도는 한도 있는 프로그램: 입력을 나눠 쓰고 stderr를 줄마다 받아, 시험이 프로그램이 쓴 줄(사건)로 입력의 차례를 정한다(꾸러미 LOAD, 판정 J119. 앞의 `run_unread_stdout`을 대신함). `lines.rs`는 띄운 프로그램의 출력 파이프 하나를 제 스레드에서 끝까지 읽어 줄이나 표지로 내준다(`Started`의 stdout, `Unread`의 stderr) | `start_unread_stdout`, `Unread` |
