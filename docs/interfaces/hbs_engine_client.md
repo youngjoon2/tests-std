@@ -281,3 +281,8 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 - **옮김.** `manual`이 요청의 `values`를 바꾸지 않고 보내고 답의 `readings`를 그대로 넘긴다.
 - **거절.** `values`가 `true`가 아닌 요청의 답에 `readings`가 있으면 원문을 가진 프로토콜 끝이다(`ProtocolFault::Unexpected`). `done`이 아닌 답의 `readings`는 코덱이 거절한다(`ProtocolFault::Body`). 동사에 실은 `values`는 코덱이 쓰지 않으므로 보내지 않고 `ProtocolFault::Body`다(세션은 그대로다). 청한 `done`의 답에 `readings`가 없는 것은 받는다: 모델이 값 모름으로 둔다.
 - **시험.** `tests/bench`의 `a_manual_reads_values_come_only_to_the_request_that_asked`: 손 기준 `fixtures/s16/control/manual-values.transcript`의 두 읽기에 이 세션의 악수와 끝을 붙인 대본(일지가 대본의 요청 줄과 같음), 보내지 않은 동사, 청하지 않은 답의 값이 세션을 끝냄.
+
+## 꾸러미 UXR-W3O · 팩의 `test`와 바뀐 파일 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 O)
+
+- **옮김.** `manage_pack`이 작업 `test`와 답의 `changes`·`conformance`를 바꾸지 않고 옮긴다. 다시 내보냄: `FileChange`, `FileChangeKind`, `ConformanceResult`, `ConformanceVerdict`, `ConformanceFailure`, `ConformanceDetail`, `ConformanceNote`.
+- **기한.** 「꾸러미 UXR-W3H」의 답 그대로다: 이 크레이트는 답에 제 기한을 두지 않는다. 세션이 끝나 답을 잃은 시험은 `ClientError::Ended`이고, 화면은 그것을 실패한 시험이 아니라 `결과 불명`으로 보인다(`hbs_view_packs.md`의 「꾸러미 UXR-W3O」).

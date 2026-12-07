@@ -3133,3 +3133,16 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - `done`이 아닌 끝(가드 거부, 장비 거부, 실패, 결과 불명, 보내지 못함)의 답과 청하지 않은 답에는 `readings`가 없다. 기록은 바뀌지 않는다.
 - `values`를 실은 동사는 몸이 아니므로 다른 잘못된 몸과 같은 거부다(`invalid_request`/`invalid_body`).
 - 시험: `tests/bench_run/interactive/manual.rs`의 `manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes`(둘째 읽기의 값 12 rpm이 그 기록의 `read` 사건의 값·출처·시계·구간과 같음, 첫 읽기와 동사의 답에는 없음, 손 기준의 동사 거부), `manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_original_outcome`(청했지만 거부·실패·결과 불명인 읽기의 답에는 없음).
+
+## 꾸러미 UXR-W3O · `pack.manage`의 `test`, 바뀐 파일, 허용 기록의 파일별 다이제스트 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 O)
+
+전송의 꼴은 `hbs_wire.md`의 「UXR-C4」와 「꾸러미 UXR-W3O」다.
+
+- **허용할 때.** `enable`과 `develop`(호스트), `hbs pack enable`과 `hbs pack dev`(명령줄)가 허용 기록에 나열 파일마다의 다이제스트를 함께 적는다(`hbs_machine_store.md`의 「꾸러미 UXR-W3O」, 1024개까지). 두 확인(`confirmation`과 화면의 확인 창, 명령줄의 id 치기)과 그 밖의 허용 조건은 그대로다.
+- **바뀐 파일.** `state`가 `changed`인 검사 답에 그 허용 기록이 파일별 다이제스트를 지니면 `changes`를 싣는다: 지금의 나열 파일을 매니페스트의 차례로 견준 `modified`·`added`, 그 뒤에 나열에서 없어진 `removed`. 지니지 않으면 싣지 않는다.
+- **`test`.** `packs::management::apply`의 갈래다. 다른 작업처럼 `expected`가 지금 파일의 id·판·다이제스트와 같아야 하고, 그 파일을 고정한 채로 `packs::testing`의 함수 하나(명령줄 `hbs pack test`가 부르는 것)를 돌린다. 같은 러너, 벡터, 기한, 거부, PC 저장소 기록이다. 허용을 주거나 거두지 않는다: 코드를 띄우는 팩은 그 함수가 허용 기록 없이 거부한다. 답은 시험 뒤의 검사 결과와 `conformance`다. 준비의 거부는 오류 답(`invalid_request`/`bench_request_refused`)이고 이유는 두 언어다. `hbs_link`가 낸 한 글의 거부는 `엔진 원문: ` 뒤에 싣는다.
+- **함수의 나눔.** `packs::testing::run`이 부분마다 찾은 것을 받는 쪽에 넘긴다. 명령줄은 그것을 앞과 같은 줄로 쓰고(`print`), 호스트는 전송의 값으로 모은다(`collected`). `command_test`도 같다(`CommandFound`). 명령줄의 출력은 바뀌지 않았다.
+- **스레드.** `test`는 벤치 세션의 작업자가 아니라 자기 스레드(`hbs-pack-test`)에서 돈다. 그동안 정상 차선의 다른 벤치·팩 요청은 `busy`이고, 긴급 차선(`bench.safe`, `bench.close`, `bench.recover`)은 시험을 기다리지 않는다: 시험이 안전 상태로를 늦추지 않는다. 실행 중이면 다른 팩 요청처럼 `busy`다. 멈추는 길은 없고, 제어 통로가 끝나면 작업자는 도는 시험이 끝난 뒤에 끝난다(ADR 0072의 「안고 가는 것」).
+- **줄의 한도.** 검사 결과가 제어 응답의 한 줄(256 KiB)을 넘으면 먼저 바이트가 가장 긴 실패부터, 그다음 바뀐 파일을 끝에서부터 목록에서 빼고 그 수를 `failures_omitted`·`changes_omitted`에 더한다. 그래도 넘으면 앞처럼 거부한다.
+- **글.** 정적 검사의 거부(`Static check: …`)의 레지스트리 문제는 두 언어로 짓는다(`load_text::registry_problem_in`).
+- **시험.** `packs::management::tests`의 `a_changed_pack_names_the_files_changed_since_it_was_allowed`, `a_report_too_long_for_its_line_counts_the_failures_it_drops`, `packs::command_test::tests`의 `a_commands_failure_stands_in_the_control_answer`, `tests/bench_run/interactive/conformance.rs`의 `the_apps_conformance_test_finds_and_records_what_hbs_pack_test_does`(같은 손 팩을 두 길로 돌려 판정, `conformance.json`의 바이트, 실패 줄을 견준다), `a_running_conformance_test_is_busy_for_packs_and_holds_back_no_safing`, `what_the_test_cannot_run_is_refused_with_its_reason`.

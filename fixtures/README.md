@@ -996,11 +996,18 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
-| `pack-flow.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3H: `pack.manage`의 `template`과 둔 폴더의 검사 답(`project`, `not_enabled`), 같은 자리의 두 번째와 그 거부(호스트의 이유 두 언어). 다이제스트는 꼴만 맞춘 자리 표시 값, 경로는 `C:/example/…`. 바뀐 파일과 적합성 시험의 줄은 묶음 O의 꾸러미가 더한다. `hbs_wire`의 `tests/control/template.rs`가 읽는다 |
+| `pack-flow.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3H: `pack.manage`의 `template`과 둔 폴더의 검사 답(`project`, `not_enabled`), 같은 자리의 두 번째와 그 거부(호스트의 이유 두 언어). 다이제스트는 꼴만 맞춘 자리 표시 값, 경로는 `C:/example/…`. 꾸러미 UXR-W3O: `changed`인 팩의 `inspect`와 `changes`(바뀜·더해짐·없어짐 하나씩), 파일별 다이제스트 없는 허용 기록의 같은 `inspect`, `test`와 통과한 답(노트 하나), 실패 하나를 지닌 답(벡터, 단계, 두 언어의 원인, 보낸 바이트와 받은 바이트). `hbs_wire`의 `tests/control/template.rs`와 `tests/control/pack_flow.rs`가 읽고, `hbstudio`의 `tests/uxr_w3o`가 그 교환을 대본으로 재생한다 |
+| `pack-flow.lines` | `hbs-lines 1 control` | 꾸러미 UXR-W3O: 주석 `taken`/`refused` 뒤의 팩 검사 결과의 몸. 받는 꼴(모르는 종류의 바뀐 파일과 넘친 수, 넘친 수만, 바이트 없는 실패와 넘친 수, 모르는 판정)과 거절하는 꼴(수 없는 `changes`, `changes` 없는 수, `changed`가 아닌 상태의 `changes`, 종류와 어긋난 다이제스트 셋, 다른 꼴의 다이제스트, 실패가 있는 통과, 16진이 아니거나 빈 바이트). `hbs_wire`의 `tests/control/pack_flow.rs`와 `hbstudio`의 `tests/uxr_w3o`가 읽는다 |
 | `permits.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3I: `permit.manage`의 `list`와 그 답(`listed_utc`, 만료 전 허가 `example_permit`과 만료된 허가 `expired_permit`: 장비 둘, 테스트 묶음, 워치독 예외), 만료된 것의 `revoke`와 남은 하나와 `revoked`를 지닌 답, 없는 id `absent_permit`의 `revoke`와 그 거부(`invalid_request`/`permit_unknown`, 호스트의 이유 두 언어). 이름은 가짜, 다이제스트는 꼴만 맞춘 자리 표시 값. `hbs_wire`의 `tests/control/permits.rs`가 읽고, `hbs_engine_client`의 `tests/bench`가 그 교환에 악수를 붙여 재생한다 |
 | `values.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3J: `"inspect":true,"values":true`의 디버그 시작, 중단점의 관찰(`bindings`: 값과 출처를 쥔 `let` `supply`, 출처 없는 `loop` `channel`, `empty`인 `current`), 계속과 `running`, 실패의 관찰(`current`의 값, `stopped_by`: `failure`, 11줄, 판정 줄 하나의 값·출처·증거 구간·시계), 정지. 다이제스트는 꼴만 맞춘 자리 표시 값. `hbs_wire`의 `tests/control/values.rs`가 읽고, `hbs_engine_client`의 `tests/live`와 `hbs_runs`의 `tests/runs/values.rs`가 재생한다 |
 | `manual-values.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3L: `"values":true`의 수동 읽기와 `readings`(측정한 양 하나, 되읽은 낱말 하나)를 지닌 답, 같은 읽기의 청하지 않은 요청과 앞과 같은 꼴의 답, `values`를 실은 동사와 그 거부(`invalid_request`/`invalid_body`). 값과 경로는 지어낸 것이다. `hbs_wire`의 `tests/control/manual_values.rs`가 읽고, `hbs_engine_client`의 `tests/bench`가 두 읽기에 악수를 붙여 재생하며, `hbs_cli`의 `tests/bench_run/interactive/manual.rs`가 동사 줄을 실제 엔진에 보낸다 |
 | `values.lines` | `hbs-lines 1 control` | 꾸러미 UXR-W3J: 주석 `taken`/`refused` 뒤의 몸. 받는 꼴(`missing`의 두 까닭, `sensitive`, `not_known`, `computed_from`, 넘친 수 / `error`와 빈 `verdicts` / `stopped_by` 없는 `at-failure`)과 거절하는 꼴(`inspect` 없는 `values`, `bindings` 없는 `bindings_omitted`, `loop`의 `origin`, `empty`의 `value`, `at-breakpoint`의 `stopped_by`). `hbs_wire`의 `tests/control/values.rs`가 읽는다 |
+
+### s16/store (`hbs_machine_store.md`의 「꾸러미 UXR-W3O」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `trust-files.json` | `store_revision` 1 | 허용 기록 둘: 파일별 다이제스트(`file_digests`)가 있는 `example.device`와 없는 `example.old`(그 멤버 전의 꼴). 다이제스트는 꼴만 맞춘 자리 표시 값. `hbs_machine_store`의 `tests/storage`가 읽는다 |
 
 ### s16/bench_wizard (`hbs_bench.md`의 「계약 변경 UXR-C4」, ACC-7.40, ACC-7.42)
 

@@ -191,7 +191,7 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 
 ## 계약 변경 UXR-C4 · 앱의 적합성 시험은 같은 러너다 (ADR 0072의 결정 4)
 
-팩 관리자의 [적합성 시험](`pack.manage`의 작업 `test`, `hbs_wire.md`의 「UXR-C4」)은 엔진 호스트(`hbs_cli`)가 명령줄 `hbs pack test`와 같은 함수로 돌린다. 이 크레이트의 표면은 바뀌지 않는다.
+팩 관리자의 [적합성 시험](`pack.manage`의 작업 `test`, `hbs_wire.md`의 「UXR-C4」)은 엔진 호스트(`hbs_cli`)가 명령줄 `hbs pack test`와 같은 함수로 돌린다. 이 크레이트의 표면은 아래 「꾸러미 UXR-W3O」만큼 넓어졌다.
 
 - **같은 길.** 적합성 세션(`ConformanceSession::open`, `run`), 제품 벡터, 독립 바이트 상대와 타입 쌍둥이, 판정(`judge`)이 명령줄의 것 그대로다. 앱을 위한 다른 러너, 줄인 벡터 집합, 건너뛰는 단계가 없다.
 - **같은 기한.** 연결의 `LIMIT`(5 s)과 호출의 기한(4 s)은 제품의 코드 상수 그대로다(「꾸러미 FU3-CONF」). 앱의 요청이 그것을 늘리거나 줄이는 멤버를 싣지 않는다.
@@ -199,3 +199,11 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 - **링크.** 이 크레이트를 링크하는 것은 여전히 `hbs_cli`뿐이다(`AGENTS.md` 5절의 4). 모델과 화면은 엔진 클라이언트로만 닿는다.
 - **결과의 글.** 실패의 원인 글과 노트는 지금 고른 언어 하나로 짓는다(`conformance.md` 2절). 제어 통로의 답은 두 언어를 함께 실어야 하므로(`hbs_wire.md`의 「UXR-C4」의 `text`), 호스트가 같은 틀로 두 언어를 지을 수 있어야 한다. 이 크레이트의 글 함수가 언어를 받는 꼴(`level_text_in` 같은 것)로 모자라면 구현 꾸러미가 그 표면을 넓히고 보고한다.
 - **3단계와의 차례.** P3-C3이 적합성의 벡터와 상대를 넓히고 P3-N4가 이 크레이트를 고치는 중이다. 앱의 시험은 같은 함수를 부르므로 그 변경을 따로 따라가지 않는다. 묶음 O는 그 꾸러미들이 병합된 뒤에 자른다.
+
+## 꾸러미 UXR-W3O · 적합성의 글은 두 언어다 (계약 변경 UXR-C4의 구현, ADR 0072의 결정 4)
+
+- **글의 타입.** 실패의 원인(`StepFailure::detail`)은 `FailureDetail { kind: String, text: LocalizedText }`, 노트(`StepNote::text`)는 `LocalizedText`다. 앞에는 명령줄이 고른 언어 하나의 글이었다. 러너, 바이트 상대, 선택기(`select_parameters`의 오류)가 글을 두 언어로 함께 짓고(`human!`), 명령줄은 고른 언어의 반쪽을, 제어 통로의 답은 둘 다를 쓴다. 종류의 철자, 전송 낱말, 드라이버와 시뮬레이터가 답에 실은 원문은 앞처럼 그대로다. `hbs_rpc` 오류의 글은 두 언어에서 같다.
+- **노트의 능력.** `StepNote::capability`를 더했다(그 노트를 낸 벡터의 능력). 같은 id의 벡터가 능력마다 있어(`declared_group`) 벡터 id로는 능력을 알 수 없다.
+- **한 글로 남은 것.** 실행 준비, 벡터 자료, 판정의 거부(`LinkError::detail`)는 앞처럼 고른 언어 하나다(`here!`). 이 크레이트의 이름 붙은 한계다.
+- **그대로인 것.** 벡터, 단계, 기한, 판정, 격리. 실제 포트를 열 길이 없는 것도 그대로다.
+- **시험.** `conformance_rsp`와 `conformance_peer`의 거부 글이 두 반쪽을 함께 보고, `conformance_process`의 두 시험이 고른 언어의 반쪽을 본다. 앱의 길은 `hbs_cli`의 `tests/bench_run/interactive/conformance.rs`다.

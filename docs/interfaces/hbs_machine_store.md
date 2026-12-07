@@ -214,3 +214,12 @@ ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, �
   - 파일에 없는 id는 `Ok(None)`이다. 먼저 읽어서 찾으므로 그때는 아무것도 쓰지 않는다: 폴더, 쓰기 잠금 파일, 저장 모두 없다. 읽은 뒤 쓰기 차례를 잡기 전에 그 id가 없어졌으면 충돌 오류(`Conflict`)이고 같은 바이트로 다시 저장하지 않는다.
   - 파일을 읽지 못하거나 쓰지 못하면 그 오류다(4절). 빈 목록이나 `None`으로 바꾸지 않는다.
 - **시험.** `storage::revoking_a_permit_removes_that_one_and_writes_nothing_else`: 허가 셋 가운데 만료된 가운데 것을 거두면 답과 파일이 나머지 둘을 차례대로 지니고, 다른 네 손 파일의 바이트가 그대로이며, 없는 id는 `None`이고 허가 파일의 바이트가 그대로다(저장소 폴더가 없으면 만들지 않는다).
+
+## 꾸러미 UXR-W3O · 허용 기록의 파일별 다이제스트 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 O)
+
+- **`TrustEntry::listed_files: Option<BTreeMap<String, Digest>>`.** 그 팩을 허용한 때의 나열 파일마다의 다이제스트다(매니페스트에 적힌 경로 → 그 파일의 `sha256:…`). 팩을 허용하는 쪽(`hbs_cli`의 `enable`·`develop`, 명령줄 `hbs pack enable`·`hbs pack dev`)이 적고, `허용 뒤 바뀜`인 팩에서 무엇이 바뀌었는지를 이것으로 말한다. 허용 상태(5절의 규칙)는 앞처럼 `digest`만 본다: 이 멤버는 상태를 바꾸지 않는다.
+- **파일의 꼴.** `trust.json`의 항목에 선택 멤버 `file_digests`다. 객체이고 멤버 이름이 나열 파일의 경로, 값이 다이제스트다. 같은 경로가 둘이거나 다이제스트가 아닌 값이면 `Malformed`다. 쓰는 차례는 경로의 글 차례다.
+- **판.** `store_revision`은 1 그대로다(`development_folder`와 통전 파일의 `bus_opens`가 더해진 길과 같다). 이 멤버가 없는 기록은 앞처럼 읽히고 `listed_files`가 `None`이며, 다시 쓸 때도 그 멤버가 없다. 없는 멤버를 지어내지 않는다: `None`은 무엇이 바뀌었는지 모른다는 뜻이고 "바뀐 파일 없음"이 아니다. 이 멤버를 모르는 앞 판의 프로그램은 이것이 든 기록을 모르는 멤버로 거부한다(앞의 선택 멤버와 같은 한계).
+- **크기.** 나열 파일이 1024개를 넘는 팩은 이 멤버 없이 허용된다(`hbs_cli`의 `GRANTED_FILES_MAX`): 저장소의 2 MiB 한도를 파일 목록이 채우지 않게 한다.
+- **손 기준.** `fixtures/s16/store/trust-files.json`(멤버가 있는 항목 하나와 없는 항목 하나).
+- **시험.** `storage::a_grant_keeps_its_file_digests_and_one_without_them_stays_without`.

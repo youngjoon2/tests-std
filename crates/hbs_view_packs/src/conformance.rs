@@ -312,11 +312,11 @@ impl PacksPanel {
                 lang.label("no pack chosen", "고른 팩 없음").into()
             }));
         }
-        let in_lang = |lang| self.action(Op::Test, lang, cx).err();
-        Some(LocalizedText {
-            english: in_lang(hbs_ui::UiLanguage::English)?,
-            korean: in_lang(hbs_ui::UiLanguage::Korean)?,
-        })
+        let both = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+        match both.map(|lang| self.action(Op::Test, lang, cx).err()) {
+            [Some(english), Some(korean)] => Some(LocalizedText { english, korean }),
+            _ => None,
+        }
     }
     /// Asks the chosen pack's conformance test, as its button does.
     pub fn test_chosen(&mut self, cx: &mut Context<Self>) {
@@ -374,7 +374,14 @@ impl PacksPanel {
             return;
         };
         if op == Op::Test {
-            self.request(Op::Test, cx);
+            // Only of the folder that was asked: an answer of another one would be inspected
+            // again and again.
+            let another = self
+                .action(Op::Test, hbs_ui::UiLanguage::English, cx)
+                .is_ok_and(|a| a.operation == Known::Known(Op::Inspect));
+            if !another {
+                self.request(Op::Test, cx);
+            }
             return;
         }
         let placed = match &r.place {
