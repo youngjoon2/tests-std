@@ -4508,6 +4508,13 @@ fn round(
     let mut rounds = iters.to_vec();
     rounds.push(iter);
     let step = rewrite(&node.step, &rounds);
+    // What the round's `let` lines named in an earlier round is not this round's (package
+    // UXR-W3J): a halt shows them not reached until they run again. The walk reads them as before.
+    let mut named = Vec::new();
+    lets_of(node, &mut named);
+    for slot in named {
+        run.slots.begin_round(slot);
+    }
     let mut vars = Vec::new();
     if let PlanNodeKind::ForEach { slot, .. } = &node.kind {
         let value = values

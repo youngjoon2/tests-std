@@ -519,3 +519,120 @@ fn masked(lines: &[String]) -> Vec<String> {
         .map(|line| hbs_wire::record::mask_header(line).unwrap())
         .collect()
 }
+
+/// A loop over two voltages whose round reads the supply into a `let` after a wait (fix round 1
+/// of package UXR-W3J): the breakpoint at the wait (line 7) halts in each round before the
+/// round's `let` (line 8) runs.
+const ROUNDS: &str = "uses supply main\n\ntest Rounds\n  setup\n    main.set voltage=12V limit=2A\n  for each level in 9 V, 12 V\n    wait 10 ms\n    let seen = main.voltage\n  teardown\n    main.off\n";
+
+/// A name of a halt as the round test compares it: its name, state and value's JSON text.
+type Named = (String, Known<c::BindingState>, Option<String>);
+
+/// Fix round 1 (F1), over the real `hbs.exe engine` and `hbs-sim.exe`: at the breakpoint of the
+/// loop's second round the round's `let` `seen` has not run in that round, so it is sent
+/// `empty` with no value, not the value the first round read; the loop variable `level` is the
+/// second round's `12 V`. The slips: the first round's value sent as the second round's, the
+/// loop variable of the first round.
+#[test]
+fn a_second_rounds_let_is_not_reached_before_it_runs_in_that_round() {
+    if support::supervised(
+        "fx_live::a_second_rounds_let_is_not_reached_before_it_runs_in_that_round",
+    ) {
+        return;
+    }
+    let (executable, project, output) = case();
+    std::fs::write(project.join("tests/rounds.hbt"), ROUNDS).unwrap();
+    let pinned = pin(&project, "tests/rounds.hbt");
+    let mut engine = Engine::launch(&executable, &project);
+    let hello = engine.call(
+        c::Method::Initialize,
+        sent(c::Method::Initialize).field("params").unwrap(),
+    );
+    assert!(hello.field("result").is_some(), "{}", hello.raw());
+    let mut debug = c::DebugStart::decode(sent(c::Method::DebugStart).field("params").unwrap())
+        .unwrap()
+        .value;
+    debug.start.tests = vec![pinned.clone()];
+    debug.start.profile_chain = vec![pin(&project, "duts/board_l.dut.toml")];
+    debug.start.output_parent = output.to_str().unwrap().to_owned();
+    debug.inspect = Some(true);
+    debug.values = Some(true);
+    debug.breakpoints = vec![hbs_schema::StepRef {
+        input: hbs_schema::Digest::new(&format!("sha256:{}", pinned.sha256)).unwrap(),
+        line: 7,
+        path: vec![hbs_schema::ScopeSeg::File, hbs_schema::ScopeSeg::Test(1)],
+    }];
+    let reply = |message: Message| {
+        c::StartReply::decode(message.field("result").unwrap())
+            .unwrap()
+            .value
+    };
+    let c::StartReply::NotStarted(refused) =
+        reply(engine.call(c::Method::DebugStart, &debug.encode().unwrap()))
+    else {
+        panic!("the placeholder run input digest started a run");
+    };
+    let c::RefusalData::DigestMismatch { actual, .. } = refused.reason else {
+        panic!("{:?}", refused.reason);
+    };
+    debug.start.input_sha256 = Some(actual);
+    let c::StartReply::Started(started) =
+        reply(engine.call(c::Method::DebugStart, &debug.encode().unwrap()))
+    else {
+        panic!("the pinned start did not start");
+    };
+    // The names of each breakpoint halt: (name, state, value text).
+    let mut halts: Vec<Vec<Named>> = Vec::new();
+    loop {
+        let message = engine.next();
+        let MessageKind::Notification { method } = &message.kind else {
+            panic!("{}", message.raw());
+        };
+        match c::Method::parse(method) {
+            Some(c::Method::Progress) => {}
+            Some(c::Method::DebugChanged) => {
+                let changed = c::DebugChanged::decode(message.field("params").unwrap())
+                    .unwrap()
+                    .value;
+                if changed.state != Known::Known(c::DebugState::AtBreakpoint) {
+                    continue;
+                }
+                let (names, _) = changed.inspection.unwrap().bindings.unwrap();
+                halts.push(
+                    names
+                        .into_iter()
+                        .map(|b| (b.name, b.state, b.value.map(|v| v.value.get().to_owned())))
+                        .collect(),
+                );
+                let go = c::DebugControl {
+                    run: started.run.clone(),
+                    token: changed.token,
+                    operation: Known::Known(c::DebugOperation::Continue),
+                    breakpoints: None,
+                };
+                let answer = engine.call(c::Method::DebugControl, &go.encode().unwrap());
+                assert!(answer.field("result").is_some(), "{}", answer.raw());
+            }
+            Some(c::Method::Finished) => break,
+            other => panic!("{other:?}: {}", message.raw()),
+        }
+    }
+    let value = Known::Known(c::BindingState::Value);
+    let empty = Known::Known(c::BindingState::Empty);
+    assert_eq!(halts.len(), 2, "{halts:#?}");
+    assert_eq!(
+        halts[0],
+        [
+            ("level".to_owned(), value.clone(), Some("\"9\"".to_owned())),
+            ("seen".to_owned(), empty.clone(), None),
+        ]
+    );
+    assert_eq!(
+        halts[1],
+        [
+            ("level".to_owned(), value, Some("\"12\"".to_owned())),
+            ("seen".to_owned(), empty, None),
+        ]
+    );
+    engine.shutdown();
+}

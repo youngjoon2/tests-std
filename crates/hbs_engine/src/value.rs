@@ -111,12 +111,17 @@ pub(crate) enum Slot {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Slots {
     slots: Vec<Slot>,
+    /// UXR-C4 fix round 1 (package UXR-W3J): the slots a loop's new round left as an earlier
+    /// round gave them, until their line sets them in this round. Only what a halt shows of a
+    /// name reads it ([`Slots::earlier_round`]); the walk reads a slot as it holds (X3).
+    earlier: Vec<bool>,
 }
 
 impl Slots {
     pub(crate) fn new(count: usize) -> Slots {
         Slots {
             slots: vec![Slot::Empty; count],
+            earlier: vec![false; count],
         }
     }
 
@@ -124,6 +129,23 @@ impl Slots {
         if let Some(place) = self.slots.get_mut(slot.0 as usize) {
             *place = value;
         }
+        if let Some(earlier) = self.earlier.get_mut(slot.0 as usize) {
+            *earlier = false;
+        }
+    }
+
+    /// A loop's new round begins: what `slot` holds is an earlier round's until its line sets it
+    /// in this round (package UXR-W3J). Nothing the walk reads changes.
+    pub(crate) fn begin_round(&mut self, slot: SlotId) {
+        if let Some(earlier) = self.earlier.get_mut(slot.0 as usize) {
+            *earlier = true;
+        }
+    }
+
+    /// Whether `slot` holds what an earlier round of a loop gave it: its line has not run in the
+    /// round the walk stands in.
+    pub(crate) fn earlier_round(&self, slot: SlotId) -> bool {
+        self.earlier.get(slot.0 as usize).copied().unwrap_or(false)
     }
 
     pub(crate) fn get(&self, slot: SlotId) -> &Slot {

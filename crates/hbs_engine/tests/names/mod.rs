@@ -280,3 +280,47 @@ fn names_past_the_bound_are_counted() {
         name(&format!("v{}", INSPECTION_ENTRIES_MAX - 1))
     );
 }
+
+/// Fix round 1 (F1): a halt in a loop's second round, before the round's `let` ran, gives that
+/// `let` as not reached (`Empty`), not the first round's value; the loop variable is this round's
+/// value. After the line ran the name holds this round's value. The slips: an earlier round's
+/// value given as this round's, the loop variable of the earlier round, the walk's own value
+/// changed (the round's `let` would then read nothing).
+#[test]
+fn a_loop_rounds_let_is_not_reached_until_it_runs_in_that_round() {
+    let (mut t, started) = Trial::open(NAMES, vec![line(10)], |twin| twin);
+    let first = t.drive(started);
+    assert_eq!(first.state, P::AtBreakpoint);
+    let named = |i: &Inspection, wanted: &str| {
+        i.bindings
+            .entries
+            .iter()
+            .find(|b| b.name.as_str() == wanted)
+            .map(|b| b.state.clone())
+            .unwrap_or_else(|| panic!("no {wanted}"))
+    };
+    let volts = |state: &BindingState| match state {
+        BindingState::Value {
+            value: Value::Quantity(q),
+            ..
+        } => Some(q.value.to_string()),
+        _ => None,
+    };
+    let i = t.inspection();
+    assert_eq!(volts(&named(&i, "level")).as_deref(), Some("9"));
+    assert_eq!(named(&i, "l"), BindingState::Empty);
+    let second = t.command(first.token, A::Continue);
+    assert_eq!(second.state, P::AtBreakpoint);
+    let i = t.inspection();
+    assert_eq!(volts(&named(&i, "level")).as_deref(), Some("12"));
+    assert_eq!(
+        named(&i, "l"),
+        BindingState::Empty,
+        "the first round's value"
+    );
+    // Stepping over the round's `let` gives it this round's value.
+    let after = t.command(second.token, A::StepOver);
+    assert_eq!(after.state, P::Paused);
+    let i = t.inspection();
+    assert_eq!(volts(&named(&i, "l")).as_deref(), Some("12"));
+}

@@ -293,18 +293,31 @@ fn bindings(cx: &Context, run: &Run) -> Result<Vec<BindingEntry>, crate::EngineE
             name: planned.name.clone(),
             kind,
             step: planned.step.clone(),
-            state: binding_state(planned.sensitive, run.slots.get(slot)),
+            state: binding_state(
+                planned.sensitive,
+                run.slots.get(slot),
+                run.slots.earlier_round(slot),
+            ),
         });
     }
     Ok(out)
 }
 
 /// What a slot holds, as a name's state. A sensitive reading's `let` gives no value whatever it
-/// holds; a slot no line filled is `Empty`, not a value.
-pub(crate) fn binding_state(sensitive: bool, slot: &crate::value::Slot) -> BindingState {
+/// holds; a slot no line filled is `Empty`, not a value, and so is one whose line has not run in
+/// the loop round the walk stands in (`earlier_round`, package UXR-W3J fix round 1): an earlier
+/// round's value or reason is not given as this round's.
+pub(crate) fn binding_state(
+    sensitive: bool,
+    slot: &crate::value::Slot,
+    earlier_round: bool,
+) -> BindingState {
     use crate::value::{Slot, Unfilled};
     if sensitive {
         return BindingState::Sensitive;
+    }
+    if earlier_round {
+        return BindingState::Empty;
     }
     match slot {
         Slot::Empty => BindingState::Empty,
@@ -383,8 +396,9 @@ mod tests {
     }
 
     /// UXR-C4: each slot state as a name's state. Catches a name without a value given one (0,
-    /// a default), the two reasons of a missing value swapped, and a sensitive reading's value
-    /// given out when its slot holds one.
+    /// a default), the two reasons of a missing value swapped, a sensitive reading's value given
+    /// out when its slot holds one, and an earlier loop round's value or reason given as this
+    /// round's (fix round 1).
     #[test]
     fn a_slot_is_its_names_state_and_a_sensitive_one_gives_no_value() {
         use crate::value::{Filled, Slot, Unfilled};
@@ -395,7 +409,7 @@ mod tests {
             inputs: None,
         });
         assert_eq!(
-            binding_state(false, &filled),
+            binding_state(false, &filled, false),
             BindingState::Value {
                 value: Value::Int(3),
                 origin: Some(Origin::Measured),
@@ -403,17 +417,24 @@ mod tests {
                 inputs: None,
             }
         );
-        assert_eq!(binding_state(false, &Slot::Empty), BindingState::Empty);
         assert_eq!(
-            binding_state(false, &Slot::Missing(Unfilled::Failed)),
+            binding_state(false, &Slot::Empty, false),
+            BindingState::Empty
+        );
+        assert_eq!(
+            binding_state(false, &Slot::Missing(Unfilled::Failed), false),
             BindingState::Missing(MissingWhy::Failed)
         );
         assert_eq!(
-            binding_state(false, &Slot::Missing(Unfilled::Errored)),
+            binding_state(false, &Slot::Missing(Unfilled::Errored), false),
             BindingState::Missing(MissingWhy::Errored)
         );
+        // An earlier round's value or reason is not this round's (fix round 1).
+        for slot in [&filled, &Slot::Missing(Unfilled::Failed)] {
+            assert_eq!(binding_state(false, slot, true), BindingState::Empty);
+        }
         for slot in [filled, Slot::Empty, Slot::Missing(Unfilled::Failed)] {
-            assert_eq!(binding_state(true, &slot), BindingState::Sensitive);
+            assert_eq!(binding_state(true, &slot, false), BindingState::Sensitive);
         }
     }
 

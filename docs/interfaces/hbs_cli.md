@@ -3125,4 +3125,4 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 - 엔진 모드의 `run.debug_start`가 `"values":true`를 실었으면(`inspect`와 함께만: 코덱이 거부한다) 실행 다리가 `with_values`로 들여다보기마다 엔진의 이름과 멈춘 까닭을 싣는다(`run_bridge/debug.rs`의 `inspected`). 값은 기록 줄의 꼴(`value_to_wire`, 단위를 모르는 양과 단위 값은 적힌 그대로)이고, 판정 줄은 엔진이 기록에 쓴 줄의 같은 멤버다. 청하지 않은 시작의 들여다보기에는 두 멤버가 없다(앞의 바이트).
 - 철자를 짓지 못하는 값은 엔진 오류(`UnexpectedInput`)이고 빼고 보내지 않는다.
-- 시험: `tests/fx_live`의 `a_failure_halt_carries_the_names_and_the_records_verdict_when_asked`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 실패의 이름 넷과 판정 줄이 기록의 줄과 같음, 청하지 않은 시작에는 두 멤버 없음, 두 실행의 기록이 같음).
+- 시험: `tests/fx_live`의 `a_second_rounds_let_is_not_reached_before_it_runs_in_that_round`(수정 회차 1: 둘째 회차의 중단점에서 그 회차의 `let`은 `empty`이고 값이 없으며 반복 변수는 `12 V`), `a_failure_halt_carries_the_names_and_the_records_verdict_when_asked`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 실패의 이름 넷과 판정 줄이 기록의 줄과 같음, 청하지 않은 시작에는 두 멤버 없음, 두 실행의 기록이 같음).
