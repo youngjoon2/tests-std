@@ -1,0 +1,17 @@
+# UXR-T2: wave 3 leftovers: the bench page's Add device, why the permit list could not be read, the review's focus, the scene tool's PC store
+base 95315202feefc879218a28ba0133f25e75f5188e
+path crates/hbs_view_bench/src/editor.rs
+path crates/hbs_view_bench/src/lib.rs
+path crates/hbs_view_bench/src/rows.rs
+path crates/hbs_view_bench/src/permit_list.rs
+path crates/hbs_view_bench/src/setup.rs
+path crates/hbs_view_bench/src/setup/**
+path crates/hbs_view_bench/tests/panel/**
+path crates/hbs_view_bench/tests/permits/**
+path crates/hbs_view_bench/tests/setup/**
+path crates/hbs_view_review/**
+path crates/hbs_station/**
+path crates/hbs_shell/**
+path crates/hbstudio/**
+crate hbs_cli
+crate hbstudio
