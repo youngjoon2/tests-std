@@ -3,11 +3,13 @@
 
 use std::num::NonZeroU32;
 
+use hbs_bench::RuleEffect;
+use hbs_bench::fixtures::{rule, sim_model};
 use hbs_catalog::fixtures::{param, reading_field, rig_bus_v1, twin_var, twin_verb};
 use hbs_catalog::session::{SessionField, SessionState, TwinSessionValue};
 use hbs_catalog::{DeviceType, TwinEmit, TwinExpr, TwinLater, TwinRule, TwinTable};
 use hbs_schema::fixtures::{name, unit};
-use hbs_schema::{Dimension, Nanos, Origin, Value, ValueType};
+use hbs_schema::{Dimension, Nanos, Origin, Spanned, UnitTable, Value, ValueType};
 use hbs_script::CompareOp;
 use hbs_script::fixtures::{compare, condition, number};
 use hbs_sim::session::{SessionError, SessionHandle, TwinSessionReply};
@@ -20,7 +22,7 @@ use super::{
 };
 use crate::support::twin_mut;
 use crate::support_s2::{
-    MS, advance, amount, bytes, call, done, int, path, read_one, text, value, word,
+    MS, advance, amount, build, built, bytes, call, done, int, path, read_one, text, value, word,
 };
 
 fn bus() -> World {
@@ -429,6 +431,72 @@ fn a_tick_comes_after_the_blocks_and_before_the_rules() {
     );
 }
 
+/// At one instant the model's answer comes before a tick, which sees what the answer put into a
+/// table. Catches a tick before the answer.
+#[test]
+fn a_tick_comes_after_the_answers() {
+    let kind = bus_with(|kind| {
+        let twin = twin_mut(kind);
+        twin.tables.push(TwinTable {
+            name: name("answered"),
+            key: ValueType::Int,
+            value: ValueType::Int,
+        });
+        twin.verbs.push(twin_verb(name("dump"), Vec::new()));
+        let entry = twin_session_mut(kind, "periodic");
+        entry.emit[0].fields = vec![(
+            name("id"),
+            TwinExpr::Lookup {
+                table: name("answered"),
+                key: Box::new(TwinExpr::Literal(int(1))),
+            },
+        )];
+    });
+    let written = |text: &str| Spanned {
+        value: text.to_owned(),
+        range: hbs_text::ByteRange { start: 0, end: 0 },
+    };
+    // `dump` is answered 10 ms later: `answered[1]` is 200, and a frame with the id 100.
+    let model = sim_model(
+        Vec::new(),
+        vec![rule(
+            Vec::new(),
+            Nanos(10 * MS),
+            vec![
+                RuleEffect::On {
+                    role: name("bus"),
+                    verb: name("dump"),
+                    args: Vec::new(),
+                },
+                RuleEffect::Put {
+                    role: name("bus"),
+                    table: name("answered"),
+                    key: written("1"),
+                    value: written("200"),
+                },
+                RuleEffect::Emit {
+                    role: name("bus"),
+                    reading: name("frame"),
+                    fields: vec![(Some(name("id")), written("100"))],
+                },
+            ],
+        )],
+    );
+    let mut world = built(build(
+        &[(name("bus"), kind)],
+        Some(&model),
+        &UnitTable::product(),
+    ));
+    started(&mut world, "bus", "periodic", &periodic(0, millis(10)));
+    done(&mut world, "bus", "dump", &[]);
+    advance(&mut world, 10 * MS);
+    let at = 10 * MS;
+    assert_eq!(
+        taken(&mut world),
+        [(at, Some(int(100))), (at, Some(int(200)))]
+    );
+}
+
 /// An advance that would leave more events than the queue takes is refused, and nothing of its
 /// tick stays: neither its count, its next time nor its item of an aggregate. After a host takes
 /// events the same tick comes. Catches a tick half applied, or lost.
@@ -449,14 +517,14 @@ fn a_tick_that_overflows_the_events_leaves_nothing() {
     advance(&mut world, full);
     assert_eq!(world.pending_events(), LIMIT);
     let before = world.clone();
-    let counted = rate(&world, &[("window", millis(1))]);
+    let counted = rate(&world, &[("window", millis(10))]);
     let tick = Nanos(full + 1_000);
     assert_eq!(
         world.advance(tick),
         Err(SimError::EventOverflow { limit: LIMIT })
     );
     assert_eq!(world, before);
-    assert_eq!(rate(&world, &[("window", millis(1))]), counted);
+    assert_eq!(rate(&world, &[("window", millis(10))]), counted);
     assert_eq!(
         read(&world, handle).1,
         [value("sent", int(8_192), Origin::Commanded)]
@@ -622,6 +690,57 @@ fn an_update_is_held_to_the_declared_range() {
         world.next_event_time(Nanos(u64::MAX)),
         Some(Nanos(10_012 * MS))
     );
+}
+
+/// A value that cannot be compared with its declared range, too large for the base unit or with too
+/// many digits, is refused at a start and at an update, and is no error. Catches the error of the
+/// comparison given as the answer, and such a value taken as inside.
+#[test]
+fn a_value_that_cannot_be_compared_with_its_range_is_refused() {
+    let mut world = bus();
+    let handle = started(&mut world, "bus", "periodic", &periodic(1, millis(10)));
+    for period in [
+        amount(i128::MAX, 0, "h"),
+        amount(i128::MIN, 0, "h"),
+        // Five milliseconds and a part of them no decimal of the base unit holds.
+        amount(5 * 10_i128.pow(30) + 1, 30, "ms"),
+    ] {
+        refused(&mut world, |world| {
+            start(world, "bus", "periodic", &periodic(1, period.clone()))
+        });
+        refused(&mut world, |world| {
+            update(world, handle, &[("period", period.clone())])
+        });
+    }
+    advance(&mut world, 10 * MS);
+    assert_eq!(times(&mut world), [10 * MS], "the old period stands");
+
+    // An argument that is no time, which nothing else looks at.
+    let mut world = world_of(bus_with(|kind| {
+        let session = session_mut(kind, "periodic");
+        session.params.push(hbs_catalog::Param {
+            range: Some((amount(0, 0, "V"), amount(5, 0, "V"))),
+            ..param(
+                name("level"),
+                ValueType::Quantity(Dimension::Voltage),
+                false,
+            )
+        });
+        session.update.push(name("level"));
+    }));
+    let with = |level: Value| {
+        let mut args = periodic(1, millis(10));
+        args.push(("level", level));
+        args
+    };
+    let handle = started(&mut world, "bus", "periodic", &with(amount(5, 0, "V")));
+    let huge = amount(i128::MAX, 0, "kV");
+    refused(&mut world, |world| {
+        start(world, "bus", "periodic", &with(huge.clone()))
+    });
+    refused(&mut world, |world| {
+        update(world, handle, &[("level", huge)])
+    });
 }
 
 /// An update of the time a session lasts is refused, for it has no meaning for the end, and the

@@ -102,13 +102,11 @@ fn not_of_type(arg: &Name) -> LocalizedText {
     )
 }
 
-/// Why the arguments of a start or an update are refused by the ranges their parameters declare, or `None`
-/// when each is inside its own (`hbs_sim.md`, "P3-C1"). The ends belong to a range. Values are
-/// compared by number; a value that has no order with an end is not inside.
-pub(crate) fn range_refusal(
-    params: &[Param],
-    args: &[(Name, Value)],
-) -> Result<Option<LocalizedText>, SimError> {
+/// Why the arguments of a start, an update or an aggregate reading are refused by the ranges their
+/// parameters declare, or `None` when each is inside its own (`hbs_sim.md`, "P3-C1"). The ends
+/// belong to a range. Values are compared by number; a value that cannot be compared with an end
+/// (a quantity too large for the base unit) is refused too, for the twin cannot say it is inside.
+pub(crate) fn range_refusal(params: &[Param], args: &[(Name, Value)]) -> Option<LocalizedText> {
     for (arg, value) in args {
         let Some((low, high)) = params
             .iter()
@@ -117,17 +115,23 @@ pub(crate) fn range_refusal(
         else {
             continue;
         };
-        let above = ordering(value, low)?.is_some_and(Ordering::is_ge);
-        let below = ordering(value, high)?.is_some_and(Ordering::is_le);
-        if !above || !below {
-            return Ok(Some(human_text!(
+        let (Ok(Some(to_low)), Ok(Some(to_high))) = (ordering(value, low), ordering(value, high))
+        else {
+            return Some(human_text!(
+                "the argument `{0}` cannot be compared with its declared range",
+                "`{0}` 인자를 선언된 범위와 견줄 수 없다",
+                arg.as_str()
+            ));
+        };
+        if to_low.is_lt() || to_high.is_gt() {
+            return Some(human_text!(
                 "the argument `{0}` is outside its declared range",
                 "`{0}` 인자가 선언된 범위 밖에 있다",
                 arg.as_str()
-            )));
+            ));
         }
     }
-    Ok(None)
+    None
 }
 
 /// Why the arguments of an update of a session are refused, or `None` when they are taken

@@ -584,7 +584,9 @@ impl Decoder<'_, '_> {
         });
         let mut primary_range = None;
         let primary = self.primary(primary, &mut primary_range);
-        let filter = self.filter(filter, owner);
+        let filter_entry = filter;
+        let filter = self.filter(filter_entry, owner);
+        self.keep_filter(owner, value_type.as_ref(), filter.as_ref(), filter_entry);
         let help = self.optional(help, |decoder, value| decoder.string(value));
         let param = (|| {
             if secret_refused {

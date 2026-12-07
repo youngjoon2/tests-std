@@ -68,6 +68,7 @@ pub mod session;
 mod session_decl;
 mod snapshot;
 mod twin;
+mod twin_fit;
 mod vendor;
 
 #[cfg(feature = "fixtures")]

@@ -2,14 +2,15 @@
 //! ADR 0062; `hbs_catalog.md`, "P3-C1"; package P3-N1): sessions, the `aggregate` of a level, the
 //! `artifacts` of a verb or a session, the columns of a table parameter, a stream's `max_rate`, the
 //! twin's sessions and aggregate primitives, and the rules that look across the file (the stopping
-//! verb of a session, the types of an aggregate's fields).
+//! verb of a session, the types of an aggregate's filters and fields). The types of what a twin
+//! session gives are held in `twin_fit`.
 //!
 //! What a declaration gives goes to [`Decoder::resources`]; the decoder gives a value only when the
 //! file has no finding, so a part decoded beside a finding is never seen.
 
 use hbs_schema::{
-    Dimension, EffectClass, Name, Quantity, TreeEntry, TreeKind, TreeTable, TreeValue, Value,
-    ValueType,
+    Decimal, Dimension, EffectClass, Name, Quantity, TreeEntry, TreeKind, TreeTable, TreeValue,
+    Unit, Value, ValueType,
 };
 use hbs_text::ByteRange;
 
@@ -24,6 +25,7 @@ use crate::session::{
     Aggregate, ArtifactDecl, Ends, MAX_ARTIFACT_BYTES, MAX_LIVE_SESSIONS, Resides, STATE, Session,
     TableColumn, TwinAggregate, TwinSession, TwinSessionValue,
 };
+use crate::twin_fit::SessionFit;
 
 /// The type word of a secret parameter (ADR 0062).
 pub(crate) const SECRET_WORD: &str = "secret";
@@ -72,6 +74,15 @@ pub(crate) struct AggregateCheck {
     reading: Name,
     field: Name,
     primitive: TwinAggregate,
+    range: ByteRange,
+}
+
+/// A `filter` of an aggregate reading, held against the decoded readings once they are decoded:
+/// the type of its parameter, the event reading and its field, and the range of the `filter` value.
+pub(crate) struct FilterCheck {
+    value_type: ValueType,
+    of: String,
+    field: Name,
     range: ByteRange,
 }
 
@@ -771,7 +782,7 @@ impl Decoder<'_, '_> {
         let table = self.findings.table(&entry.value)?;
         let keys = slots(table, TWIN_SESSION_KEYS);
         self.findings.unknown_keys(&keys.unknown);
-        let [every, lasts, set, emit, fields_entry] = keys.found;
+        let [every, lasts, set_entry, emit_entry, fields_entry] = keys.found;
         let every = self.optional(every, |decoder, value| decoder.tick(value, session));
         let lasts = match session.and_then(|session| session.ends) {
             Some("self") => self
@@ -788,11 +799,11 @@ impl Decoder<'_, '_> {
             },
             _ => self.optional(lasts, |decoder, value| decoder.tick(value, session)),
         };
-        let set = match set {
+        let set = match set_entry {
             None => Some(Vec::new()),
             Some(entry) => self.sets(&entry.value, Params::Of(&params)),
         };
-        let emit = match emit {
+        let emit = match emit_entry {
             None => Some(Vec::new()),
             Some(entry) => self.emits(&entry.value, Params::Of(&params)),
         };
@@ -800,14 +811,17 @@ impl Decoder<'_, '_> {
             None => Some(Vec::new()),
             Some(entry) => self.twin_session_fields(&entry.value, &fields, &params),
         };
-        Some(TwinSession {
+        let decoded = TwinSession {
             session: name?,
             every: every?,
             lasts: lasts?,
             set: set?,
             emit: emit?,
             fields: values?,
-        })
+        };
+        let fit = SessionFit::of(&decoded, set_entry, emit_entry, fields_entry);
+        self.session_fits.push(fit);
+        Some(decoded)
     }
 
     /// `every` or `lasts` of a twin session: `{p}`, a duration parameter of the session that is
@@ -1033,13 +1047,70 @@ impl Decoder<'_, '_> {
         Some((primitive?, range))
     }
 
+    /// Keeps the `filter` of a parameter of an aggregate reading for [`Decoder::filter_rule`].
+    pub(crate) fn keep_filter(
+        &mut self,
+        owner: Owner<'_>,
+        value_type: Option<&ValueType>,
+        filter: Option<&Option<Name>>,
+        entry: Option<&TreeEntry>,
+    ) {
+        if let Owner::Reading {
+            class: Class::Level,
+            aggregate_of: Some(Some(of)),
+            ..
+        } = owner
+            && let (Some(value_type), Some(Some(field)), Some(entry)) = (value_type, filter, entry)
+        {
+            self.filter_checks.push(FilterCheck {
+                value_type: value_type.clone(),
+                of: of.to_owned(),
+                field: field.clone(),
+                range: entry.value.range,
+            });
+        }
+    }
+
+    /// The types of the filters of the aggregate readings (`hbs_catalog.md`, "P3-C1"): the type of
+    /// the parameter is that of the event field it is held against, or both are enumerations.
+    /// Values of other types are never equal, so such a filter would leave no item. An event
+    /// reading that did not decode is not looked at.
+    pub(crate) fn filter_rule(&mut self, readings: &[&Reading]) {
+        for check in std::mem::take(&mut self.filter_checks) {
+            let field = readings
+                .iter()
+                .find(|reading| reading.name.as_str() == check.of)
+                .and_then(|of| of.fields.iter().find(|field| field.name == check.field));
+            let Some(field) = field else {
+                continue;
+            };
+            let comparable = check.value_type == field.value_type
+                || matches!(
+                    (&check.value_type, &field.value_type),
+                    (ValueType::Enum(_), ValueType::Enum(_))
+                );
+            if !comparable {
+                self.findings.report(
+                    CatalogKind::AggregateInvalid,
+                    check.range,
+                    wording!(
+                        "The parameter does not have the type of the event field {}: no item would ever match.",
+                        "인자의 타입이 사건 필드 `{}`의 타입과 다르다. 맞는 항목이 있을 수 없다",
+                        check.field.as_str()
+                    ),
+                );
+            }
+        }
+    }
+
     /// The types of the twin's aggregate fields (`hbs_catalog.md`, "P3-C1"): `count` an `int`,
-    /// `max_gap` a duration, `min` and `max` the type of the event field. A reading that did not
-    /// decode is not looked at.
+    /// `max_gap` a duration whose unit holds every time of the virtual clock exactly, `min` and
+    /// `max` the type of the event field, an integer or a quantity. A reading that did not decode
+    /// is not looked at.
     pub(crate) fn aggregate_rule(&mut self, readings: &[&Reading]) {
         let declared = self.declared;
         for check in std::mem::take(&mut self.aggregate_checks) {
-            let field_type = readings
+            let field = readings
                 .iter()
                 .find(|reading| reading.name == check.reading)
                 .and_then(|reading| {
@@ -1047,9 +1118,8 @@ impl Decoder<'_, '_> {
                         .fields
                         .iter()
                         .find(|field| field.name == check.field)
-                })
-                .map(|field| field.value_type.clone());
-            let Some(field_type) = field_type else {
+                });
+            let Some(field) = field else {
                 continue;
             };
             let wanted = match &check.primitive {
@@ -1064,18 +1134,58 @@ impl Decoder<'_, '_> {
             let Some(wanted) = wanted else {
                 continue;
             };
-            if wanted != field_type {
-                self.findings.report(
-                    CatalogKind::ValueType,
-                    check.range,
-                    wording!(
-                        "The primitive's value does not have the type of the field {}.",
-                        "이 모으기의 값은 필드 `{}`의 타입이 아니다",
-                        check.field.as_str()
-                    ),
-                );
-            }
+            let fault = if wanted != field.value_type {
+                wording!(
+                    "The primitive's value does not have the type of the field {}.",
+                    "이 모으기의 값은 필드 `{}`의 타입이 아니다",
+                    check.field.as_str()
+                )
+            } else {
+                match &check.primitive {
+                    TwinAggregate::Min { field } | TwinAggregate::Max { field }
+                        if !matches!(wanted, ValueType::Int | ValueType::Quantity(_)) =>
+                    {
+                        wording!(
+                            "min and max take an integer or a quantity; the event field {} is neither.",
+                            "`min`과 `max`는 정수나 양을 받는다. 사건 필드 `{}`의 타입은 어느 쪽도 아니다",
+                            field.as_str()
+                        )
+                    }
+                    TwinAggregate::MaxGap
+                        if field
+                            .unit
+                            .as_ref()
+                            .is_some_and(|unit| !self.holds_every_time(unit)) =>
+                    {
+                        wording!(
+                            "The unit of the field {} does not hold every time in ns exactly.",
+                            "필드 `{}`의 단위는 `ns`의 시간을 늘 정확히 나타내지 못한다",
+                            check.field.as_str()
+                        )
+                    }
+                    _ => continue,
+                }
+            };
+            self.findings
+                .report(CatalogKind::ValueType, check.range, fault);
         }
+    }
+
+    /// Whether a quantity in `unit` holds every time of the virtual clock, a whole number of
+    /// nanoseconds, exactly: the shortest one and the longest one (`min` holds no nanosecond).
+    fn holds_every_time(&self, unit: &Unit) -> bool {
+        let Some(nanosecond) = self.product.lookup("ns") else {
+            return false;
+        };
+        [1, u64::MAX].into_iter().all(|nanos| {
+            Decimal::from_parts(i128::from(nanos), 0).is_some_and(|value| {
+                let time = Quantity {
+                    value,
+                    unit: nanosecond.clone(),
+                };
+                time.convert(unit).is_ok()
+            })
+        })
     }
 }
 

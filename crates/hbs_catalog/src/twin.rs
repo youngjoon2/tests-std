@@ -74,6 +74,13 @@ impl Decoder<'_, '_> {
             None => Some(Vec::new()),
             Some(entry) => self.twin_tables(&entry.value),
         };
+        self.twin_vars = [&state, &inputs]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .cloned()
+            .collect();
+        self.twin_tables = tables.clone().unwrap_or_default();
         let declared = self.declared;
         let groups = self.optional(groups, |decoder, value| {
             decoder.names(value, false, |name| {

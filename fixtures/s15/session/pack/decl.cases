@@ -195,3 +195,39 @@ case|twin-device-session-without-stop
 from|[twin.session.burst]
 to|[twin.session.profile]\nlasts = "1 s"\n[twin.session.burst]
 finding|twin-incomplete|binding|twin
+case|aggregate-filter-type
+from|[group.stats.reading.rate.param.id]\ntype = "int"
+to|[group.stats.reading.rate.param.id]\ntype = "bytes"
+finding|aggregate-invalid|binding|group.stats.reading.rate.param.id.filter
+case|twin-aggregate-no-order
+from|[twin.reading.rate]\nfields = { count = { aggregate = "count" }
+to|[group.stats.reading.rate.field.data]\ntype = "bytes"\n[twin.reading.rate]\nfields = { data = { aggregate = "max", field = "data" }, count = { aggregate = "count" }
+finding|value-type|structure|twin.reading.rate.fields.data.aggregate
+case|twin-max-gap-minutes
+from|[group.stats.reading.rate.field.max_gap]\nunit = "ms"
+to|[group.stats.reading.rate.field.max_gap]\nunit = "min"
+finding|value-type|structure|twin.reading.rate.fields.max_gap.aggregate
+case|twin-max-gap-hours
+from|[group.stats.reading.rate.field.max_gap]\nunit = "ms"
+to|[group.stats.reading.rate.field.max_gap]\nunit = "h"
+finding|value-type|structure|twin.reading.rate.fields.max_gap.aggregate
+case|twin-ticks-type
+from|[group.cyclic.session.periodic.field.sent]\ntype = "int"
+to|[group.cyclic.session.periodic.field.sent]\ntype = "text"
+finding|value-type|structure|twin.session.periodic.fields.sent
+case|twin-session-field-type
+from|fields = { sent = { count = "ticks" } }
+to|fields = { sent = "{data}" }
+finding|value-type|structure|twin.session.periodic.fields.sent
+case|twin-session-set-type
+from|emit = { frame = { id = "{id}" } }
+to|emit = { frame = { id = "{id}" } }\nset = { state = "{length}" }
+finding|value-type|structure|twin.session.burst.set.state
+case|twin-session-set-table
+from|emit = { frame = { id = "{id}" } }
+to|emit = { frame = { id = "{id}" } }\nset = { state = "words[{id}]" }\n[twin.table.words]\nkey = "int"\nvalue = "(on)"
+finding|value-type|structure|twin.session.burst.set.state
+case|twin-session-emit-type
+from|emit = { frame = { id = "{id}" } }
+to|emit = { frame = { id = "{length}" } }
+finding|value-type|structure|twin.session.burst.emit.frame.id

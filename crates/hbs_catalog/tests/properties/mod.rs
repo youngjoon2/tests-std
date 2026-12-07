@@ -179,11 +179,15 @@ fn check(tree: &Tree) -> Decoded<DeviceType> {
 /// declarations. A session's effect is no `de_energize`, its `max_live` 1 to 16, its `update` its
 /// parameters, its poll period there exactly with fields, its stopping verb there exactly for a
 /// device-resident session and a `de_energize` verb of its group without parameters; an aggregate's
-/// `of` an event reading that is not derived and its `over` a duration parameter; a table of a
+/// `of` an event reading that is not derived, its `over` a duration parameter and its filters of
+/// the types of the event's fields; a primitive `min` or `max` of an integer or a quantity; the
+/// ticks of a twin session in an integer field; a table of a
 /// session's parameter of the type `path`; an artifact's size 1 to 1 GiB; a stream's rate above
 /// zero.
 fn resource_invariants(value: &DeviceType) {
-    use hbs_catalog::session::{MAX_ARTIFACT_BYTES, MAX_LIVE_SESSIONS, Resides};
+    use hbs_catalog::session::{
+        MAX_ARTIFACT_BYTES, MAX_LIVE_SESSIONS, Resides, TwinAggregate, TwinSessionValue,
+    };
     let declared = &value.resources;
     for session in &declared.sessions {
         assert_ne!(session.effect, hbs_schema::EffectClass::DeEnergize);
@@ -242,6 +246,47 @@ fn resource_invariants(value: &DeviceType) {
             over.value_type,
             ValueType::Quantity(hbs_schema::Dimension::Duration)
         );
+        for param in &level.params {
+            if let Some(field) = &param.filter {
+                let field = of
+                    .fields
+                    .iter()
+                    .find(|known| known.name == *field)
+                    .unwrap_or_else(|| panic!("a filter of no field"));
+                assert!(
+                    param.value_type == field.value_type
+                        || matches!(
+                            (&param.value_type, &field.value_type),
+                            (ValueType::Enum(_), ValueType::Enum(_))
+                        )
+                );
+            }
+        }
+    }
+    for (reading, primitives) in &declared.twin_aggregates {
+        for (field, primitive) in primitives {
+            if let TwinAggregate::Min { .. } | TwinAggregate::Max { .. } = primitive {
+                let given = value
+                    .reading(reading)
+                    .and_then(|level| level.fields.iter().find(|known| known.name == *field))
+                    .unwrap_or_else(|| panic!("a primitive of no field"));
+                assert!(matches!(
+                    given.value_type,
+                    ValueType::Int | ValueType::Quantity(_)
+                ));
+            }
+        }
+    }
+    for twin in &declared.twin_sessions {
+        for (field, given) in &twin.fields {
+            if *given == TwinSessionValue::Ticks {
+                let field = value
+                    .session(&twin.session)
+                    .and_then(|of| of.fields.iter().find(|known| known.field.name == *field))
+                    .unwrap_or_else(|| panic!("ticks of no field"));
+                assert_eq!(field.field.value_type, ValueType::Int);
+            }
+        }
     }
     for (_, rate) in &declared.max_rates {
         assert!(rate.value.mantissa() > 0);
