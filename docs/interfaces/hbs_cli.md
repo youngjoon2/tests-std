@@ -714,7 +714,7 @@ S3-N4l 뒤 연결·구독·응답 판정의 구현은 hbs_link에 있다(계약 
 | `initialize` | `protocol`이 `PROTOCOL`, 타입 목록 다이제스트 멤버가 레지스트리 다이제스트의 16진 부분, 모르는 멤버 없음. 어댑터 이름과 판은 보지 않는다 | `fault` `handshake_failed`. 자세한 것: 다른 프로토콜 `{kind: protocol, text: <받은 수>}`, 다른 다이제스트 `{kind: manifest, text: <받은 글>}`(빈 글이면 `manifest`가 아니라 알아듣지 못함이다: 빈 `text`는 기록 줄이 될 수 없다, `hbs_wire.md` 8절), 오류 응답 `{kind: <종류의 철자>, text: <detail>}`(`detail`이 없으면 `text` 없음), 알아듣지 못함 `{kind: not_understood, text: <받은 result나 error 멤버의 JSON 글 그대로>}`, 요청을 쓰기 전의 거절이나 응답 전의 연결 끝은 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 낱말(그 순간의 실제 이유, 6.5절과 같은 규칙: `Closed` 거절이면 끝 이유를 종료 신호로 `sim_reply`까지 기다리고, 그 안에 오지 않으면 `{kind: deadline}`이다). 응답의 한도가 지나면 `handshake_failed`가 아니라 `fault` `launch_failed` `{kind: deadline}`이다(5절) |
 | `device.open` | 끝점이 하나이고, 그 `type`이 역할의 타입 id의 글이고, 채널이 정확히 하나, 모르는 멤버 없음. `device`, 끝점 id, 채널을 그 역할에 쓴다. 1단계는 역할마다 채널이 정확히 하나다. 채널이 하나가 아닌 `device.open`의 답은 호스트가 `fault` `open_failed`(종료 2)로 받는다(`hbs_engine.md` 4.4절과 같다). 2단계(계약 50, 꾸러미 S2-C3 행 j0): 역할의 타입이 `per_channel = false`이면 그 하나의 채널은 끝점 id여야 한다(꾸러미 S2-C 결정 34절의 1, `hbs_sim.md` 21.2절) | `fault` `open_failed`. 자세한 것은 `initialize`의 오류 응답, 알아듣지 못함, 쓰기 전 거절과 연결 끝과 같은 꼴이고, 한도는 `{kind: deadline}`이다. 끝점이 하나가 아니거나, 그 `type`이 다르거나, 채널이 하나가 아닌 답은 알아듣지 못함과 같이 `{kind: not_understood, text: <받은 result 멤버의 JSON 글 그대로>}`다. 2단계에 채널이 없는 타입의 끝점이 끝점 id가 아닌 채널을 알린 답도 그렇다 |
 | `device.safe_plan` | `stored`가 보낸 `revision`과 같다 | `ExchangeOutcome`: 오류 `rejected`, `unsupported`, `out_of_range`는 `AdapterRejected`, `not_sent`는 `NotSent`, `outcome_unknown`은 `Unknown(AdapterSaidUnknown)`, `io`는 `Unknown(Io)`, 알아듣지 못함(다른 `stored` 포함)은 `Unknown(NotUnderstood)`. 자세한 것은 11.1절과 같다. 한도와 연결 끝은 `PortLost` |
-| `device.safe` | 채널마다 {끝점, 채널, `commanded`}. 끝점이 그 역할의 끝점이고 채널이 연 채널이다. 끝점과 채널마다 정확히 한 번이다: 같은 끝점과 채널을 두 번 든 답은 그 채널에 두 말을 하므로(FB-8) 알아듣지 못함이다(`{kind: not_understood, text: <받은 result 멤버의 JSON 글 그대로>}`). `SafeResult::channels`는 응답의 순서로 `SafeChannelResult { channel, commanded: Some(..) }`다. 6.1절의 안전화도 이 규칙으로 읽는다 | `ExchangeOutcome`은 `device.safe_plan`과 같다. `done`이 아니면 `channels`는 `[]`다. 1단계 프로토콜은 `commanded`를 반드시 싣으므로 호스트가 `None`을 만드는 일은 없다 |
+| `device.safe` | 채널마다 {끝점, 채널, `commanded`}. 끝점이 그 역할의 끝점이고 채널이 연 채널이다. 끝점과 채널마다 정확히 한 번이다: 같은 끝점과 채널을 두 번 든 답은 그 채널에 두 말을 하므로(FB-8) 알아듣지 못함이다(`{kind: not_understood, text: <받은 result 멤버의 JSON 글 그대로>}`). `SafeResult::channels`는 응답의 순서로 `SafeChannelResult { channel, commanded: Some(..) }`다. 6.1절의 안전화도 이 규칙으로 읽는다. 뒤에 넓힘(계약 변경 P3-C2A, ADR 0075): 저장한 계획이 한 채널에 동작 항목을 둘 이상 지니면 그 채널을 항목 수만큼 든 답을 받고 그 원소들을 응답의 순서 그대로 엔진에 준다(아래 「P3-C2A」의 SR2~SR4). 그 채널의 결과는 엔진이 가장 나쁜 원소로 정한다. 한 채널에 동작 항목이 하나 이하인 계획에서는 이 행 그대로다 | `ExchangeOutcome`은 `device.safe_plan`과 같다. `done`이 아니면 `channels`는 `[]`다. 1단계 프로토콜은 `commanded`를 반드시 싣으므로 호스트가 `None`을 만드는 일은 없다 |
 | `sim.advance` | `delivered_through_ns`가 보낸 `to_ns`와 같다 | 오류 응답, 다른 값, 알아듣지 못함: 시뮬레이터의 시계를 믿을 수 없으므로 잃은 것이다. `PortLost { outstanding: None, detail: {kind: not_understood, text: <원문>} }`. 쌍둥이가 활성화 상한으로 거부한 `sim.advance`의 오류 `rejected`(`hbs_sim.md` 6.3절, 22절)도 이 행이고 원인은 원문의 `detail`에만 보인다. 시뮬레이터가 알아듣고 거부한 답을 "알아듣지 못함"으로 적는 이 꼴은 계약 50이 다시 보았고 그대로 둔다(꾸러미 S1-R 판정의 2단계 입력, 20.16절의 6). 한도와 연결 끝은 11.1절과 같다 |
 | `device.close`, `shutdown` | 빈 결과 | 6.6절. 기록에 들지 않는다 |
 
@@ -3074,8 +3074,8 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 - 장비의 거절과 실패(`rejected`, `failed`)의 `state`는 `running`, `failed`, `unknown` 가운데 하나여야 한다(그 밖은 알아듣지 못함). 시작의 거절에 `running`이면 알아듣지 못함이다. `artifacts`는 정지의 답에만 있고, 다른 메서드의 답에 있으면 알아듣지 못함이다.
 - 시작의 모든 결과에서 핸들과 저장 계획의 세션 항목이 어떻게 되는지는 `hbs_engine.md`의 「P3-C2」의 「시작의 결과」 표다.
-- `device.session_event`: 모르는 상태 철자, 모르는 멤버, 이 연결이 시작하지 않은 `session_id`, 빈 `seq`는 알아듣지 못함이다. 그 세션은 `unknown`(기록의 `ended`, 결과 `unknown`, `detail.kind` `not_understood`나 `event_gap`)이다.
-- `device.safe`의 `sessions`가 계획과 어긋나는 답은 11.2절의 `device.safe` 행처럼 통째로 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 「`sessions`의 받는 쪽」).
+- `device.session_event`: 모르는 상태 철자, 모르는 멤버, 이 연결이 시작하지 않은 `session_id`, 빈 `seq`는 알아듣지 못함이다. 그 세션은 `unknown`(기록의 `ended`, 결과 `unknown`, `detail.kind` `not_understood`나 `event_gap`)이다. 뒤에 고침(계약 변경 P3-C2A): 한 세션의 사건은 하나이고, 사건을 기다리는 세션의 것이 아닌 사건은 그 연결을 잃게 한다(`hbs_link.md`의 「P3-C2A」).
+- `device.safe`의 `sessions`가 계획과 어긋나는 답은 11.2절의 `device.safe` 행처럼 통째로 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 「`sessions`의 받는 쪽」). 어느 계획에 대는지는 아래 「P3-C2A」의 SR2다.
 
 ## 꾸러미 UXR-L3: 언어 원본 시험의 넓힘
 
@@ -3174,3 +3174,27 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **그대로인 것.** 콘솔의 글, 잠금, 종료의 판정.
 - **시험.** `src/bench/connection.rs`의 `an_unconfirmed_end_is_said_in_each_language_s_own_words`(남은 구성원, 도는 드라이버, 회수의 오류)와 `locks_not_released_are_said_in_each_language_s_own_words`, 실제 프로세스로는 `bench::reap`의 둘.
 - **날짜.** `started_utc`와 `hbs permit list`의 날짜는 `hbs_schema::UtcTime`이 계산한다. 글과 받는 범위는 같다(`src/permits.rs`의 `an_expiry_has_a_date_only_when_the_system_time_holds_it`).
+
+## P3-C2A · 한 채널에 동작 항목이 여럿인 안전의 답 (계약 변경 P3-C2A, ADR 0075)
+
+[ADR 0075](../adr/0075-session-stop-safety.md)의 호스트 몫이고 11.2절의 `device.safe` 행을 넓힌다. 이 규칙(SR)의 주인은 이 절이다. 계약만 있고 구현은 어댑터와 링크의 조각이다(본문은 `hbs_link`의 `reply`). 채널은 끝점과 채널의 쌍이고, 동작 항목은 계획에서 `session_id`가 없는 항목이다.
+
+- **SR1(어댑터의 답, 그대로).** `channels`는 실행한 계획의 동작 항목마다 원소 하나이고 계획 차례다. 한 채널에 동작 항목이 n개면 그 채널을 든 원소가 n개다(손 기준 `bench.transcript`의 `rpc:13`). 원소에는 동작의 이름이 없다.
+- **SR2(대는 계획).** 호스트는 지금 그 장치를 쥔 프로세스에 보낸 `device.safe_plan` 가운데 `done`으로 답한 마지막 판(확인된 판)과, 그 뒤에 보냈고 결과가 `unknown`인 판(어댑터가 지닐 수 있는 판)에 답을 댄다. 결과가 `adapter_rejected`나 `not_sent`인 판과 앞 프로세스의 판에는 대지 않는다. 댈 판이 없으면 항목이 없는 계획 하나에 댄다.
+- **SR3(알아들음).** result가 읽히고 모르는 멤버가 없으며(지금 규칙), SR2의 판 가운데 하나 P에 대해 아래 셋이 모두 서면 알아들은 것이다. 어느 판에도 서지 않으면 지금처럼 통째로 알아듣지 못함이다(`Unknown(NotUnderstood)`, 받은 result 원문, `channels`는 `[]`). `channels`의 차례는 보지 않는다.
+  1. `channels`의 원소마다 그 끝점과 채널이 호스트가 연 것이다(지금 규칙. 벤치의 `reason`의 철자와 빈 `detail`의 규칙도 그대로다).
+  2. 채널마다, 그 채널을 든 원소의 수 m과 P가 그 채널에 지닌 동작 항목의 수 n이 맞는다: n이 1 이하면 m은 1 이하다(지금 규칙). n이 2 이상이면 m은 0이거나 n이다.
+  3. `sessions`는 P의 세션 항목마다 하나, P의 차례, 같은 `session_id`, 아는 상태 철자다. P에 세션 항목이 없으면 멤버가 없다(「P3-C2」 그대로).
+- **SR4(채널의 결과).** 알아들은 답의 원소는 응답의 순서 그대로 모두 엔진에 간다: 호스트는 고르지도 접지도 않는다. 한 채널의 결과는 엔진이 답을 받는 자리에서 가장 나쁜 원소로 정한다(`hbs_engine.md`의 「P3-C2A」). 나쁜 차례는 「`commanded` 거짓이고 `reason` 있음」, 「거짓이고 없음」, 「참이고 있음」, 「참」이고, 같으면 답에서 먼저 선 것이다. 그래서 채널의 `commanded`가 참인 것은 그 채널의 모든 원소가 참일 때뿐이다.
+
+| 한 채널에 동작 항목이 둘인 계획의 답 | 결과 |
+|---|---|
+| 둘 다 함(원소 둘, 모두 참) | 알아들음. 그 채널 `commanded` 참 |
+| 하나만 함(원소 둘, 하나가 거짓) | 알아들음. 그 채널 `commanded` 거짓과 그 원소의 까닭 |
+| 하나가 빠짐(원소 하나), 지어낸 되풀이(원소 셋) | 통째로 알아듣지 못함 |
+| 차례가 다름(다른 채널의 원소가 사이에 섬, 두 원소의 자리가 바뀜) | 알아들음. 결과는 같다 |
+| 그 채널을 들지 않음 | 알아들음. 지금처럼 답이 말하지 않은 채널이다 |
+
+- **앞 글과 다른 곳.** 11.2절의 「끝점과 채널마다 정확히 한 번」은 한 채널에 동작 항목이 하나 이하인 계획에서 그대로이고, 둘 이상인 계획에서는 SR3의 2가 대신한다: 그 계획의 정직한 답이 언제나 알아듣지 못함이었다. 세션이 없어도 안전 위치의 동작과 다른 놓는 동작이 한 채널에 선 계획(`hbs_engine.md`의 FR-FNA-7)이 그렇고, 그 안전 결과가 `unknown`에서 그 채널의 나쁜 쪽으로 바뀐다(ADR 0075의 「앞 동작의 바뀜」).
+- **손 사례.** `fixtures/s15/bundle_e/safe-reply.cases`(사례 스물일곱). 알아들음은 호스트의 시험이, 채널의 결과는 엔진의 시험이 옮긴다.
+- 세션 요청의 답(앞질린 시작과 갱신의 `not_sent`, 안전 뒤의 정지)은 `hbs_adapter.md`의 「P3-C2A」, 세션 사건의 받기와 `session_budget`은 `hbs_link.md`의 「P3-C2A」다.

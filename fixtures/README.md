@@ -972,6 +972,9 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `bundle_e/session.transcript` | `hbs-transcript 1 bundle E …` | `hbs_wire.md`의 「P3-C2」 | 시뮬레이션 연결의 묶음 E: 계획의 저장 뒤의 시작, 읽기, 갱신, 집계 읽기 둘, 정지, 스스로 끝나는 세션의 사건, 살아 있는 세션을 멈추는 안전. `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*` |
 | `bundle_e/bench.transcript` | `hbs-transcript 1 bundle E …` | 같음 | 벤치 어댑터의 묶음 E: 장비에 사는 세션과 `stopped_by`, 표 인자(`@TABLE@`: 저장한 입력의 절대 경로 자리), 아티팩트 자리(가린 `*`), 비밀의 값(가짜 `EXAMPLE-KEY-0001`), 아티팩트의 보고 |
 | `bundle_e/variants.lines` | `hbs-lines 1 bundle E` | 같음 | 몸 스물다섯(받는 꼴 스물, 거부하는 꼴 다섯). 경로는 가짜 `C:\EXAMPLE\…` |
+| `bundle_e/safe-reply.cases` | `hbs-safe-reply 1` | `hbs_cli.md`의 「P3-C2A」 | 계약 변경 P3-C2A가 더함. `device.safe`의 result를 호스트가 저장한 계획에 대어 받고(알아들음, 통째로 알아듣지 못함) 엔진이 채널마다 가장 나쁜 원소로 접는 사례 스물일곱: 한 채널에 동작 항목이 둘인 계획의 답(둘 다 함, 하나만 함, 까닭의 차례, 하나가 빠짐, 지어낸 되풀이, 차례가 다름, 채널을 들지 않음), 계획과 어긋난 `sessions`, 저장이 `unknown`으로 끝난 뒤 판, 세션 없는 계획의 놓는 동작. `reply` 줄은 받은 result 그대로의 JSON이다 |
+| `bundle_e/stop-order.cases` | `hbs-session-stop-order 1` | `hbs_adapter.md`의 「P3-C2A」 | 계약 변경 P3-C2A가 더함. 어댑터 런타임에서 세션의 정지, 안전화, 진행 중인 IO가 겹칠 때 장비에 닿는 것의 차례와 답: 사례 열넷(받는 요청과 장비가 돌아오는 사건, 기대하는 취소의 청·명령·답·EOF 일지의 줄). 그리고 안전 실행이 항목마다 주는 기한의 시각이 든 사례 여섯(주입한 시계의 ms: 멈추지 않는 세션 하나와 채널 둘의 명시적 안전과 EOF, 세션 둘, 쓰지 않은 몫, 아주 짧은 구간, 구간 없음) |
+| `bundle_e/session-events.cases` | `hbs-session-events 1` | `hbs_link.md`의 「P3-C2A」 | 계약 변경 P3-C2A가 더함. 호스트가 받은 `device.session_event`를 무엇으로 삼는지: 사례 열다섯(기다리는 세션의 사건, 그 세션만 `unknown`이 되는 사건, 연결을 잃게 하는 계약 밖의 사건, `log`가 밀어내지 않음, 찬 큐 곁의 제 자리 예순넷, 자리를 넘는 시작의 거절, 자리를 넘긴 상대). `receive`와 `arrive` 줄은 받은 알림 그대로의 JSON이다 |
 | `record7/v7.lines` | `hbs-lines 1 record` | `hbs_record.md`의 「기록 판 7」 | 판 7의 머리 둘과 줄 |
 | `record7/session-ends.cases` | `hbs-session-ends 1` | `hbs_record.md`의 「기록 판 7」 | 「세션 끝」의 사례 열넷(수정 회차 1) |
 | `record7/record-version.cases` | `hbs-record-version 2` | 같음 | `s13/slot/record6/record-version.cases`에 판 7의 머리 앞부분을 더함 |
@@ -983,6 +986,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `secret/redact.cases` | `hbs-redact 2` | `hbs_wire.md`의 「P3-C2」 | 가림의 사례 열넷(수정 회차 1에서 판 2: 왼쪽 먼저, `bytes` 값, 이스케이프된 꼴, 표지 글 안, 빈 값, 짧은 값을 더함) |
 
 - 값: 비밀의 값은 가짜(`EXAMPLE-KEY-0001`)이고 손 기록에는 서지 않는다. 주소는 문서용(`192.0.2.10`), 시리얼은 `EXAMPLE0001`, 경로는 `C:\EXAMPLE\…`이거나 자리 표시다(규칙 6).
+- **계약 변경 P3-C2A의 사례 파일 셋**([ADR 0075](../docs/adr/0075-session-stop-safety.md)). 같은 규칙으로 손으로 썼다(UTF-8, LF, BOM 없음, 규칙 2). 꼴은 파일마다 머리의 주석이다. 장치, 이름, 까닭의 글(`EXAMPLE …`)은 지은 값이고 어느 장비의 것도 아니다. 다이제스트는 없다. 「P3-C2」의 손 기준 셋(`session.transcript`, `bench.transcript`, `variants.lines`)의 바이트는 그대로다. `safe-reply.cases`는 쓴 뒤에, 계약의 규칙(SR2~SR4)을 따로 적은 파일 밖의 작은 스크립트(Python, 제품 코드를 부르지 않는다)로 사례마다 기대가 규칙과 같은지 한 번 견주었다. `stop-order.cases`의 시각이 든 사례의 기한(남은 구간 ÷ 남은 항목의 수)은 손으로 셌고 모두 나누어떨어지는 수다. 이 파일들을 읽는 시험은 아직 없다: 구현 조각이 사례를 시험으로 옮긴다.
 - **바로잡음(계약 변경 P3-C2 수정 회차, 판정 J207).** 꾸러미 P3-N1이 `session/syntax/`의 손 기준 셋이 계약의 규칙과 어긋남을 찾았다(규칙이 맞다). 판 필드는 그대로다.
   - `plan-refused.hbt`: 5행의 `start bus.log as log`가 `wait 20 min`을 넘어 열려 있어 규칙대로면 `capture-lines-exceeded`가 하나 더 섰다. `stop log`를 `wait 20 min` 앞(34행)으로 옮겼다. 33행까지의 바이트와 `plan-refused.diag`는 그대로다.
   - `session.hbt`: 그룹 `unlock_with`가 역할 인자 없이 `bus`를 불러 `role-unknown`(7행)과 `call-has-errors`(53행)가 섰다. 역할 인자 `param port rig.bus`를 더하고 몸을 `port.unlock`, 부름을 `call unlock_with port=bus key=…`로 고쳤다(7행부터 한 줄씩 밀렸다).

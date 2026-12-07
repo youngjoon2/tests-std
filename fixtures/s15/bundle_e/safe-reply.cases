@@ -1,0 +1,231 @@
+hbs-safe-reply 1
+# Hand cases of how the result of `device.safe` is read against the plan the host stored (contract
+# change P3-C2A, ADR 0075; hbs_cli.md, "P3-C2A", rules SR2 to SR4). The host says whether the reply
+# is understood and hands its elements on as received; the engine makes one result of the elements
+# that name one channel (hbs_engine.md, "P3-C2A"). A case is a block of lines:
+#   case <name>
+#   opened <endpoint>/<channel> ...
+#       the channels of the device the host opened
+#   stored <revision> <item> ...
+#       the last plan whose store was answered done (`-` alone for a plan without entries)
+#   maybe <revision> <item> ...
+#       optional: a later plan whose store ended unknown, which the adapter may hold instead
+#   reply <JSON>
+#       the `result` member of the reply, as received
+#   expect not_understood
+#       the whole reply is not understood: the exchange ends unknown, the received member is kept,
+#       and no channel and no session of it reaches the engine
+#   expect channel <endpoint>/<channel> <true|false> [<reason kind> [<reason detail>]]
+#       the result of one channel: the `commanded` and the reason of the worst of the elements that
+#       name it. One line for each channel the reply names, in the order the reply first names it.
+#       A channel of the plan without a line was not named: the reply did not say. (The simulation
+#       run's path carries no reason to the engine, as before.)
+#   expect session <session_id> <true|false> <state> [<reason kind> [<reason detail>]]
+#       the reply's `sessions`, as received, in its order
+#   expect nothing
+#       the reply is understood and names no channel and no session
+# A line that starts with `#` and an empty line belong to no case.
+# item: verb:<endpoint>/<channel>:<target> for an action entry,
+#       session:<endpoint>/<channel>:<target>:<session_id> for a session entry.
+# Worst first: not commanded with a reason, not commanded without one, commanded with a reason,
+# commanded. Of two equally bad elements the one the reply has first.
+# The device, its names and its texts are made up (the type rig.bus@1 of fixtures/s15/session/pack
+# and a second endpoint e2); none is a real device's.
+
+# The plan of bench.transcript (rpc:11) and its reply (rpc:13): the verb that stops the device's
+# sessions and the channel's safe verb stand on one channel, and the device did both.
+case both-done
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 true
+expect session r2 true stopped
+
+case the-second-not-done
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"io","detail":"EXAMPLE write failed"}}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 false io EXAMPLE write failed
+expect session r2 true stopped
+
+case the-first-not-done
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"io","detail":"EXAMPLE write failed"}},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 false io EXAMPLE write failed
+expect session r2 true stopped
+
+case both-not-done
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"io","detail":"EXAMPLE write failed"}},{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"unsupported"}}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 false io EXAMPLE write failed
+expect session r2 true stopped
+
+# An element that was not commanded and gives no reason (an adapter that found the channel at its
+# target and sent nothing, or an old answer without reasons): the channel is not commanded.
+case one-not-commanded-without-a-reason
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":false}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 false
+expect session r2 true stopped
+
+case a-reason-outranks-none
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":false},{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"device_rejected","detail":"EXAMPLE busy"}}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 false device_rejected EXAMPLE busy
+expect session r2 true stopped
+
+# All the bytes of both verbs were sent; the answer to one was not what the driver expects.
+case commanded-with-a-reason
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true,"reason":{"kind":"io","detail":"EXAMPLE no answer after the bytes"}}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 true io EXAMPLE no answer after the bytes
+expect session r2 true stopped
+
+# The reason of an element that was sent does not become the reason of a channel that was not.
+case the-reason-of-a-sent-element-stays-with-it
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true,"reason":{"kind":"io","detail":"EXAMPLE no answer after the bytes"}},{"endpoint":"e1","channel":"e1","commanded":false}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect channel e1/e1 false
+expect session r2 true stopped
+
+# The plan has two action entries on the channel and the reply answers for one: which one, the
+# reply does not say.
+case one-missing
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect not_understood
+
+case an-invented-repeat
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect not_understood
+
+# The rule of before: a channel with one action entry is named once.
+case a-repeat-where-the-plan-has-one-entry
+opened e1/e1
+stored 3 verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":false}]}
+expect not_understood
+
+case three-entries-one-not-done
+opened e1/e1
+stored 2 verb:e1/e1:replay_abort verb:e1/e1:unlock verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"device_rejected","detail":"EXAMPLE busy"}}]}
+expect channel e1/e1 false device_rejected EXAMPLE busy
+
+# The order of `channels` is not looked at: the worst element of a channel is the same in any
+# order, and the reply does not say which element answers for which verb.
+case another-order
+opened e1/e1 e2/1
+stored 2 session:e1/e1:profile:r1 verb:e1/e1:replay_abort verb:e1/e1:bus_off verb:e2/1:off
+reply {"channels":[{"endpoint":"e2","channel":"1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":false,"reason":{"kind":"io","detail":"EXAMPLE write failed"}},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r1","commanded":true,"state":"stopped"}]}
+expect channel e2/1 true
+expect channel e1/e1 false io EXAMPLE write failed
+expect session r1 true stopped
+
+# A channel the reply does not name at all stays as before: the reply did not say.
+case a-channel-not-named
+opened e1/e1 e2/1
+stored 2 session:e1/e1:profile:r1 verb:e1/e1:replay_abort verb:e1/e1:bus_off verb:e2/1:off
+reply {"channels":[{"endpoint":"e2","channel":"1","commanded":true}],"sessions":[{"session_id":"r1","commanded":true,"state":"stopped"}]}
+expect channel e2/1 true
+expect session r1 true stopped
+
+# As before: an opened channel the plan has no entry for may be named once. No end state follows
+# from it (a role that sends nothing has no end state line).
+case an-open-channel-without-an-entry
+opened e1/e1 e2/1
+stored 1 verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e2","channel":"1","commanded":true}]}
+expect channel e1/e1 true
+expect channel e2/1 true
+
+case a-channel-not-opened
+opened e1/e1 e2/1
+stored 1 verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e9","channel":"1","commanded":true}]}
+expect not_understood
+
+case a-plan-without-entries
+opened e1/e1
+stored 1 -
+reply {"channels":[]}
+expect nothing
+
+case sessions-missing
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}]}
+expect not_understood
+
+case sessions-in-another-order
+opened e1/e1
+stored 6 session:e1/e1:profile:r3 session:e1/e1:periodic:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"},{"session_id":"r3","commanded":true,"state":"stopped"}]}
+expect not_understood
+
+case sessions-without-a-session-entry
+opened e1/e1
+stored 3 verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}
+expect not_understood
+
+case an-unknown-session-state
+opened e1/e1
+stored 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"paused"}]}
+expect not_understood
+
+# The store of revision 4 ended unknown: the adapter holds revision 3 or revision 4. A reply that
+# fits one of them is understood; a reply that fits neither is not.
+case the-reply-fits-the-stored-plan
+opened e1/e1
+stored 3 verb:e1/e1:bus_off
+maybe 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true}]}
+expect channel e1/e1 true
+
+case the-reply-fits-the-plan-that-may-be-stored
+opened e1/e1
+stored 3 verb:e1/e1:bus_off
+maybe 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":false,"state":"unknown"}]}
+expect channel e1/e1 true
+expect session r2 false unknown
+
+case the-channels-of-one-plan-and-the-sessions-of-the-other
+opened e1/e1
+stored 3 verb:e1/e1:bus_off
+maybe 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}]}
+expect not_understood
+
+case the-sessions-of-one-plan-and-the-channels-of-the-other
+opened e1/e1
+stored 3 verb:e1/e1:bus_off
+maybe 4 session:e1/e1:profile:r2 verb:e1/e1:replay_abort verb:e1/e1:bus_off
+reply {"channels":[{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":false,"state":"unknown"}]}
+expect not_understood
+
+# A plan without a session: the verb of the safe position and a release (`released_by`) on the one
+# channel of a simulated role. Before this contract change such a reply named the channel twice and
+# was not understood.
+case a-release-and-the-position-both-done
+opened twin/twin
+stored 2 verb:twin/twin:halt verb:twin/twin:power_off
+reply {"channels":[{"endpoint":"twin","channel":"twin","commanded":true},{"endpoint":"twin","channel":"twin","commanded":true}]}
+expect channel twin/twin true
+
+case a-release-not-done
+opened twin/twin
+stored 2 verb:twin/twin:halt verb:twin/twin:power_off
+reply {"channels":[{"endpoint":"twin","channel":"twin","commanded":true},{"endpoint":"twin","channel":"twin","commanded":false,"reason":{"kind":"world_error","detail":"EXAMPLE world error"}}]}
+expect channel twin/twin false world_error EXAMPLE world error

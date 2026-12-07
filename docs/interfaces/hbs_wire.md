@@ -1824,7 +1824,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `device.session_stop` | 호스트 → 어댑터 | 요청 | Normal | `device, call, session_id, deadline_ms` (`SessionStop`) | `outcome, state, values?, artifacts?` |
 | `device.session_event` | 어댑터 → 호스트 | 알림 | Normal(손실 없음) | `device, session_id, seq, state, t, clock, detail?` (`SessionEvent`) | 답 없음 |
 
-- **차례와 칸.** `Method::ALL`의 뒤(`DriverDiscover` 다음)에 이 차례로 붙었다(P3-N3W). 보내는 칸은 모두 Normal이다(`hbs_rpc`의 칸은 바뀌지 않는다). 어댑터의 처리 차례에서 `device.session_stop`은 `device.safe`와 kick, credit·cancel 다음, 다른 일반 요청보다 앞이다(`hbs_adapter.md`의 「P3-C2」). `device.session_event`는 호스트가 Normal로 받는 손실 없는 알림이다: `log`처럼 버리지 않는다.
+- **차례와 칸.** `Method::ALL`의 뒤(`DriverDiscover` 다음)에 이 차례로 붙었다(P3-N3W). 보내는 칸은 모두 Normal이다(`hbs_rpc`의 칸은 바뀌지 않는다). 어댑터의 처리 차례에서 `device.session_stop`은 `device.safe`와 kick, credit·cancel 다음, 다른 일반 요청보다 앞이다(`hbs_adapter.md`의 「P3-C2」). `device.session_event`는 호스트가 Normal로 받는 손실 없는 알림이다: `log`처럼 버리지 않는다. 뒤에 좁힘(계약 변경 P3-C2A, ADR 0075): 정지의 차례는 기다리는 요청 가운데의 차례이고(`hbs_adapter.md`의 「P3-C2A」), 세션 사건은 제 자리가 있는 칸으로 받는다(`hbs_link.md`의 「P3-C2A」).
 - **`session_id`.** 호스트가 짓는 이름이다: 엔진의 세션 일련 `r<n>`(`hbs_engine::resources::SessionSerial`). 그 일련은 엔진의 세션 하나(시뮬레이션 실행과 명령줄 벤치 실행은 그 실행 하나, 엔진 제어의 벤치 세션은 `bench.connect`부터 그 끝까지의 모든 실행과 수동 조작)에서 1부터 이어 세고 다시 쓰지 않는다. 그래서 한 어댑터 연결의 수명 안에서 한 이름은 한 세션만 가리킨다(수정 회차 1, 판정 J206의 F1: 실행마다 `r1`부터 세면 같은 벤치 세션의 둘째 실행이 앞 실행의 세션과 같은 이름을 쓴다). 엔진은 시작을 보내기 전에 그 세션의 정지를 안전 계획에 싣고 저장을 확인한다(ADR 0061 결정 6). 그래서 이름은 시작보다 먼저 있어야 한다. 초안(DRAFT-3 A3)의 「어댑터가 답에 `session_id`를 준다」를 이것으로 바꿨다. 1~`SESSION_ID_MAX`(64) 바이트의 글이고 빈 글과 더 긴 글은 읽기와 쓰기 모두 `WrongType { field: "session_id" }`다. 어댑터는 그 글을 해석하지 않는다. 어댑터가 표에 지닌 id(`hbs_adapter.md`의 「P3-C2」)의 두 번째 시작은 오류 `rejected`다(장비에 닿기 전). 이름이 겹치지 않게 하는 것은 호스트의 몫이고 어댑터의 거절은 그 어김을 드러낼 뿐이다.
 - **`session`과 `call`.** `session`은 그 끝점 타입이 선언한 세션 이름이다. `call`은 호출 일련(`c<n>`)이고 `device.cancel`이 그것을 부른다(24.1절). 세션의 시작, 갱신, 읽기, 정지는 모두 가드가 지난 호출이라 일련을 받는다.
 - **`args`.** `device.invoke`의 `args`와 같은 꼴과 철자다(4절, 4.1절). 시작은 줄이 쓴 인자에 계획이 채운 선언 기본값을 더한 것이고, 갱신은 바꾸는 인자만이다(세션의 `update`에 든 것). 비밀 인자와 표 인자의 꼴은 아래 「비밀」과 「표 인자」다.
@@ -1832,7 +1832,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - **`state`.** 세션 상태의 닫힌 낱말 다섯 `running finished failed stopped unknown`이다(`hbs_catalog::session::SessionState`). 이 판이 모르는 철자는 코덱이 `Known::Unrecognized`로 원문 그대로 지니고(5절의 모르는 철자에 더한다), 호스트는 그런 답과 사건을 알아듣지 못함으로 받는다(그 세션은 `unknown`이고 원문이 기록된다: 기록의 `SessionWord`는 닫힌 다섯이다). 답의 `state`는 그 호출 뒤 어댑터가 아는 상태다. `unknown`은 어댑터가 모른다는 말이고 `stopped`로 채우지 않는다.
 - **`values`.** `Invoked`의 `values`와 같은 꼴이다({필드: {`value`, `unit`?, `as`?, `origin`, `t`, `clock`}}). 시작, 갱신, 읽기의 답이 그때 아는 선언 필드를 싣는다. 줄 것이 없으면 멤버가 없다(`{}`로 쓰지 않는다). 읽기는 `running`인 세션의 필드를 주고, 끝난 세션(`finished`, `stopped`, `failed`)은 상태만 준다.
 - **`artifacts`.** 정지의 답에만 있다(아래 「아티팩트」).
-- **세션 사건.** 세션의 상태가 요청 없이 바뀔 때 어댑터가 하나를 보낸다: 스스로 끝남(`finished`), 실패(`failed`), 어댑터가 더는 그 세션을 모름(`unknown`. 장치가 다시 잡혔을 때 같은 것). 요청이 바꾼 상태는 그 답이 말하고 사건으로 되풀이하지 않는다. `seq`는 세션마다 1부터 하나씩 오른다(0은 `WrongType { field: "seq" }`). 호스트는 빈 번호를 알아듣지 못함으로 받는다: 손실 없는 칸이라 빈 번호는 프로토콜의 어김이고, 그 세션은 `unknown`이다. `t`는 [ns \| `null`, ns], `clock`은 어댑터가 쓴 시계 철자다(모르는 철자는 지닌다). `detail`은 자유 글이다.
+- **세션 사건.** 세션의 상태가 요청 없이 바뀔 때 어댑터가 하나를 보낸다: 스스로 끝남(`finished`), 실패(`failed`), 어댑터가 더는 그 세션을 모름(`unknown`. 장치가 다시 잡혔을 때 같은 것). 요청이 바꾼 상태는 그 답이 말하고 사건으로 되풀이하지 않는다. `seq`는 세션마다 1부터 하나씩 오른다(0은 `WrongType { field: "seq" }`). 호스트는 빈 번호를 알아듣지 못함으로 받는다: 손실 없는 칸이라 빈 번호는 프로토콜의 어김이고, 그 세션은 `unknown`이다(뒤에 좁힘, `hbs_link.md`의 「P3-C2A」: 한 세션의 사건은 하나이고 그 `seq`는 1이다. 1이 아닌 `seq`가 이 줄의 빈 번호다). `t`는 [ns \| `null`, ns], `clock`은 어댑터가 쓴 시계 철자다(모르는 철자는 지닌다). `detail`은 자유 글이다.
 - **오류 답.** 묶음 A의 오류 객체 그대로다. 모르는 `session_id`의 갱신·읽기·정지는 `rejected`, 타입이 선언하지 않은 세션의 시작은 `unsupported`, 그 끝점에서 그 선언의 `running` 세션이 `max_live`에 이른 시작과 선언의 `update`에 없는 인자의 갱신은 `rejected`다. 모두 장비에 닿기 전이다.
 
 ### 시뮬레이션 세션의 가상 시간 (6.1절을 넓힌다)
@@ -1855,7 +1855,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | 인자 하나(`args`의 값, 묶음 A·D·E) | 표지 꼴 `{"secret":…}`, `{"sensitive":…}` | 시뮬레이션 실행에만(아래 「비밀」). Rust는 `session::ArgSlot`이고 P3-N3W가 `Invoke::args`, `command::Run::args`, 콜백의 `args`의 원소를 그것으로 바꿨다 |
 
 - **세션 항목의 실행(어댑터).** 계획의 실행 차례(시작 지연, 연 차례, 항목 차례, `hbs_adapter.md` 3.1절)는 그대로다. 엔진은 한 장치의 계획에 세션 항목을 먼저 쓰고 동작 항목을 뒤에 쓴다. 그래서 세션이 먼저 멈춘다. 세션 항목은 그 id의 세션에 정지를 하고, 그 id가 이 프로세스에 없으면 아무것도 보내지 않는다.
-- **`sessions`의 받는 쪽(호스트, 수정 회차 1의 F4).** 계획에 세션 항목이 있었으면 `sessions`는 그 항목마다 하나, 계획 차례, 같은 `session_id`여야 한다. 멤버가 없거나, 수나 차례나 id가 다르거나, 모르는 상태 철자가 있는 답은 통째로 알아듣지 못함이다(채널을 두 번 든 답과 같은 규칙, `hbs_cli.md` 11.2절): 안전 요청의 결과는 `unknown`이고 원문이 기록된다. 계획에 세션 항목이 없었는데 `sessions`가 있어도 그렇다.
+- **`sessions`의 받는 쪽(호스트, 수정 회차 1의 F4).** 계획에 세션 항목이 있었으면 `sessions`는 그 항목마다 하나, 계획 차례, 같은 `session_id`여야 한다. 멤버가 없거나, 수나 차례나 id가 다르거나, 모르는 상태 철자가 있는 답은 통째로 알아듣지 못함이다(채널을 두 번 든 답과 같은 규칙, `hbs_cli.md` 11.2절): 안전 요청의 결과는 `unknown`이고 원문이 기록된다. 계획에 세션 항목이 없었는데 `sessions`가 있어도 그렇다. 어느 계획에 대는지와, 한 채널에 동작 항목이 여럿인 계획의 `channels`를 받는 규칙은 `hbs_cli.md`의 「P3-C2A」다(계약 변경 P3-C2A).
 - **`sessions`의 원소.** `commanded`는 어댑터가 정지를 다 했는지다(채널의 `commanded`와 같은 뜻: 도달이 아니다). `state`는 그 뒤 어댑터가 아는 상태다. `reason`은 시도한 정지가 끝나지 않았을 때만 있고 꼴과 철자는 `SafeReason`(24.2절)이다. 이미 끝난 세션은 `commanded: false`와 그 끝 상태이고 이유가 없다. 이 프로세스가 시작하지 않은 id(안전 전용으로 다시 연 어댑터, 시작이 닿기 전의 EOF)는 `commanded: false`, `state: unknown`이고 이유가 없다: 그 세션이 장비에서 도는지 어댑터는 모른다.
 - **장비에 사는 세션의 멈추는 동작.** `resides = "device"`인 세션이 살아 있는 동안 엔진은 그 타입의 `stopped_by` 동작을 보통의 동작 항목으로 같은 계획에 싣는다(세션 항목 뒤, 채널의 안전 동작 앞). 핸들 없이 멈추는 길이라 안전 전용 재시작 뒤의 `device.safe`도 그것을 보낸다(ADR 0061 결정 6, `hbs_engine.md`의 「P3-C2」).
 
@@ -2095,3 +2095,13 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 - **AI 조작.** 표는 서른다섯 그대로다. `tests/operate/tools.rs`의 `no_tool_runs_a_conformance_test_or_allows_a_pack`가 본다.
 - **가림.** 새 멤버에 주소가 없다. `path`는 팩 안의 나열 경로다. `MASKED_TRANSCRIPT_FIELDS`는 그대로다.
 - **시험.** `tests/control/pack_flow.rs`의 `the_files_changed_since_the_grant_cross_with_their_bytes`, `the_conformance_test_crosses_with_its_bytes`, `a_pack_report_keeps_its_rules`.
+
+## P3-C2A: 바이트는 그대로이고 규칙은 한 곳씩에 있다 (계약 변경 P3-C2A, ADR 0075)
+
+[ADR 0075](../adr/0075-session-stop-safety.md)의 전송 몫이다. 메서드, 멤버, 철자, 코덱, 「P3-C2」의 손 기준 셋(`session.transcript`, `bench.transcript`, `variants.lines`)이 그대로다. 더한 것은 있는 몸의 뜻과 받는 쪽의 규칙이고, 글자 그대로의 규칙은 아래 문서가 주인이다.
+
+- **`SafeDone`의 `channels`.** 동작 항목마다 원소 하나, 계획 차례이고(한 채널에 동작 항목이 n개면 그 채널이 n번 선다) 원소에는 동작의 이름이 없다. 호스트가 저장한 계획에 대어 받고 엔진이 한 채널의 원소들을 가장 나쁜 원소로 접는다: [hbs_cli.md](hbs_cli.md)의 「P3-C2A」(SR).
+- **세션 요청의 답과 세션 항목.** 안전화가 앞지른 시작과 갱신은 오류 `not_sent`, 끝난 세션의 정지는 `done`과 그 끝 상태다. 저장 계획의 세션 항목이 제 몫의 기한 안에 멈추지 못했거나 시작하지 못했으면 `sessions`의 원소가 `reason`(`io`)을 싣는다: [hbs_adapter.md](hbs_adapter.md)의 「P3-C2A」(SO).
+- **`device.session_event`.** 한 세션에 사건 하나(`seq` 1)이고 호스트는 제 자리가 있는 칸으로 받는다: [hbs_link.md](hbs_link.md)의 「P3-C2A」(SE). 「P3-C2」의 「`seq`는 세션마다 1부터 하나씩 오른다」와 「Normal로 받는다」를 그것이 대신한다.
+- **이름 붙은 한계 L-SAFE-FOLD.** 원소가 자기 항목을 말하지 않으므로 한 채널의 원소들 가운데 어느 것이 어느 동작의 답인지 받는 쪽도 기록도 말하지 못한다. 그래서 채널의 결과는 가장 나쁜 원소이고, 이미 그 자리라 보내지 않은 항목(`commanded` 거짓, 까닭 없음)이 하나라도 있으면 그 채널은 지령되지 않은 채널이다. 닫으려면 원소가 자기 항목을 말해야 한다(멤버를 더하는 계약 변경).
+- **손 사례(이 꾸러미가 더함, 읽는 시험은 구현 조각).** `fixtures/s15/bundle_e/safe-reply.cases`(`hbs-safe-reply 1`, 스물일곱), `stop-order.cases`(`hbs-session-stop-order 1`, 스물), `session-events.cases`(`hbs-session-events 1`, 열다섯). `reply`, `receive`, `arrive` 줄은 「P3-C2」의 몸 그대로의 JSON이다.

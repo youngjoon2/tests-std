@@ -1,0 +1,392 @@
+hbs-session-stop-order 1
+# Hand cases of what reaches the device, and in which order, when a session's stop, a safe and an
+# IO in flight meet in the adapter runtime (contract change P3-C2A, ADR 0075; hbs_adapter.md,
+# "P3-C2A", rules SO1 to SO9). One device d1 with one endpoint e1 and its channel e1, of the type
+# rig.bus@1 of fixtures/s15/session/pack; no grace is stored. A case is a block of lines, read top
+# to bottom as time goes:
+#   case <name>
+#   plan <item> ...
+#       the stored plan of d1, in its order: session:<session>:<session_id> for a session entry,
+#       verb:<target> for an action entry
+#   holds <session_id> <state>
+#       a session the runtime holds when the case begins
+#   refuses stop <session_id>
+#       the test's device takes all the bytes of the first stop of that session and refuses it
+#       (reason device_rejected, detail `EXAMPLE busy`); the session keeps running
+#   loses stop <session_id>
+#       the first stop of that session fails before its bytes are out (reason io, detail
+#       `EXAMPLE write failed`); the runtime does not know the session's state after it
+#   busy <call> <request>
+#       the IO in flight when the case begins; the test's device does not return from it yet
+#   receive <call> <request>
+#       the host's next message, received while nothing else changes (`-` for a request that has
+#       no call)
+#   eof
+#       the host's end of the connection is closed
+#   returns <call> <result>
+#       the test's device returns from that IO: the event that lets the case go on
+#   cancel <call>
+#       expected: the runtime asks the device's control handle to cancel that call
+#   reach <command>
+#       expected: the next command that reaches the device
+#   reach nothing
+#       expected: no command has reached the device since the line before
+#   answer <call> <answer>
+#       expected: the runtime's next answer to the host
+#   stderr <line>
+#       expected: the next line of the EOF journal (these lines have their own order)
+# request: invoke | session_start <id> | session_update <id> | session_read <id> |
+#          session_stop <id> | safe
+# command: invoke <call> | start <id> | update <id> | read <id> | verb <target> (an action entry
+#          of the plan) | stop <id> (a session's stop, asked by a request or by the plan's session
+#          entry: the line after it tells which)
+# result (what the device gives back): done | failed | done:<state> | failed:<state>
+# answer: done | failed | done <state> | failed <state> | error <kind> |
+#         safe sessions <id>:<commanded>:<state>[:<reason kind>] ... channels <commanded> ...
+#         (the channels are the plan's action entries, in its order)
+# The expected lines after a stimulus hold in their order, and no command reaches the device that
+# is not written. A line that starts with `#` and an empty line belong to no case.
+#
+# The timed cases at the end of the file (rule SO9) say which deadline each entry of a safety run
+# is given. Their clock is the runtime's injected clock in ms: 0 when the run's round begins (the
+# safe is received, or the end of the connection is seen). An entry that does not hang returns at
+# once and the clock stays; the clock moves where a stop hangs (to the deadline that stop was
+# given) and where the run waits for an entry to be due. They add these lines:
+#   channels <channel> ...
+#       the channels of e1 in this case; an item then names its channel:
+#       session:<session>:<session_id>@<channel>, verb:<target>@<channel>
+#   delay <ms>
+#       the start delay stored with every entry of the plan (otherwise 0)
+#   hangs stop <session_id>
+#       the test's device does not end the stop of that session. It returns at the deadline it
+#       was given, the stop not commanded (reason io, detail `EXAMPLE stop not done before its
+#       deadline`), and the runtime does not know the session's state after it
+#   receive - safe <ms>
+#       a safe whose deadline is that many ms after it was received
+#   eof <ms>
+#       the end of the connection; the runtime's EOF deadline is that many ms after it
+#   reach <command> until <ms>
+#       expected: that command reaches the device with that deadline
+#   exit <code>
+#       expected: the code the runtime's serving ends with
+# and an element of the answer's channels may carry its reason kind: <commanded>[:<reason kind>].
+
+# SO1: a stop is an IO of the worker. It waits for the IO in flight and asks for no cancel.
+case a-stop-waits-for-the-io-in-flight
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+busy c1 invoke
+receive c2 session_stop r1
+reach nothing
+returns c1 done
+answer c1 done
+reach stop r1
+returns c2 done:stopped
+answer c2 done stopped
+
+# SO2: of the waiting requests the stops go first, the rest in the order received.
+case a-stop-goes-before-the-other-waiting-requests
+plan session:periodic:r2 session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+holds r2 running
+busy c1 invoke
+receive c2 invoke
+receive c3 session_read r2
+receive c4 session_stop r1
+reach nothing
+returns c1 done
+answer c1 done
+reach stop r1
+returns c4 done:stopped
+answer c4 done stopped
+reach invoke c2
+returns c2 done
+answer c2 done
+reach read r2
+returns c3 done:running
+answer c3 done running
+
+case stops-keep-the-order-received
+plan session:periodic:r2 session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+holds r2 running
+busy c1 invoke
+receive c2 session_stop r2
+receive c3 session_stop r1
+reach nothing
+returns c1 done
+answer c1 done
+reach stop r2
+returns c2 done:stopped
+answer c2 done stopped
+reach stop r1
+returns c3 done:stopped
+answer c3 done stopped
+
+# SO2: a waiting safe goes before a waiting stop. The safe asks the call in flight to end (no
+# grace: at once); the stop did not. SO6: the stop then finds the session stopped and sends
+# nothing.
+case a-waiting-safe-goes-before-a-waiting-stop
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+busy c1 invoke
+receive c2 session_stop r1
+receive - safe
+cancel c1
+reach nothing
+returns c1 failed
+answer c1 failed
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r1:true:stopped channels true true
+reach nothing
+answer c2 done stopped
+
+# SO3: a stop in flight is cancelled as any call is, and the plan's session entry stops the
+# session.
+case a-safe-while-a-stop-is-in-flight
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+busy c1 session_stop r1
+receive - safe
+cancel c1
+reach nothing
+returns c1 failed:unknown
+answer c1 failed unknown
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r1:true:stopped channels true true
+
+# SO6: a stop after a safe answers by what the runtime holds. The session the safe stopped is not
+# stopped again; once its stop is answered the runtime holds it no more.
+case a-stop-after-the-safe-stopped-the-session
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+receive - safe
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r1:true:stopped channels true true
+receive c1 session_stop r1
+reach nothing
+answer c1 done stopped
+receive c2 session_stop r1
+reach nothing
+answer c2 error rejected
+
+case a-stop-after-a-safe-that-could-not-stop-the-session
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+loses stop r1
+receive - safe
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r1:false:unknown:io channels true true
+receive c1 session_stop r1
+reach stop r1
+returns c1 done:stopped
+answer c1 done stopped
+
+case a-stop-after-the-safe-of-a-session-that-ended-by-itself
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 finished
+receive - safe
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r1:false:finished channels true true
+receive c1 session_stop r1
+reach nothing
+answer c1 done finished
+
+# SO4: a start received before the answer of the device's safe was written is not carried out.
+# SO5: a waiting start is in no table, so its session entry sends nothing and says unknown.
+case a-start-the-safe-overtook
+plan session:profile:r2 session:periodic:r1 verb:replay_abort verb:bus_off
+holds r1 running
+busy c1 invoke
+receive c2 session_start r2
+receive - safe
+cancel c1
+reach nothing
+returns c1 failed
+answer c1 failed
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r2:false:unknown r1:true:stopped channels true true
+reach nothing
+answer c2 error not_sent
+
+# SO4: so is an update, also when the safe could not stop the session it would have changed.
+case an-update-the-safe-overtook
+plan session:periodic:r1 verb:bus_off
+holds r1 running
+refuses stop r1
+busy c1 invoke
+receive c2 session_update r1
+receive - safe
+cancel c1
+reach nothing
+returns c1 failed
+answer c1 failed
+reach stop r1
+reach verb bus_off
+answer - safe sessions r1:true:running:device_rejected channels true
+reach nothing
+answer c2 error not_sent
+
+# SO4: a read the safe overtook is carried out: it only observes.
+case a-read-the-safe-overtook
+plan session:periodic:r1 verb:bus_off
+holds r1 running
+refuses stop r1
+busy c1 invoke
+receive c2 session_read r1
+receive - safe
+cancel c1
+reach nothing
+returns c1 failed
+answer c1 failed
+reach stop r1
+reach verb bus_off
+answer - safe sessions r1:true:running:device_rejected channels true
+reach read r1
+returns c2 done:running
+answer c2 done running
+
+# SO4: a start received after the safe's answer was written is a start as any other.
+case a-start-after-the-safe-was-answered
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+receive - safe
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+answer - safe sessions r1:true:stopped channels true true
+receive c1 session_start r2
+reach start r2
+returns c1 done:running
+answer c1 done running
+
+# SO4, SO5: a stop handled before the start of its own session finds no such session, and that
+# start is not carried out.
+case a-stop-that-overtakes-its-own-start
+plan session:profile:r2 verb:replay_abort verb:bus_off
+busy c1 invoke
+receive c2 session_start r2
+receive c3 session_stop r2
+reach nothing
+returns c1 done
+answer c1 done
+reach nothing
+answer c3 error rejected
+answer c2 error not_sent
+
+# SO7: at the end of the connection the waiting stop is not carried out as a request. The stored
+# plan runs once and its session entry stops the session. What the runtime still answers after
+# the end is not part of the case.
+case the-end-of-the-connection-with-a-stop-waiting
+plan session:profile:r1 verb:replay_abort verb:bus_off
+holds r1 running
+busy c1 invoke
+receive c2 session_stop r1
+eof
+cancel c1
+reach nothing
+returns c1 failed
+reach stop r1
+reach verb replay_abort
+reach verb bus_off
+stderr hbs-adapter: eof-safe d1 1 session r1 stopped
+stderr hbs-adapter: eof-safe d1 2 replay_abort commanded
+stderr hbs-adapter: eof-safe d1 3 bus_off commanded
+stderr hbs-adapter: eof-safe end
+
+# SO9: a session entry is given the run's remaining time divided by the entries not yet tried
+# (session and action entries alike, this one included). An action entry is given the remaining
+# time, as before. So a session that does not stop leaves the channels their time: of 3000 ms and
+# three entries the stop gets 1000 ms, and both verbs are sent with the rest.
+case a-session-that-does-not-stop-leaves-the-channels-their-time
+channels 1 2
+plan session:periodic:r1@1 verb:off@1 verb:off@2
+holds r1 running
+hangs stop r1
+receive - safe 3000
+reach stop r1 until 1000
+reach verb off@1 until 3000
+reach verb off@2 until 3000
+answer - safe sessions r1:false:unknown:io channels true true
+
+# The same plan at the end of the connection, with an EOF deadline of 4500 ms. The run ends
+# before its deadline: not every entry was commanded (code 71), and the channels were.
+case a-session-that-does-not-stop-at-the-end-of-the-connection
+channels 1 2
+plan session:periodic:r1@1 verb:off@1 verb:off@2
+holds r1 running
+hangs stop r1
+eof 4500
+reach stop r1 until 1500
+reach verb off@1 until 4500
+reach verb off@2 until 4500
+stderr hbs-adapter: eof-safe d1 1 session r1 not commanded (io): EXAMPLE stop not done before its deadline
+stderr hbs-adapter: eof-safe d1 2 off commanded
+stderr hbs-adapter: eof-safe d1 3 off commanded
+stderr hbs-adapter: eof-safe end
+exit 71
+
+# The share is counted again at each session entry: 4000 / 4, then the 3000 left / 3.
+case two-sessions-that-do-not-stop
+channels 1 2
+plan session:periodic:r2@1 session:periodic:r1@2 verb:off@1 verb:off@2
+holds r1 running
+holds r2 running
+hangs stop r2
+hangs stop r1
+receive - safe 4000
+reach stop r2 until 1000
+reach stop r1 until 2000
+reach verb off@1 until 4000
+reach verb off@2 until 4000
+answer - safe sessions r2:false:unknown:io r1:false:unknown:io channels true true
+
+# What a session entry does not use stays with the run: r2 stops at once, so r1 is given a third
+# of all 6000 ms.
+case a-share-that-is-not-used-stays-with-the-run
+channels 1 2
+plan session:periodic:r2@1 session:periodic:r1@2 verb:off@1 verb:off@2
+holds r1 running
+holds r2 running
+hangs stop r1
+receive - safe 6000
+reach stop r2 until 1500
+reach stop r1 until 2000
+reach verb off@1 until 6000
+reach verb off@2 until 6000
+answer - safe sessions r2:true:stopped r1:false:unknown:io channels true true
+
+# Very little time: the share is given as it is, however short. No floor is made up.
+case a-short-share-is-given-as-it-is
+channels 1 2
+plan session:periodic:r1@1 verb:off@1 verb:off@2
+holds r1 running
+hangs stop r1
+receive - safe 3
+reach stop r1 until 1
+reach verb off@1 until 3
+reach verb off@2 until 3
+answer - safe sessions r1:false:unknown:io channels true true
+
+# No time: the entries are due 1000 ms after the round begins and the safe's deadline is 500 ms.
+# The run waits to the deadline; a share of nothing starts nothing, as an action entry after the
+# deadline starts nothing. The session stays what the runtime holds it to be.
+case nothing-is-started-without-time
+channels 1 2
+delay 1000
+plan session:periodic:r1@1 verb:off@1 verb:off@2
+holds r1 running
+receive - safe 500
+reach nothing
+answer - safe sessions r1:false:running:io channels false:io false:io

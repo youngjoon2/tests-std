@@ -1974,3 +1974,11 @@ impl World {
 - **`device.invoke`.** `artifact_dir`이 있으면 `rejected`다(쌍둥이는 아티팩트를 만들지 않는다). 인자에 비밀의 표지가 있으면 `rejected`다(「P3-C1」의 「그 인자가 있는지만 본다」는 뒤의 조각이다).
 - 어느 거절도 세계, 시각, 저장된 계획을 바꾸지 않는다.
 - **시험.** `tests/bundle_e`의 `every_request_of_a_session_is_refused`, `a_safe_plan_that_stops_a_session_is_refused_and_the_stored_plan_stays`, `a_call_with_a_folder_or_a_marker_is_refused_and_nothing_is_done`.
+
+## P3-C2A · 시뮬레이터 호스트의 안전의 답, 요청의 차례, 세션 사건 (계약 변경 P3-C2A, ADR 0075)
+
+[ADR 0075](../adr/0075-session-stop-safety.md)의 시뮬레이터 호스트(`hbs_simhost`) 몫이다. 세계(`hbs_sim`)의 뜻은 바뀌지 않는다. 계약만 있고 구현은 시뮬레이터 호스트의 조각이다.
+
+- **안전의 답.** `device.safe`의 답의 `channels`는 지금처럼 저장한 계획의 동작 항목마다 원소 하나이고 계획 차례다(30.2절). 한 채널에 동작 항목이 여럿이면 그 채널을 항목 수만큼 든다. 받는 쪽의 규칙은 `hbs_cli.md`의 「P3-C2A」다.
+- **요청의 차례.** 받은 차례대로 하나씩 답한다(H10 그대로). 진행 중인 IO가 없으므로 제품 어댑터의 고르는 차례와 앞질린 요청의 규칙(`hbs_adapter.md`의 SO2, SO4)이 걸릴 자리가 없다. `device.safe`가 멈춘 세션의 `device.session_stop`은 세계의 답 그대로 `done`과 `stopped`다. 가상 시간에서는 세션 항목의 몫(SO9)도 걸릴 자리가 없다.
+- **세션 사건.** 한 세션의 사건은 하나이고(`hbs_link.md`의 「P3-C2A」의 SE1) V7과 V8은 그대로다. 이 호스트는 그 순간의 사건을 답 앞에 하나씩, 앞의 쓰기가 끝난 뒤 쓴다: 한 순간에 끝난 세션이 여럿이어도 보내는 큐의 넘침으로 끝나지 않는다.

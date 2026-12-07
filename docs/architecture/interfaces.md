@@ -284,6 +284,21 @@
 - 계약 변경 UXR-C4가 글을 두지 않은 크레이트(`hbs_workspace`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_monitor`, `hbs_view_source`, `hbs_view_settings`, `hbs_runs`, `hbs_keymap`, `hbs_machine_store`, `hbs_cli`, `hbs_assist`, `hbs_schema`, `hbstudio`)의 글은 그 일을 맡은 구현 꾸러미가 각 문서의 「꾸러미 UXR-W3…」와 「꾸러미 UXR-T1」 절에 썼다(UXR-T2의 몫은 그 절들 안에 적었다).
 - 3.14절의 구현 꾸러미(P3-N2, P3-N3, P3-N4, P3-N6)와 같은 크레이트를 고쳤다. 그 꾸러미들은 물결 3이 든 main에서 시작한다. P3-C4(제어 통로, 비밀 저장소, `ux.md` 3절의 낱말)가 민감한 값의 표지를 정하면 멈춘 자리의 이름의 `sensitive`도 그 낱말을 쓴다.
 
+### 3.16 3단계 계약 2의 보완: 세션을 멈추는 안전의 빈자리 ([ADR 0075](../adr/0075-session-stop-safety.md))
+
+새 번호 없이 3.14절을 넓힌다. 계약은 계약 변경 꾸러미 P3-C2A가 썼다(문서와 손 기준만). `PROTOCOL`(1), 묶음 A~E의 바이트, 「P3-C2」의 손 기준, `RECORD_VERSION`은 그대로다. 규칙마다 주인 문서가 하나이고 나머지는 그것을 가리킨다. 구현은 3단계의 다음 조각(시뮬레이터 호스트, 엔진, 어댑터와 링크)이다.
+
+| 넓히는 계약 | 무엇 | 주인 문서 |
+|---|---|---|
+| 21, 32b | 한 채널에 동작 항목이 여럿인 계획의 `device.safe` 답을 저장한 계획에 대어 받는다(SR) | [hbs_cli.md](../interfaces/hbs_cli.md)의 「P3-C2A」 |
+| 21, 32a | 엔진이 한 채널의 원소들을 가장 나쁜 원소로 접는다. 확인 읽기가 읽지 않는 항목이 있는 채널은 `confirmed`가 되지 않는다 | [hbs_engine.md](../interfaces/hbs_engine.md)의 「P3-C2A」 |
+| 34r | 세션의 정지와 안전화와 진행 중인 IO의 차례, 앞질린 시작과 갱신, 안전 뒤의 정지, 저장 계획의 세션 항목의 몫(SO) | [hbs_adapter.md](../interfaces/hbs_adapter.md)의 「P3-C2A」 |
+| 32b, 20 | 한 세션에 사건 하나, 제 자리가 있는 받는 칸, 한 연결의 세션 수의 상한(SE). `hbs_rpc`의 받는 쪽 분류의 넷째 갈래 | [hbs_link.md](../interfaces/hbs_link.md)와 [hbs_rpc.md](../interfaces/hbs_rpc.md)의 「P3-C2A」 |
+
+- 가리키는 글: [hbs_wire.md](../interfaces/hbs_wire.md)(바이트는 그대로, 이름 붙은 한계 L-SAFE-FOLD), [hbs_record.md](../interfaces/hbs_record.md)(`safe` 줄, 「세션 끝」의 규칙의 글), [hbs_sim.md](../interfaces/hbs_sim.md)의 「P3-C2A」.
+- 손 사례는 `fixtures/s15/bundle_e/`의 `safe-reply.cases`, `stop-order.cases`, `session-events.cases`다.
+- 앞 동작의 바뀜 둘: 세션 없이도 한 채널에 동작 항목이 둘인 계획(안전 위치의 동작과 다른 놓는 동작)의 안전 결과가 `unknown`에서 그 채널의 나쁜 쪽으로 바뀐다. 한 세션의 사건은 하나다.
+
 ## 4. 유지한 계약의 보장
 
 피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 3단계 끝에 지웠다(원천은 태그 `pre-pivot`). 6단계가 가져온 셋은 3장의 새 계약으로 다시 썼다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.
