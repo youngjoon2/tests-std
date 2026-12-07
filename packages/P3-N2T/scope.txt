@@ -1,0 +1,6 @@
+# P3-N2T: the twin's sessions and aggregate primitives (first part of P3-N2)
+base b9279673f28e7ded7e8095cca661fd814b921c6e
+path crates/hbs_sim/**
+path docs/interfaces/hbs_sim.md
+crate hbs_sim
+crate hbs_simhost
