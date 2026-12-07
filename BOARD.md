@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@14f634db(UXR 물결 3의 코드 모두, 전체 gate PASS 12.2분, push함) | 도는 것: GATE-BUILD g2(진단), P3-N3W n1(전송 묶음 E의 코덱)(Opus). P3-N2T와 P3-N2K는 병합됨. UXR-DOC3과 TEST-STORE는 병합됨(전체 gate 전). 다음: 별도 검토와 병합, 소유자 확인(ACC-7.39, ACC-7.51), 3단계 큐(P3-N2…, E-2…)
+updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@14f634db(UXR 물결 3의 코드 모두, 전체 gate PASS 12.2분, push함) | 도는 것: GATE-BUILD g2(진단), (Opus). P3-N2T, P3-N2K, P3-N3W는 병합됨. UXR-DOC3과 TEST-STORE는 병합됨(전체 gate 전). 다음: 별도 검토와 병합, 소유자 확인(ACC-7.39, ACC-7.51), 3단계 큐(P3-N2…, E-2…)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
