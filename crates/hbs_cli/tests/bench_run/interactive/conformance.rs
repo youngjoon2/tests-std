@@ -319,9 +319,7 @@ fn a_session_ended_during_a_conformance_test_ends_before_the_test() {
     assert_eq!(busy.data.kind, Known::Known(c::ErrorKind::Busy));
     let shutdown = client.refused(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(shutdown.data.kind, Known::Known(c::ErrorKind::Busy));
-    // Closes the input and waits until the engine and every process it started have ended by
-    // themselves (`Started::finish`): no driver or simulator of the cut test is left running.
-    // Nothing was held: the session is closed.
+    // Closes the input and waits for the engine's end. Nothing was held: the session is closed.
     assert_eq!(client.child.finish().exit_code, Some(0));
     assert!(
         !case.root.as_path().join("conformance.json").exists(),
@@ -342,6 +340,52 @@ fn a_session_ended_during_a_conformance_test_ends_before_the_test() {
     assert_ne!(safing.data.kind, Known::Known(c::ErrorKind::Busy));
     let _: c::ShutdownAccepted = next.ok(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(next.child.finish().exit_code, Some(0));
+}
+
+/// Fix round 1, L1: the programs of a conformance test cut by the session's end. The simulator is
+/// the replay peer, which takes `initialize` and answers nothing: the product driver has opened
+/// its tunnel and both run when the control ends. `Started::finish` fails unless the engine and
+/// every process it started end by themselves; then neither program's file is in use. Catches a
+/// driver or a simulator that outlives the engine that left its test.
+#[test]
+fn the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too() {
+    if support::supervised_alone(
+        "bench_run::interactive::conformance::the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too",
+    ) {
+        return;
+    }
+    let case = installed();
+    let simulator = case.install.sim_host();
+    fs::copy(support::built("hbs-peer.exe"), simulator).unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(simulator),
+        "hbs-transcript 1 a simulator that answers nothing\n! hold\n",
+    )
+    .unwrap();
+    let folder = pack(&case, "templates/ascii_relay");
+    let mut client = Client::open(&case.folder);
+    let seen: c::PackReport = client.ok(
+        c::Method::ManagePack,
+        &ask(c::PackOperation::Inspect, &folder, None),
+    );
+    client.send(
+        c::Method::ManagePack,
+        &ask(c::PackOperation::Test, &folder, Some(seen.pin)),
+    );
+    client.journal_line(
+        &hbs_testkit::peer::journal_path(simulator),
+        "initialize",
+        |line| super::opening::method_of(line) == Some(hbs_wire::device::Method::Initialize),
+    );
+    let programs = [case.install.driver_std(), simulator];
+    let free = |program: &Path| fs::OpenOptions::new().write(true).open(program).is_ok();
+    for program in programs {
+        assert!(!free(program), "not running: {}", program.display());
+    }
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    for program in programs {
+        assert!(free(program), "still running: {}", program.display());
+    }
 }
 
 /// Fix round 1, F2 (acceptance 2): what the app's conformance test opens. The driver of the test
