@@ -5,10 +5,9 @@
 //!
 //! Every case runs the real `hbs.exe` cargo built, in its case folder, with nothing on stdin
 //! unless the case gives it. No path opens a device, a port or the network, starts an AI agent
-//! or writes this PC's store: each refusal is met before any of them (a file that is not there or
+//! or writes the PC store: each refusal is met before any of them (a file that is not there or
 //! not of its form, a pack folder that does not decode, a stated digest that differs, a usage
-//! error where the command reaches nothing else without equipment). A real `hbs.exe` reads this
-//! PC's user pack place, so it is held to be empty first, as every process test does.
+//! error where the command reaches nothing else without equipment).
 //!
 //! The detector ([`english_prose`]) is the conventions' rule written out by hand: on each line
 //! it drops everything after `원문:`, the spans in backticks, double quotes, single quotes and
@@ -143,7 +142,6 @@ fn at(path: &Path) -> OsString {
 
 /// `hbs.exe --lang ko <args>` in `case` with `stdin`.
 fn korean(case: &Path, args: &[OsString], stdin: &[u8]) -> Bounded {
-    support::assert_user_place_holds_nothing();
     run_bounded(hbs(), &support::korean_args(args), case, stdin, PROGRAM)
 }
 

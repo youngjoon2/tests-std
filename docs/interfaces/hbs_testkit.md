@@ -2,7 +2,7 @@
 
 계약 47의 설명 문서다. 코드는 `crates/hbs_testkit/`에 있다.
 
-- 크레이트: `hbs_testkit`. 개발 전용 계층이다. 다른 크레이트는 dev 의존으로만 쓴다. `hbs_` 크레이트에도 외부 크레이트에도 의존하지 않는다. 정책의 `spawn` 집합에 있어 프로세스를 띄우고, 외부 함수(kernel32)를 선언한다. 3단계 넓힘의 루프백 상대와 `! grip port`는 `std::net`으로 127.0.0.1에만 묶는다(정책 `device` 규칙의 이 크레이트 예외, TS-6. 12절).
+- 크레이트: `hbs_testkit`. 개발 전용 계층이다. 다른 크레이트는 dev 의존으로만 쓴다. `hbs_` 크레이트에도 외부 크레이트에도 의존하지 않는다. 정책의 `spawn` 집합에 있어 프로세스를 띄우고, 외부 함수(kernel32, 20절의 shell32와 ole32)를 선언한다. 3단계 넓힘의 루프백 상대와 `! grip port`는 `std::net`으로 127.0.0.1에만 묶는다(정책 `device` 규칙의 이 크레이트 예외, TS-6. 12절).
 - 대상: 라이브러리 하나와 실행 파일 `hbs-peer`(`hbs-peer.exe`) 하나.
 - 하는 일: 자식 프로세스를 기다리는 시험을 한도 안에 가두고, 시험이 띄운 프로세스를 남기지 않는다(TS-11). 시험 폴더를 배타적으로 만든다(TS-12). 기준 대화록을 코덱 없이 원문 줄로 되돌려주는 상대가 있다(설계 11장 규칙 5). 3단계에는 그 상대의 결함 지시, 127.0.0.1 루프백 상대, 뿌리만 끝내는 도우미가 더해진다(12절).
 - 상태: 동작한다. 계약을 병합할 때 동작하는 코드와 그 시험이 함께 들어갔다(꾸러미 S1-C 결정 2절 8번). 1단계의 프로세스 시험이 이 감독기 아래에서 돈다. 이 문서에는 "이 단계에 없음"을 돌려주는 자리가 없다. 3단계 넓힘(12절)도 S3-F1이 구현했다: 새 지시 일곱, 루프백 상대, 뿌리만 끝내는 도우미가 계약대로 동작한다(12.1절).
@@ -46,6 +46,10 @@ pub fn start_unread_stdout(program: &Path, args: &[OsString], cwd: &Path, limits
 pub fn hold_member(root: u32) -> HeldMember; // 19절(SIM-REAP)
 
 pub fn scratch_dir(prefix: &str) -> PathBuf;
+
+pub fn in_worker() -> bool; // 20절(TEST-STORE)
+pub fn user_folder() -> PathBuf; // 20절
+pub fn user_environment() -> Vec<(OsString, OsString)>; // 20절
 
 pub mod peer {
     pub const SCRIPT_SUFFIX: &str = ".script";
@@ -108,8 +112,8 @@ fn launches_a_peer() {
 시험 프로세스에서 부르면 이렇게 한다.
 
 1. 부른 스레드의 이름이 `test_name`과 같은지 본다. 다르면 아무것도 띄우지 않고 panic한다(두 이름을 적는다). 맞으면 이 시험 프로세스의 공유 차례를 받는다(18절. 혼자 도는 사례가 기다리거나 도는 동안 기다린다). 차례는 사례가 끝나거나 panic할 때 돌려준다.
-2. `scratch_dir("case")`로 사례 폴더를 만든다.
-3. 같은 시험 실행 파일을 다시 띄운다. 인자는 `--exact <test_name> --nocapture --test-threads=1 --skip "hbs-testkit worker <test_name>"`이다. 마지막 `--skip` 값은 작업자 표식이고, 공백이 있어 어떤 시험 이름과도 맞지 않는다. 작업 폴더는 사례 폴더, stdin은 파이프, stdout과 stderr는 사례 폴더의 파일이다. 콘솔 창은 없다. 환경은 시험 프로세스의 것을 물려받는다.
+2. `scratch_dir("case")`로 사례 폴더를, `scratch_dir("user")`로 사용자 폴더를 만든다(20절).
+3. 같은 시험 실행 파일을 다시 띄운다. 인자는 `--exact <test_name> --nocapture --test-threads=1 --skip "hbs-testkit worker <test_name>"`이다. 마지막 `--skip` 값은 작업자 표식이고, 공백이 있어 어떤 시험 이름과도 맞지 않는다. 작업 폴더는 사례 폴더, stdin은 파이프, stdout과 stderr는 사례 폴더의 파일이다. 콘솔 창은 없다. 환경은 시험 프로세스의 것을 물려받고 `USERPROFILE`만 사용자 폴더다(20절).
 4. 작업자를 Job 하나에 넣는다. 그 Job은 마지막 핸들이 닫히면 구성원을 모두 끝낸다(`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`). 감독하는 시험 프로세스가 어떤 이유로 끝나도 작업자의 트리가 같이 끝난다. 넣기에 실패하면 아직 장벽 앞에 있는 작업자를 끝내고 panic한다.
 5. stdin에 장벽 바이트 `1`을 쓰고 파이프를 닫는다. 작업자는 이 바이트를 읽기 전에는 아무것도 띄울 수 없으므로, 작업자가 띄우는 모든 것은 처음부터 Job의 구성원이다.
 6. 작업자가 끝나기를 `limits.case`까지 기다린다. 시간은 장벽을 연 때부터 잰다.
@@ -121,9 +125,9 @@ fn launches_a_peer() {
 
    빈 목록만으로는 모자라다. 끝난 구성원은 핸들이 닫히기 전에 목록에서 빠진다(1절). Windows는 프로세스가 연 핸들을 모두 닫은 뒤에 프로세스 객체를 신호한다. 그래서 거두기가 끝나면 거두기가 끝낸 프로세스는 핸들을 모두 닫았고, 그것들이 쥐었던 파일과 폴더를 곧바로 열고, 쓰고, 지울 수 있다. 완료 알림과 `TerminateJobObject`는 쓰지 않는다. 거둔 프로세스의 종료 코드는 99다.
 8. 순서대로 확인하고 처음 어긋난 것에서 panic한다: Job이 한도 안에 비었다, 작업자가 사례 한도 안에 끝났다, 종료 코드가 0이다, 작업자가 정확히 `test_name`에 들어갔다는 기록이 있다.
-9. 모두 맞으면 사례 폴더를 지우고 `Role::Supervisor`를 돌려준다. 시험은 곧 돌아간다. 폴더를 지우지 못하면 panic한다.
+9. 모두 맞으면 사용자 폴더와 사례 폴더를 지우고 `Role::Supervisor`를 돌려준다. 시험은 곧 돌아간다. 폴더를 지우지 못하면 panic한다.
 
-panic 문구는 첫 줄에 `supervised test <이름>: <문제>`를 적고, 이어서 무엇을 기다렸는지(작업자의 종료와 사례 한도, 트리가 비는 것과 거두기 한도), 사례와 거두기 각각의 결과와 걸린 시간, 작업자의 종료 코드, 장벽, 들어간 시험, 남겨 둔 사례 폴더의 경로, 작업자 stdout과 stderr의 마지막 64 KiB를 적는다. 문제 문구는 다음 넷 가운데 하나다.
+panic 문구는 첫 줄에 `supervised test <이름>: <문제>`를 적고, 이어서 무엇을 기다렸는지(작업자의 종료와 사례 한도, 트리가 비는 것과 거두기 한도), 사례와 거두기 각각의 결과와 걸린 시간, 작업자의 종료 코드, 장벽, 들어간 시험, 남겨 둔 사례 폴더와 사용자 폴더의 경로, 작업자 stdout과 stderr의 마지막 64 KiB를 적는다. 문제 문구는 다음 넷 가운데 하나다.
 
 | 문제 | 언제 |
 |---|---|
@@ -136,7 +140,7 @@ panic 문구는 첫 줄에 `supervised test <이름>: <문제>`를 적고, 이�
 
 ### 3.3 작업자 쪽
 
-작업자 표식이 `test_name`의 것이면 `supervise`는 장벽 바이트를 정확히 하나 읽는다. 그 바이트가 `1`이 아니거나 stdin이 먼저 끝나면 panic한다. 그다음 들어간 시험의 이름(부른 스레드의 이름)을 사례 폴더에 배타적으로 기록하고 `Role::Worker`를 돌려준다. 그 뒤 작업자의 stdin은 끝(EOF)이다.
+작업자 표식이 `test_name`의 것이면 `supervise`는 장벽 바이트를 정확히 하나 읽는다. 그 바이트가 `1`이 아니거나 stdin이 먼저 끝나면 panic한다. 그다음 Windows가 주는 로컬 앱 자료 폴더가 자기 사용자 폴더의 것인지 보고, 아니면 panic한다(20절). 그다음 들어간 시험의 이름(부른 스레드의 이름)을 사례 폴더에 배타적으로 기록하고 `Role::Worker`를 돌려준다. 그 뒤 작업자의 stdin은 끝(EOF)이다.
 
 - 작업자의 작업 폴더는 사례 폴더다. 사례가 통과하면 감독 쪽이 지운다. 작업자가 거기에 둔 파일도 같이 지워진다.
 - 작업자에서 다른 이름으로 `supervise`를 부르면 panic한다. 작업자는 자기 시험만 감독한다.
@@ -240,7 +244,7 @@ panic 문구는 첫 줄에 `run_bounded(<프로그램>): <문제>`를 적고, �
 - `run_bounded`가 출력을 흘려준다. 끝난 뒤 한 번에 돌려준다.
 - `run_bounded`가 프로그램이 남긴 프로세스를 알린다. 끝내기만 한다. 자식이 스스로 끝났는지는 시험이 따로 보인다(예: 기록의 `fault` 줄, 상대의 종료 코드).
 - 스스로 끝난 자손의 핸들도 돌아올 때 닫혔다. 거두기는 목록에서 본 구성원만 잡아 기다린다. 거두기가 잡기 전에 스스로 끝나기 시작해 목록에서 빠진 자손(예: 프로그램이 끝난 뒤의 `conhost.exe`)은 기다리지 않는다. 그런 자손이 쥐었던 파일이 필요한 시험은 그 자손의 끝남을 따로 기다린다.
-- 자식의 환경이 비어 있다. 시험 프로세스의 환경을 물려받는다. 제품은 환경 변수를 읽지 않는다.
+- 자식의 환경이 비어 있다. 작업자의 환경을 물려받는다(시험 프로세스의 것에 `USERPROFILE`만 다르다, 20절). 제품은 환경 변수를 읽지 않는다.
 - 재생 상대가 무언가를 확인한다. 받은 줄을 대본과 견주지 않고 JSON을 모른다.
 - 거둔 프로세스의 종료 코드 99, 상대의 고정 코드 90~92에 이 문서 밖의 뜻이 있다.
 - 3단계 넓힘의 가정 금지는 12.7절이다.
@@ -657,3 +661,21 @@ impl HeldMember { pub fn release(self); }
 - 손대는 프로세스는 자기가 만든 하나뿐이다. `root`는 부모로 이름 붙이려고만 연다.
 - 근거: Microsoft Learn `UpdateProcThreadAttribute`(부모의 Job을 물려받는다), `Debugging Events`, `DebugActiveProcessStop`(만든 스레드에서 부른다). 끝낸 프로세스의 신호가 놓기 전에는 나지 않는 것은 문서가 아니라 아래 시험의 관찰이다.
 - 시험(`src/held.rs`): `a_held_member_ends_only_once_it_is_released_or_dropped`, `outside_a_worker_it_refuses_to_start_anything`. 쓰는 곳: `hbs_rpc`의 `tests/transport/safe_eof.rs`, `hbs_cli`의 `session::reap_tests`와 `bench::reap`.
+
+## 20. 작업자의 사용자 폴더 (꾸러미 TEST-STORE)
+
+시험이 띄우는 프로그램의 앱 자료가 그 PC를 쓰는 사람의 것이 아니게 한다. 제품의 실행 파일은 그대로다: 프로그램이 Windows에 묻는 폴더(`SHGetKnownFolderPath`)의 답이 작업자마다 다르다.
+
+```rust
+pub fn in_worker() -> bool;
+pub fn user_folder() -> PathBuf;
+pub fn user_environment() -> Vec<(OsString, OsString)>;
+```
+
+- **폴더.** 감독 쪽이 사례마다 `target\testkit\user-<pid>-<n>`을 만들고 그 안에 `AppData\Local`과 `AppData\Roaming`을 둔다. 작업자의 `USERPROFILE`이 그 폴더다. Windows는 로컬·로밍 앱 자료 폴더를 프로세스의 `USERPROFILE`에서 만든다. 그래서 작업자와, 환경을 물려받은 모든 자손이 그 안의 `AppData`를 받는다. 처음에는 비어 있다.
+- **확인.** Windows의 그 동작은 문서에 없다(확인한 판: Windows 11 빌드 26200. 변수와 근거는 `src/user.rs`의 `VARIABLE` 한 곳에 둔다, `quality-rules.md` ST-7). 그래서 작업자는 시험 본문 앞에서 로컬 앱 자료 폴더를 직접 묻고, 답이 자기 사용자 폴더의 `AppData\Local`이 아니면 panic한다. 시험은 돌지 않고 아무것도 뜨지 않는다. 사용자 폴더에 그 폴더가 없으면 Windows의 호출이 실패하고 다른 폴더로 대신하지 않는다.
+- **로밍은 확인하지 않는다.** 회사 PC에서는 로밍 폴더를 정책이 다른 곳에 둘 수 있다. 시험이 띄우는 실행 파일 가운데 로밍 폴더를 여는 것은 없다(`hbs.exe`는 경로만 얻는다).
+- `user_folder()`는 그 폴더, `in_worker()`는 감독된 작업자인지다. `user_folder()`와 `user_environment()`는 작업자 밖에서 panic한다: 거기서는 앱 자료가 그 PC를 쓰는 사람의 것이다.
+- **환경을 손으로 적는 자식.** 환경을 비우고 띄운 프로세스는 `USERPROFILE`이 없어 그 PC를 쓰는 사람의 폴더를 받는다. 그런 자식에는 `user_environment()`의 변수를 준다.
+- 시험(`src/user.rs`): `a_worker_and_what_it_starts_have_their_app_data_under_target`, `a_worker_whose_app_data_is_not_its_own_runs_no_test`, `another_folder_than_the_workers_own_is_refused`, `outside_a_worker_there_is_no_user_folder`. 문 닫힌 시험: `asking_program`, `passed_worker`.
+- 쓰는 곳: `hbs_cli`의 `tests/support`(`environment`, `app_folders`), `hbs_engine_client`의 `tests/real`, `hbstudio`의 `tests/support/engine.rs`.

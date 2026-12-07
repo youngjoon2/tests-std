@@ -50,7 +50,6 @@ fn the_hand_suite_runs_through_engine_control_to_its_record() {
     if support::supervised("suites::the_hand_suite_runs_through_engine_control_to_its_record") {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let exe = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let project = support::project(&folder.join("project"));

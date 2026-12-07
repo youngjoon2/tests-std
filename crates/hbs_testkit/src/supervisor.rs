@@ -10,6 +10,7 @@ use crate::{
     job::Job,
     scratch,
     turns::{Sharing, TURNS},
+    user,
 };
 use std::{
     fs::{self, File},
@@ -41,8 +42,8 @@ pub enum Role {
 
 /// libtest `--skip` value that marks a worker; the test name follows it. The spaces keep it
 /// from matching any test name, so the filter is inert.
-const WORKER_MARKER: &str = "hbs-testkit worker ";
-const BARRIER: u8 = 1;
+pub(crate) const WORKER_MARKER: &str = "hbs-testkit worker ";
+pub(crate) const BARRIER: u8 = 1;
 /// Files of a case folder. The worker's working folder is the case folder.
 const ENTRY_FILE: &str = "testkit-worker.entered";
 const STDOUT_FILE: &str = "testkit-worker.stdout";
@@ -73,14 +74,16 @@ static ENTERED: AtomicBool = AtomicBool::new(false);
 /// ```
 ///
 /// In the test process it runs the same test executable again for exactly `test_name`, with its
-/// working folder set to a new case folder under `target\testkit\`, assigns it to a job that
-/// ends every member when closed, and only then releases it through a one-byte stdin barrier.
+/// working folder set to a new case folder under `target\testkit\` and its `USERPROFILE` to a new
+/// user folder there ([`crate::user_folder`]: the app data of what the test starts is a test's,
+/// never that of the person at this PC), assigns it to a job that ends every member when closed,
+/// and only then releases it through a one-byte stdin barrier.
 /// It waits for the worker up to `limits.case`, ends whatever is left in the job (on success
 /// too) within `limits.reap`, and returns [`Role::Supervisor`] when the worker exited with 0
-/// after entering exactly `test_name`. The case folder is removed then.
+/// after entering exactly `test_name`. The case folder and the user folder are removed then.
 ///
-/// In the worker it waits for the barrier, records the test it entered and returns
-/// [`Role::Worker`].
+/// In the worker it waits for the barrier, sees that Windows forms the app data folders in that
+/// user folder, records the test it entered and returns [`Role::Worker`].
 ///
 /// The case takes a shared turn of the test process first: it runs beside the other cases
 /// supervised with `supervise`, and waits while a case supervised with [`supervise_alone`] waits
@@ -131,14 +134,16 @@ fn supervise_with(test_name: &str, limits: Limits, sharing: Sharing) -> Role {
             check_calling_test(called, test_name);
             let _turn = TURNS.take(test_name, sharing);
             let case = scratch::scratch_dir("case");
-            run_case(test_name, limits, &case);
+            let user = scratch::scratch_dir("user");
+            run_case(test_name, limits, &case, &user);
             Role::Supervisor
         }
     }
 }
 
-/// True in a worker that passed the barrier: its job owns whatever it starts.
-pub(crate) fn in_worker() -> bool {
+/// True in a worker that passed the barrier: its job owns whatever it starts, and the app data of
+/// whatever it starts is in its own [`crate::user_folder`].
+pub fn in_worker() -> bool {
     ENTERED.load(Ordering::SeqCst)
 }
 
@@ -179,6 +184,7 @@ fn enter_worker(called: &str, test_name: &str) {
             panic!("worker of {test_name}: the supervisor did not release the barrier: {error}")
         }
     }
+    user::check(test_name);
     let entered = std::thread::current()
         .name()
         .unwrap_or("<unnamed thread>")
@@ -191,9 +197,11 @@ fn enter_worker(called: &str, test_name: &str) {
     ENTERED.store(true, Ordering::SeqCst);
 }
 
-/// The worker launch, wait, reap and checks of one case, in the given (new, empty) case folder.
-/// On success the folder is removed; on failure it is kept and named in the message.
-pub(crate) fn run_case(test_name: &str, limits: Limits, case: &Path) {
+/// The worker launch, wait, reap and checks of one case, in the given (new, empty) case folder
+/// and user folder. On success both are removed; on failure they are kept and named in the
+/// message.
+pub(crate) fn run_case(test_name: &str, limits: Limits, case: &Path, user: &Path) {
+    user::prepare(test_name, user);
     let stdout_path = case.join(STDOUT_FILE);
     let stderr_path = case.join(STDERR_FILE);
     let stdout = create_case_file(test_name, &stdout_path);
@@ -218,6 +226,7 @@ pub(crate) fn run_case(test_name: &str, limits: Limits, case: &Path) {
         ])
         .arg(format!("{WORKER_MARKER}{test_name}"))
         .current_dir(case)
+        .env(user::VARIABLE, user)
         .stdin(Stdio::piped())
         .stdout(stdout)
         .stderr(stderr)
@@ -257,6 +266,7 @@ pub(crate) fn run_case(test_name: &str, limits: Limits, case: &Path) {
         test_name,
         limits,
         case,
+        user,
         barrier,
         finished,
         elapsed,
@@ -268,6 +278,7 @@ pub(crate) fn run_case(test_name: &str, limits: Limits, case: &Path) {
         stderr: tail(&stderr_path),
     };
     report.check();
+    user::remove(test_name, user);
     if let Err(error) = fs::remove_dir_all(case) {
         panic!(
             "supervised test {test_name} passed, but removing its case folder {} failed: {error}",
@@ -303,6 +314,7 @@ struct Report<'a> {
     test_name: &'a str,
     limits: Limits,
     case: &'a Path,
+    user: &'a Path,
     barrier: io::Result<()>,
     finished: io::Result<bool>,
     elapsed: Duration,
@@ -374,6 +386,7 @@ impl Report<'_> {
              reap: {reaped} after {reap_elapsed:?}\n\
              worker: {status}; barrier {barrier}; {entered}\n\
              case folder (kept): {folder}\n\
+             user folder (kept): {user}\n\
              --- worker stdout (last {TAIL_BYTES} bytes) ---\n{stdout}\n\
              --- worker stderr (last {TAIL_BYTES} bytes) ---\n{stderr}",
             name = self.test_name,
@@ -382,6 +395,7 @@ impl Report<'_> {
             elapsed = self.elapsed,
             reap_elapsed = self.reap_elapsed,
             folder = self.case.display(),
+            user = self.user.display(),
             stdout = self.stdout,
             stderr = self.stderr,
         );
@@ -419,7 +433,11 @@ mod tests {
     /// Runs one inner case in a fresh folder and returns its panic message, or None if it passed.
     fn inner_case(test_name: &str, limits: Limits) -> (Option<String>, std::path::PathBuf) {
         let case = scratch::scratch_dir("inner");
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| run_case(test_name, limits, &case)));
+        // In this worker's own case folder, which goes when the outer test passes.
+        let user = scratch::reserve(&std::env::current_dir().unwrap(), "inner-user");
+        let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+            run_case(test_name, limits, &case, &user)
+        }));
         let message = outcome
             .err()
             .map(|payload| match payload.downcast::<String>() {

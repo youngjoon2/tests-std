@@ -58,7 +58,7 @@ fn check_prefix(prefix: &str) {
 }
 
 /// `<workspace>\target\testkit`, from this crate's manifest folder `<workspace>\crates\hbs_testkit`.
-fn testkit_root() -> PathBuf {
+pub(crate) fn testkit_root() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     match manifest.parent().and_then(Path::parent) {
         Some(workspace) => workspace.join("target").join("testkit"),

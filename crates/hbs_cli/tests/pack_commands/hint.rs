@@ -1,9 +1,8 @@
 //! Package REV-HINT (review R-11): a refusal of `hbs pack test`, `enable` and `dev` that the
 //! person can fix says the next step after its reason, with the places the code uses and the
-//! commands `hbs.exe` has. The process test runs the real `hbs.exe`: its user pack place is this
-//! PC's (`support::run_hbs` holds it empty, and the comparisons mask it so no path of this PC is
-//! printed), its project pack place a project in the case folder. The library tests give the
-//! user place as a scratch folder.
+//! commands `hbs.exe` has. The process test runs the real `hbs.exe`: its user pack place is in
+//! the worker's own user folder (package TEST-STORE), its project pack place a project in the
+//! case folder. The library tests give the user place as a scratch folder.
 use super::support;
 use hbs_cli::{CliError, Install, PackEnableRequest, pack_develop, pack_enable, presentation};
 use hbs_machine_store::read::StoreRoot;
@@ -35,15 +34,6 @@ fn template_copy(folder: &Path) {
     fs::write(&adapter, bytes).unwrap();
 }
 
-/// The user pack place `hbs.exe` reads on this PC (`hbs_files::app_places`), read only.
-fn this_pc_user_place() -> PathBuf {
-    // The error is not printed: it may name a path of this PC.
-    match hbs_files::app_places(Path::new(r"C:\EXAMPLE\hbs.exe")).folders {
-        Ok(folders) => folders.user_packs,
-        Err(_) => panic!("the known-folder call of the user pack place failed"),
-    }
-}
-
 /// R-11, both cases of the review, through the real `hbs.exe` in both languages: the template
 /// folder copied into a project (not its pack place) is refused for `pack test` with the user
 /// place's `<id>\<version>` and the project's own pack place, each with its `enable` command and
@@ -64,17 +54,12 @@ fn a_code_driver_template_s_refusals_name_the_place_and_the_permission() {
     support::copy_tree(&support::in_repository("fixtures/s3/demo"), &project);
     let template = project.join("templates").join("python_relay");
     template_copy(&template);
-    let user = this_pc_user_place();
-    let installed = user.join("example.python_relay").join("1.0.0");
+    let installed = support::app_folders()
+        .user_packs
+        .join("example.python_relay")
+        .join("1.0.0");
     let place = hbs_files::project_pack_place(&project).join("example.python_relay");
-    let mask = |text: &str| {
-        text.replace(
-            &user.display().to_string(),
-            "%LOCALAPPDATA%\\hbstudio\\packs",
-        )
-    };
     let test = |folder: &Path, lang: &str| {
-        support::assert_user_place_holds_nothing();
         let run = hbs_testkit::run_bounded(
             &hbs,
             &[
@@ -101,16 +86,16 @@ fn a_code_driver_template_s_refusals_name_the_place_and_the_permission() {
     let ko = " --interpreter <인터프리터 python의 절대 경로>";
     let en = " --interpreter <absolute path of interpreter python>";
     assert_eq!(
-        mask(&test(&template, "ko")),
-        mask(&format!(
+        test(&template, "ko"),
+        format!(
             "hbs: 팩 {t}: 쓸 수 없음(사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님 · 다음 할 일: 사용자 팩 자리에 설치(hbs pack digest {ts}, 그 값으로 hbs pack install {ts} --expect <다이제스트>)한 뒤 hbs pack enable {us}{ko}, 또는 프로젝트 팩 자리 {ps}에 복사한 뒤 hbs pack enable {ps}{ko})\n"
-        ))
+        )
     );
     assert_eq!(
-        mask(&test(&template, "en")),
-        mask(&format!(
+        test(&template, "en"),
+        format!(
             "hbs: Pack {t}: Unavailable (Folder is outside the user and project pack locations · Next step: install it in the user pack location (hbs pack digest {ts}, then hbs pack install {ts} --expect <that digest>) and run hbs pack enable {us}{en}, or copy it to the project pack location {ps} and run hbs pack enable {ps}{en})\n"
-        ))
+        )
     );
     template_copy(&place);
     let p = place.display();

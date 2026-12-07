@@ -16,7 +16,6 @@ const LANGS: [Option<&str>; 3] = [None, Some("en"), Some("ko")];
 
 /// `hbs.exe` with `args` after the `--lang` selection, in `cwd`.
 fn hbs(exe: &Path, lang: Option<&str>, args: &[&OsString], cwd: &Path) -> Bounded {
-    support::assert_user_place_holds_nothing();
     let mut all = Vec::<OsString>::new();
     if let Some(code) = lang {
         all.extend([OsString::from("--lang"), OsString::from(code)]);
@@ -551,7 +550,6 @@ fn a_pack_enable_without_the_pack_id_says_nothing_was_recorded() {
     let pack = project.join(".hbstudio").join("packs").join("demo");
     for (input, ended) in [(&b"other\n"[..], false), (&b"demo"[..], true)] {
         for lang in LANGS {
-            support::assert_user_place_holds_nothing();
             let mut all = Vec::<OsString>::new();
             if let Some(code) = lang {
                 all.extend([os("--lang"), os(code)]);

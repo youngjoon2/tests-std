@@ -26,6 +26,7 @@
 mod ahead;
 
 mod aic_cli;
+mod app_data;
 mod args;
 mod bb3_fn;
 mod bb_fn;

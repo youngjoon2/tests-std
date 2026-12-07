@@ -18,8 +18,8 @@ use crate::support::{self, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_record::{EventBody, Header};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Intake, LaunchSpec, Message, MessageKind,
-    Termination, wait_until,
+    Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, MessageKind, Termination,
+    wait_until,
 };
 use hbs_schema::{ClockName, Nanos};
 use hbs_wire::{Known, control as c, device::Body, record::mask_header};
@@ -52,7 +52,7 @@ impl Engine {
                 executable: executable.to_path_buf(),
                 args: vec![OsString::from("engine")],
                 cwd: project.to_path_buf(),
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -226,7 +226,6 @@ fn header(folder: &Path) -> Header {
 /// An install with the real simulator and a copy of `fixture` as its project: `hbs.exe`, the
 /// project and the case folder.
 fn layout(fixture: &str) -> (PathBuf, PathBuf, PathBuf) {
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let exe = support::install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("project");

@@ -10,8 +10,8 @@ use crate::support::{self, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_record::{ControlLoss, EventBody, ExitCode, NotRunReason, StopKind, exit_code};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Id, Intake, LaunchSpec, Message, Outcome,
-    Termination, wait_until,
+    Connection, DevicePolicy, Event, Events, Id, Intake, LaunchSpec, Message, Outcome, Termination,
+    wait_until,
 };
 use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_wire::{Known, control as c, device::Body};
@@ -62,7 +62,7 @@ fn launched(executable: &Path, cwd: &Path) -> (Connection, Events) {
             executable: executable.to_path_buf(),
             args: vec![OsString::from("engine")],
             cwd: cwd.to_path_buf(),
-            environment: Environment::ExplicitOnly(Vec::new()),
+            environment: support::environment(),
             termination: Termination::SafeOnEof,
         },
         DevicePolicy {
@@ -145,7 +145,6 @@ fn peer_run(
     wait_finish: bool,
     exit: i64,
 ) -> (Vec<u8>, Option<c::Finished>, std::path::PathBuf) {
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let executable =
         support::frozen_install(&folder.join("install"), support::Simulator::Peer(script));
@@ -321,7 +320,6 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
     ) {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("example");

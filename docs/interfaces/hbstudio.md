@@ -1589,3 +1589,9 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - 실행 패널의 이름 행과 멈춘 까닭의 줄에서 청한 `NavLineEvent::Requested`는 결과의 것과 같은 길이다: 앞 자리를 위치 이력에 쌓고(`remember_place`) 그 파일을 열어 실행이 읽은 글의 줄을 지금 문서에서 찾는다. 닿지 못한 까닭은 패널이 알린다.
 - 계획 재생을 열 때 푼 중단점의 `RunBreakpoints::lost`를 `ReplayStart::lost`로 준다. 알림은 패널이 낸다.
 - 시험: `tests/uxr_t1`, `tests/fx_replay`의 `the_replays_start_says_the_breakpoints_whose_location_is_lost`.
+
+## 꾸러미 TEST-STORE: 시험의 엔진은 감독된 작업자에서만
+
+- 앱 시험의 설치(`tests/support/engine.rs`)는 감독된 작업자에서만 실제 `hbs.exe`를 놓는다. 작업자의 앱 자료는 `target\testkit\` 아래의 사용자 폴더다(`hbs_testkit.md` 20절). 그 밖의 시험에는 대본 없는 재생 상대를 엔진의 자리에 놓는다: 엔진을 띄우지 않는 시험이고, 띄우게 되어도 그 PC를 쓰는 사람의 PC 저장소와 팩에 닿지 않는다.
+- 앱에 주는 자리(`AppInputs`)는 앞처럼 시험의 스크래치 폴더다. 앱의 PC 저장소(`scratch\station`)와 엔진의 PC 저장소(사용자 폴더)는 앞처럼 서로 다르다.
+- 시험: `support::engine::an_unsupervised_test_gets_the_replay_peer_for_an_engine`.

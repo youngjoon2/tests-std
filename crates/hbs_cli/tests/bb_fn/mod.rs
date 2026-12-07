@@ -23,9 +23,8 @@ fn handshake(prefix: &str, n: usize) -> &'static str {
 }
 
 /// The real `hbs.exe engine` with the `--lang` selection, given `lines` on its input (which
-/// then closes), after the check of this PC's user pack place.
+/// then closes).
 fn engine(lines: &[&str], lang: Option<&str>) -> Bounded {
-    support::assert_user_place_holds_nothing();
     let mut args = Vec::<OsString>::new();
     if let Some(code) = lang {
         args.extend(["--lang".into(), code.into()]);

@@ -7,8 +7,8 @@
 use crate::support;
 use futures::{StreamExt, executor::block_on};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Intake, LaunchSpec, Message, MessageKind,
-    Termination, wait_until,
+    Connection, DevicePolicy, Event, Intake, LaunchSpec, Message, MessageKind, Termination,
+    wait_until,
 };
 use hbs_wire::{control as c, device::Body};
 use std::path::{Path, PathBuf};
@@ -53,7 +53,6 @@ fn a_profile_chain_refusal_says_its_cause_in_one_language() {
     if support::supervised("fx_cli5::a_profile_chain_refusal_says_its_cause_in_one_language") {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let english = "hbs: Profile chain: Unavailable (expected 2 files, read 1)";
     let korean = "hbs: 프로필 사슬: 쓸 수 없음(기대 2개, 읽은 1개)";
     for language in ["en", "ko"] {
@@ -76,7 +75,7 @@ fn a_profile_chain_refusal_says_its_cause_in_one_language() {
                 executable,
                 args: [OsString::from("--lang"), language.into(), "engine".into()].into(),
                 cwd: project,
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {

@@ -6,8 +6,8 @@
 use crate::support::{self, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Intake, LaunchSpec, Message, MessageKind,
-    Termination, wait_until,
+    Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, MessageKind, Termination,
+    wait_until,
 };
 use hbs_wire::{control as c, device::Body};
 use std::{
@@ -65,7 +65,7 @@ impl Engine {
                 executable: executable.to_owned(),
                 args: vec!["engine".into()],
                 cwd: project.to_owned(),
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -247,7 +247,6 @@ fn run_lines(engine: &mut Engine, started: &c::Started) -> Vec<String> {
 }
 
 fn case() -> (PathBuf, PathBuf, PathBuf) {
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let executable = support::install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("project");

@@ -26,8 +26,8 @@ use crate::support::{self, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_record::{EventBody, PauseAction, ReadCause, StopKind};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Intake, LaunchSpec, Message, MessageKind,
-    Termination, wait_until,
+    Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, MessageKind, Termination,
+    wait_until,
 };
 use hbs_schema::{ClockName, Nanos, TimeInterval, TimeSpan};
 use hbs_wire::{Known, control as c, device::Body};
@@ -59,7 +59,7 @@ impl Engine {
                 executable: executable.to_path_buf(),
                 args: vec![OsString::from("engine")],
                 cwd: project.to_path_buf(),
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -269,7 +269,6 @@ const NOVA_A: [&str; 2] = ["duts/nova_a.dut.toml", "duts/nova_base.dut.toml"];
 /// of the virtual clock, many more than the run takes before the test stops it. The install's
 /// `hbs.exe`, the project and the case folder.
 fn layout() -> (PathBuf, PathBuf, PathBuf) {
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let exe = support::install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("project");

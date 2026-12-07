@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use futures::{StreamExt, executor::block_on};
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Intake, LaunchSpec, Message, Reaped,
-    Termination, wait_until,
+    Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, Reaped, Termination,
+    wait_until,
 };
 use hbs_wire::device::{Body, PeerInfo};
 use hbs_wire::{Known, control as c};
@@ -34,14 +34,13 @@ struct Engine {
 
 impl Engine {
     fn start(case: &Path, lang: Option<&str>) -> Engine {
-        support::assert_user_place_holds_nothing();
         let executable = support::install(&case.join("설치"), Simulator::Real);
         let (connection, events) = block_on(hbs_rpc::connect_device(
             LaunchSpec {
                 executable,
                 args: with_lang(lang, &[OsString::from("engine")]),
                 cwd: case.to_path_buf(),
-                environment: Environment::ExplicitOnly(Vec::new()),
+                environment: support::environment(),
                 termination: Termination::SafeOnEof,
             },
             DevicePolicy {
@@ -225,4 +224,32 @@ fn a_bench_preflight_refusal_is_said_in_the_chosen_language() {
             "{lang:?}"
         );
     }
+}
+
+/// The engine mode lists the permit of the PC store in the worker's own user folder (package
+/// TEST-STORE). Catches an engine a test starts through `hbs_rpc` with the app data of the person
+/// at this PC: `support::environment` without the user folder.
+#[test]
+fn the_engine_reads_the_pc_store_under_target() {
+    if supervised("fx_cli2::bench_session::the_engine_reads_the_pc_store_under_target") {
+        return;
+    }
+    // Seen before the engine starts: without it the engine would read this PC's store.
+    let own = format!("{:?}", hbs_testkit::user_environment());
+    assert!(format!("{:?}", support::environment()).contains(&own));
+    let id = crate::app_data::hold_permit();
+    let mut engine = Engine::start(&case_folder(), None);
+    let answer = engine.call(
+        c::Method::PermitManage,
+        &c::PermitAction {
+            operation: Known::Known(c::PermitOperation::List),
+            permit: None,
+        },
+    );
+    let report = c::PermitReport::decode(answer.field("result").unwrap())
+        .unwrap()
+        .value;
+    let listed: Vec<&str> = report.permits.iter().map(|p| p.permit.as_str()).collect();
+    assert_eq!(listed, [id]);
+    engine.finish();
 }

@@ -30,7 +30,6 @@ fn an_identity_mismatch_that_cut_the_last_test_is_shown_folded_and_exported() {
     ) {
         return;
     }
-    support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
     let hbs = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("example");
