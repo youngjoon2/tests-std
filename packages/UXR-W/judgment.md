@@ -210,3 +210,5 @@
 - UXR-W3O 안전 검토(8781c080): 수정 필요(주요 F1 고른 팩이 아닌 폴더 칸의 팩을 시험·허용, 경미 F2~F5). 안전 초점 넷에 차단 없음. F1~F4와 L1(시험 도중 세션을 끝내면 안전 상태로가 늦어지는지, 주도 세션이 더함)을 수정 회차 1로, F5는 UXR-TAIL.
 
 - GATE-SPAWN(9075977c): 안전 검토 PASS. 경미 F1(`hbs_rpc.md` 93줄과 `start_suspended` 주석의 「그때도 Job 등록 뒤다」가 사실과 다름), F2(시험 주석)는 다음 시험 꾸러미에서 함께 고친다. main의 전체 gate가 PASS한 뒤에 병합한다.
+
+- main 9e0c6239 전체 gate 셋째 실행(조용할 때) PASS 11.0분(빌드 109 s, 시험 417 s: `hbs_cli` 222 s, `hbstudio` 54 s), push함. GATE-SPAWN 병합 e835b468(전체 gate는 UXR-W3O의 병합과 함께 조용할 때 한 번). 흔들린 시험 둘은 GATE-FIX(g2). UXR-W3O 수정 회차를 다시 깨움(L1은 코드로 사실이었음).

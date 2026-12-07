@@ -1,0 +1,11 @@
+# GATE-FIX: causes of two flaky tests (uxr_fin2 direct start, fx_start real speed) and minor review findings
+base e835b468181bf36c26a18184130859b7e78a5f52
+path crates/hbstudio/tests/uxr_fin2/**
+path crates/hbstudio/tests/uxr_run/**
+path crates/hbs_cli/tests/fx_start/**
+path crates/hbs_testkit/**
+path crates/hbs_rpc/src/windows.rs
+path docs/interfaces/hbs_rpc.md
+path docs/interfaces/hbs_testkit.md
+crate hbstudio
+crate hbs_cli

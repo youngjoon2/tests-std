@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@9e0c6239(GATE-TEST 병합, 전체 gate 두 번 FAIL: 서로 다른 흔들린 시험, 조용한 셋째 실행, push는 4ee0bcaa까지) | 도는 것: GATE-SPAWN 안전 검토 g2, UXR-W3O 수정 회차 1 g1(gate가 끝날 때까지 cargo 멈춤)
+updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@e835b468(GATE-SPAWN 병합, 전체 gate는 W3O와 함께 조용할 때, push는 9e0c6239까지 전체 gate PASS 11.0분) | 도는 것: UXR-W3O 수정 회차 1 g1, GATE-FIX g2(Opus)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
@@ -62,7 +62,7 @@ updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 
 이 보드는 지금 상태만 적는다(`docs/process/lead.md` 14절). 2026-11-28까지의 이력은 이 파일의 git 이력(커밋 `cc756a32`까지의 판)과 `packages\`에 있다.
 
 ## 소유자 지시 (지금도 유효)
-- 2026-12-07: 「gate 너무 오래걸려」, 「프로세스 개선이 필요할듯」 → 주도 세션: 전체 gate와 다음 꾸러미를 겹쳐 돌리기로 했다가 거둠(시험이 느려지고 흔들림이 늘었다): 전체 gate는 다른 worktree의 시험이 돌지 않을 때만, push는 PASS 뒤. 제안 셋에 소유자 「셋다 진행」: (1) 수정 회차의 핵심 gate 생략(바꾼 크레이트 시험·clippy, 병합 뒤 전체 gate. 지금부터) (2) cargo 작업 수 2→4와 절차 문서·ADR 0073(GATE-JOBS, merged main 6716078c) (3) 느리고 흔들리는 시험(진단 GATE-DIAG 끝, 고침 GATE-TEST merged 9e0c6239, GATE-SPAWN g2 running, 시험 나누기는 W3O 뒤).
+- 2026-12-07: 「gate 너무 오래걸려」, 「프로세스 개선이 필요할듯」 → 주도 세션: 전체 gate와 다음 꾸러미를 겹쳐 돌리기로 했다가 거둠(시험이 느려지고 흔들림이 늘었다): 전체 gate는 다른 worktree의 시험이 돌지 않을 때만, push는 PASS 뒤. 제안 셋에 소유자 「셋다 진행」: (1) 수정 회차의 핵심 gate 생략(바꾼 크레이트 시험·clippy, 병합 뒤 전체 gate. 지금부터) (2) cargo 작업 수 2→4와 절차 문서·ADR 0073(GATE-JOBS, merged main 6716078c) (3) 느리고 흔들리는 시험(진단 GATE-DIAG 끝, 고침 GATE-TEST merged 9e0c6239, GATE-SPAWN merged e835b468, GATE-FIX g2 running, 시험 나누기는 W3O 뒤).
 - 2026-12-07: 개발 프로세스가 긴 까닭을 묻고 권장 셋에 「1,2,3 진행」 → (1) gate 정책을 바꾸지 않은 꾸러미는 main 사본 핵심 gate를 빼고 병합한 뒤 전체 gate 한 번으로 판정한다(전체 gate PASS 전에는 push하지 않는다. 실패하면 그 꾸러미에 고침). gate·정책·tools·ops를 바꾼 꾸러미는 지금처럼 main 사본 핵심 gate와 자체 시험. (2) 화면 크레이트를 고치는 꾸러미의 범위 파일에 `crate hbs_cli`(언어 원본 시험)를 늘 넣는다. (3) 꾸러미를 한 번에 끝나는 크기로 작게 자른다(물결 3은 묶음 하나씩). `lead.md` 8절의 글은 물결 끝의 문서 정리 꾸러미가 고친다(이 지시가 앞선다).
 - 2026-12-06: UXR 리뷰를 본 뒤 "모두 권장대로 진행해줘" → 물결 0~1부터 차례로, F5는 디버그 시작, OS 알림은 작업 표시줄 깜박임(소리·설정 없음), 처음 화면은 오른쪽·아래 닫힘. ADR 0070(UXR-C1이 씀).
 - 2026-12-06: "전체적으로 ui/ux, 사용성, ui/ux align 배치정리, 전체적으로 zed나 vscode와 비교해서 개선할점이 무엇이있을지 리뷰해서 정리", 이어서 "언어(영어,한국어) 설정 기능에 대해서 리뷰도 필요해. 언어 설정에 따라 전체적인 텍스트가 적절한 언어로 빠짐없이 설정이되는지" → 읽기 전용 리뷰 넷(Fable: 배치·정렬, 사용성, 기능 격차, 언어). 정리 `packages/UXR/review.md`(묶음 P1~P16, 언어 Q1~Q6, 물결 제안), 원문 `packages/UXR/A~D`. 꾸러미는 소유자의 방향을 받은 뒤.
