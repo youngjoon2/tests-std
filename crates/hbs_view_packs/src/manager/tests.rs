@@ -1619,13 +1619,11 @@ fn the_wizards_allow_entry_waits_for_the_typed_id_and_its_confirmation(cx: &mut 
     });
 }
 
+type Seen<T> = Rc<RefCell<Vec<T>>>;
 fn allow_events(
     panel: &Entity<PacksPanel>,
     w: &mut gpui::VisualTestContext,
-) -> (
-    Rc<RefCell<Vec<Arc<Path>>>>,
-    Rc<RefCell<Vec<PackConfirmation>>>,
-) {
+) -> (Seen<Arc<Path>>, Seen<PackConfirmation>) {
     let (ready, asked) = (Rc::<RefCell<_>>::default(), Rc::<RefCell<_>>::default());
     let (r, a): (Rc<RefCell<Vec<_>>>, Rc<RefCell<Vec<_>>>) = (ready.clone(), asked.clone());
     w.update(|_, cx| {

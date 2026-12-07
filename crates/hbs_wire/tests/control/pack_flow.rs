@@ -2,6 +2,7 @@
 //! since it was allowed and the conformance test, against the hand bytes of
 //! `fixtures/s16/control/pack-flow.transcript` and `pack-flow.lines`. The reports before the
 //! package keep their bytes (`template.rs`, `monitor.rs`).
+#![cfg(test)]
 use super::*;
 
 const HAND: &str = include_str!("../../../../fixtures/s16/control/pack-flow.transcript");

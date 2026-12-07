@@ -358,7 +358,7 @@ impl PacksPanel {
                         Some(line) if line.heading => style
                             .section_header(line.text.clone(), None)
                             .flex_1()
-                            .children(button.map(|button| header_end(button)))
+                            .children(button.map(header_end))
                             .into_any_element(),
                         Some(DetailLine {
                             field: Some((key, value)),
@@ -1078,10 +1078,9 @@ impl Render for PacksPanel {
                             .flex()
                             .flex_col()
                             .child(
-                                style.section_header(heading, None).children(
-                                    self.inspect_chosen_button(cx)
-                                        .map(|button| header_end(button)),
-                                ),
+                                style
+                                    .section_header(heading, None)
+                                    .children(self.inspect_chosen_button(cx).map(header_end)),
                             )
                             .children(self.permissions(cx))
                             .child(div().min_h_0().flex_1().child(self.details.clone())),
