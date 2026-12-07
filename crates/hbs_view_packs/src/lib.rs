@@ -128,6 +128,15 @@ fn key_column(i: usize, style: hbs_ui::UiStyle, content: gpui::AnyElement) -> gp
         )
         .into_any_element()
 }
+/// A button at the end of a section's header, in the plain weight of the other buttons.
+fn header_end(button: impl IntoElement) -> gpui::Div {
+    div()
+        .flex_1()
+        .flex()
+        .justify_end()
+        .font_weight(gpui::FontWeight::NORMAL)
+        .child(button)
+}
 /// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
 /// words of `list_packs`' `state`).
 pub fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
@@ -345,88 +354,85 @@ impl PacksPanel {
                     });
                     let first = lines.get(i).is_some_and(|line| line.heading);
                     let last = lines.get(i + 1).is_none_or(|line| line.heading);
-                    let row =
-                        match lines.get(i) {
-                            Some(line) if line.heading => style
-                                .section_header(line.text.clone(), None)
-                                .flex_1()
-                                .children(button.map(|button| {
-                                    div().flex_1().flex().justify_end().child(button)
-                                }))
-                                .into_any_element(),
-                            Some(DetailLine {
-                                field: Some((key, value)),
-                                icon,
-                                text,
-                                ..
-                            }) => style
-                                .section_row_with_label_width(
-                                    key.clone(),
-                                    if icon.is_some() {
-                                        icon_row(
-                                            ("pack-value", i),
-                                            value.clone(),
-                                            *icon,
-                                            style,
-                                            &row_look,
-                                        )
-                                    } else {
-                                        TruncatedLabel::new(
-                                            ("pack-value", i),
-                                            value.clone(),
-                                            row_look.clone(),
-                                        )
-                                        .with_tooltip(text.clone())
-                                        .into_any_element()
-                                    },
-                                    hbs_ui::metrics::KeyWidth::Narrow,
-                                )
-                                .into_any_element(),
-                            // A line without a key stands at the key column of the rows above, the
-                            // 10 DIP inset of a section's rows (package FU3-UI, owner check 3).
-                            Some(line) if line.icon == Some(Icon::Info) => key_column(
-                                i,
-                                style,
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
-                                    .child(Icon::Info.draw(
-                                        style.theme,
-                                        hbs_ui::theme::Token::TextMuted,
-                                        style.metrics,
-                                    ))
-                                    .child(
-                                        TruncatedLabel::new(
-                                            ("pack-detail-label", i),
-                                            line.text.clone(),
-                                            row_look.clone(),
-                                        )
-                                        .secondary()
-                                        .color(hbs_ui::theme::Token::TextMuted),
-                                    )
-                                    .into_any_element(),
-                            ),
-                            Some(line) => key_column(
-                                i,
-                                style,
-                                div()
-                                    .flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .items_center()
-                                    .child(icon_row(
-                                        ("pack-detail-label", i),
-                                        line.text.clone(),
-                                        line.icon,
+                    let row = match lines.get(i) {
+                        Some(line) if line.heading => style
+                            .section_header(line.text.clone(), None)
+                            .flex_1()
+                            .children(button.map(|button| header_end(button)))
+                            .into_any_element(),
+                        Some(DetailLine {
+                            field: Some((key, value)),
+                            icon,
+                            text,
+                            ..
+                        }) => style
+                            .section_row_with_label_width(
+                                key.clone(),
+                                if icon.is_some() {
+                                    icon_row(
+                                        ("pack-value", i),
+                                        value.clone(),
+                                        *icon,
                                         style,
                                         &row_look,
-                                    ))
-                                    .children(button)
-                                    .into_any_element(),
-                            ),
-                            None => div().into_any_element(),
-                        };
+                                    )
+                                } else {
+                                    TruncatedLabel::new(
+                                        ("pack-value", i),
+                                        value.clone(),
+                                        row_look.clone(),
+                                    )
+                                    .with_tooltip(text.clone())
+                                    .into_any_element()
+                                },
+                                hbs_ui::metrics::KeyWidth::Narrow,
+                            )
+                            .into_any_element(),
+                        // A line without a key stands at the key column of the rows above, the
+                        // 10 DIP inset of a section's rows (package FU3-UI, owner check 3).
+                        Some(line) if line.icon == Some(Icon::Info) => key_column(
+                            i,
+                            style,
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+                                .child(Icon::Info.draw(
+                                    style.theme,
+                                    hbs_ui::theme::Token::TextMuted,
+                                    style.metrics,
+                                ))
+                                .child(
+                                    TruncatedLabel::new(
+                                        ("pack-detail-label", i),
+                                        line.text.clone(),
+                                        row_look.clone(),
+                                    )
+                                    .secondary()
+                                    .color(hbs_ui::theme::Token::TextMuted),
+                                )
+                                .into_any_element(),
+                        ),
+                        Some(line) => key_column(
+                            i,
+                            style,
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .child(icon_row(
+                                    ("pack-detail-label", i),
+                                    line.text.clone(),
+                                    line.icon,
+                                    style,
+                                    &row_look,
+                                ))
+                                .children(button)
+                                .into_any_element(),
+                        ),
+                        None => div().into_any_element(),
+                    };
                     style.section_list_row(row, first, last).into_any_element()
                 },
                 cx,
@@ -1071,11 +1077,12 @@ impl Render for PacksPanel {
                             .border_color(style.theme.color(hbs_ui::theme::Token::Border))
                             .flex()
                             .flex_col()
-                            .child(style.section_header(heading, None).children(
-                                self.inspect_chosen_button(cx).map(|button| {
-                                    div().flex_1().flex().justify_end().child(button)
-                                }),
-                            ))
+                            .child(
+                                style.section_header(heading, None).children(
+                                    self.inspect_chosen_button(cx)
+                                        .map(|button| header_end(button)),
+                                ),
+                            )
                             .children(self.permissions(cx))
                             .child(div().min_h_0().flex_1().child(self.details.clone())),
                     ),
