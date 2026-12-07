@@ -36,7 +36,7 @@
 
 ```rust
 // 중단점 (breakpoint.rs)
-pub enum Breakpoint { Set(LineId), Lost(LineId) }                                   // + Copy, Hash
+pub enum Breakpoint { Set(LineId), Off(LineId), Lost(LineId) }                      // + Copy, Hash. Off: UXR-W3M
 pub struct Breakpoints { /* 비공개: 넣은 차례 */ }                                    // + Default. 진짜
 impl Breakpoints {
     pub fn new() -> Breakpoints;
@@ -45,13 +45,15 @@ impl Breakpoints {
     pub fn set(&mut self, line: LineId) -> bool;
     pub fn clear(&mut self, line: LineId) -> bool;
     pub fn remove(&mut self, at: usize) -> Option<Breakpoint>;
+    pub fn is_on(&self, line: LineId) -> bool;                                        // UXR-W3M
+    pub fn set_enabled(&mut self, line: LineId, on: bool) -> bool;                    // UXR-W3M
 }
 pub enum HeadOf { FileSetup, FileTeardown, TestSetup { test: u32 }, TestTeardown { test: u32 } }   // + Copy, Hash
 pub struct BlockHead { pub line: LineId, pub of: HeadOf }                            // + Copy, Hash
 pub struct DebugDocument<'a> { pub file: u32, pub breakpoints: &'a Breakpoints,
     pub heads: &'a [BlockHead] }                                                     // Clone, Copy, Debug
 pub enum Resolution { At { nodes: Vec<StepRef> }, Moved { to: LineId, nodes: Vec<StepRef> },
-    NotSettable(NotSettable), Lost }
+    NotSettable(NotSettable), Lost, Off }                                            // Off: UXR-W3M
 pub enum NotSettable { NotInPlan, NotSelected, Watch, EmptyBlock }                   // 철자 5.6절
 pub fn resolve_breakpoints(plan: &RunnablePlan, document: &DebugDocument<'_>)
     -> Result<Vec<(Breakpoint, Resolution)>, DebugError>;
@@ -544,7 +546,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 
 ## 계약 변경 UXR-C4 · 꺼 둔 중단점, 걸을 것의 차례 (ADR 0072의 결정 2)
 
-- **상태.** 계약만이다. 구현은 ADR 0072의 묶음 M(중단점)과 K(기록 걷기)다. 이 크레이트는 3단계 엔진 꾸러미와 겹치지 않는다. 그때까지 모음에는 `Set`과 `Lost`뿐이다.
+- **상태.** 구현했다: 꺼 둔 중단점은 꾸러미 UXR-W3M(묶음 M, 아래 「꾸러미 UXR-W3M」), 걸을 것의 차례는 꾸러미 UXR-W3K(묶음 K)다. 이 크레이트는 3단계 엔진 꾸러미와 겹치지 않는다.
 
 ### 꺼 둔 중단점 (3.1절, 3.2절, 3.3절을 넓힌다)
 
@@ -585,4 +587,11 @@ pub enum Resolution { /* 앞의 넷 */ Off }                                    
 
 ## 꾸러미 UXR-W3K: 걸을 것의 차례의 구현 (ADR 0072의 묶음 K)
 
-- 「계약 변경 UXR-C4」의 「걸을 것의 차례」는 조립이 구현했다(`hbstudio.md`의 「꾸러미 UXR-W3K」): 진행 중인 실행 → 열린 기록 걷기(포커스와 상관없이) 또는 결과 보기에 포커스가 있을 때의 기록(그 조작이 걷기를 연다) → 열린 계획 재생. 걷기와 재생은 함께 열려 있지 않다. 이 크레이트의 표면과 두 표는 바뀌지 않았다. 꺼 둔 중단점(묶음 M)은 아직 계약만이다.
+- 「계약 변경 UXR-C4」의 「걸을 것의 차례」는 조립이 구현했다(`hbstudio.md`의 「꾸러미 UXR-W3K」): 진행 중인 실행 → 열린 기록 걷기(포커스와 상관없이) 또는 결과 보기에 포커스가 있을 때의 기록(그 조작이 걷기를 연다) → 열린 계획 재생. 걷기와 재생은 함께 열려 있지 않다. 이 크레이트의 표면과 두 표는 바뀌지 않았다. 꺼 둔 중단점(묶음 M)은 꾸러미 UXR-W3M이 구현했다.
+
+## 꾸러미 UXR-W3M: 꺼 둔 중단점의 구현 (ADR 0072의 묶음 M)
+
+- 「계약 변경 UXR-C4」의 「꺼 둔 중단점」을 그 글대로 구현했다(`breakpoint.rs`): `Breakpoint::Off`, `Breakpoints::is_on`, `Breakpoints::set_enabled`, `Resolution::Off`. `contains`는 `Set`과 `Off`를 보고, `set`은 `Off`를 그 자리에서 켜고, `clear`는 `Off`도 뺀다. `resolve_breakpoints`는 `Off`를 풀지 않고(`Resolution::Off`), `Replay::start`는 그 줄에 서지 않는다. `reattach`는 `Off`를 `Off`로 옮기고 대응이 없으면 `Lost`다. 두 항목이 같은 새 줄로 가면 먼저 온 것이 남는다(그것이 `Off`면 꺼 둔 채).
+- 두 표, 재생, 거울, 철자는 바뀌지 않았다.
+- **프로젝트 단위의 유지**는 부르는 쪽의 일 그대로다(`hbs_workspace.md`의 「꾸러미 UXR-W3M」): 작업공간이 문서를 닫을 때 (줄 번호, 그 줄의 글, 켬·끔)을 지니고 다시 열 때 엄격한 규칙으로 `set`과 `set_enabled`로 넣는다. 닫힌 입력 파일의 중단점은 작업공간이 디스크의 글에 같은 규칙으로 붙여 모음을 짓고 `resolve_breakpoints`로 푼다.
+- **시험.** `tests/breakpoints/`: 꺼도 그 자리에 남음(`turning_off_keeps_the_breakpoint_in_its_place`), `set`이 `Off`를 켜고 `clear`가 `Off`를 뺌, `Lost`는 켜고 끄지 않음, 속성 시험 `any_toggling_keeps_the_order_and_one_entry_per_line`(임의의 넣기·지우기·켜고 끄기 뒤에 단순 모형과 같은 차례, 줄마다 하나). `tests/resolution/`: `Off`는 `Resolution::Off`이고 재생이 그 줄에 서지 않으며 켠 뒤에는 새로 건 것과 같이 풀림(`an_off_breakpoint_resolves_to_off_and_a_replay_does_not_stop_there`), 다시 붙이기가 `Off`를 `Off`로 옮김(`reattaching_keeps_an_off_breakpoint_off`).

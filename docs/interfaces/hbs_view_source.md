@@ -913,3 +913,9 @@ impl SourceView { pub fn set_marker_judgments(&mut self, judgments: MarkerJudgme
 - 조립이 그 판단이 읽는 것이 바뀔 때마다, 그리고 원문 뷰를 만들 때 그리기 밖에서 준다(`hbstudio.md`의 「꾸러미 UXR-W3K」). 같은 값이면 아무것도 바뀌지 않는다. 다른 값이면 열린 표지 툴팁의 글을 이 갱신이 끝난 뒤에(`App::defer`) 다시 묻는다(위젯이 이 뷰에서 글을 읽기 때문이다). 판단이 아직 없으면 지금처럼 모든 항목을 청할 수 있고 조립이 시작 전에 다시 판단한다.
 - **기록 걷기의 자리.** `set_plan_position(line, words)`는 계획 재생의 자리와 열린 기록 걷기의 자리를 같은 칸에 받는다(`ux.md` 7.2: 계획 재생의 `계획 · {n}줄`과 같은 자리이고 둘이 함께 서지 않는다). 걷기의 글은 `기록 · {n}줄`, 옮겨진 줄이면 `기록 · {n}줄 · 옮겨짐`이고 gutter는 실행 중 위치와 같은 표식을 그 줄에 그린다. 상태 표시줄의 문서 묶음이 그 글을 보인다. 뷰의 표면은 바뀌지 않았다: 무엇을 주는지는 조립이 정한다.
 - 시험: 조립의 `tests/uxr_w3k`(실행 패널과 작업공간 문맥이 고쳐지는 동안 표지의 툴팁을 묻고, DUT 프로필을 고르면 다음 판단을 말한다. 걷기의 걸음마다 `plan_position`이 `기록 · {n}줄`이다).
+
+## 꾸러미 UXR-W3M: 꺼 둔 중단점의 표식과 문맥 메뉴 (계약 변경 UXR-C4, `ux.md` 7.2)
+
+- **gutter.** 꺼 둔 중단점(`BreakpointTarget::Off`)의 줄은 빈 표식이다(`GutterMark::Unresolved`, `○`). 켜진 것의 채운 표식(`●`)과 모양이 다르고, 그 낱말 `중단점 꺼 둠`은 상태 표시줄 문서 묶음의 중단점 알림(`{n}줄 · 중단점 꺼 둠`)과 목록에 있다. 키트(`hbs_ui`)의 표식은 바꾸지 않았다: 꺼 둔 것만의 표식은 키트의 몫이다(보고의 「리드에게 요청」).
+- **문맥 메뉴.** 원문의 문맥 메뉴(오른쪽 단추, `Shift-F10`, 메뉴 키)는 그 줄에 중단점이 있을 때 클립보드 항목 넷 뒤, 구조 항목 앞에 `중단점 끄기` / `Disable breakpoint`(켜진 것), `중단점 켜기` / `Enable breakpoint`(꺼 둔 것)를 하나 더한다(`CONTEXT_BREAKPOINT_OFF`, `CONTEXT_BREAKPOINT_ON`). 고르면 `Documents::set_breakpoint_enabled`로 그 자리에서 켜고 끈다. 중단점이 없는 줄에는 그 항목이 없다. 키트의 gutter는 오른쪽 단추를 따로 받지 않아서, 표식의 문맥 메뉴는 그 줄에서 여는 이 메뉴다.
+- 시험: `hbstudio`의 `tests/fx_brk/w3m.rs`(`breakpoints_stay_through_a_closed_tab_and_a_restart`: 메뉴로 끄고 켜기, 중단점 없는 줄에 항목 없음, gutter의 빈 표식).

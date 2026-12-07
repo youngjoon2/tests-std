@@ -411,11 +411,17 @@ fn deleted_outside_and_lost_breakpoints_stay_with_their_fact(cx: &mut TestAppCon
         list.read(cx)
             .rows()
             .iter()
-            .position(|r| r.document == selected)
+            .position(|r| r.document() == Some(selected))
             .unwrap_or_else(|| panic!("the lost breakpoint is not listed"))
     });
     let row = b.v.update(|_, cx| list.read(cx).rows()[lost].clone());
-    assert!(matches!(row.entry, Breakpoint::Lost(_)));
+    assert!(matches!(
+        row.home,
+        hbs_view_run::BreakpointHome::Set {
+            entry: Breakpoint::Lost(_),
+            ..
+        }
+    ));
     assert_eq!(row.target, BreakpointTarget::Lost);
     assert_eq!(row.place.as_ref(), "selected.hbt");
     assert_eq!(
@@ -435,4 +441,166 @@ fn deleted_outside_and_lost_breakpoints_stay_with_their_fact(cx: &mut TestAppCon
         .unwrap_or_else(|e| panic!("{e:?}"));
     draw(&mut b.v);
     assert_eq!(b.count(selected), 0);
+}
+
+/// Package UXR-W3M (ACC-7.47; `ux.md` 7.1 「중단점 목록」, 7.2): `space` in the list turns the
+/// selected breakpoint off in its place and on again: the document's set holds it `Off`, the row
+/// keeps its place and says `중단점 꺼 둠` with the empty mark; F9 on its line then takes it away.
+/// Catches a `space` that removes the breakpoint, moves it to the end, turns another one, or a
+/// row that does not say it is off.
+#[gpui::test]
+fn space_turns_the_selected_breakpoint_off_and_on_in_its_place(cx: &mut TestAppContext) {
+    let mut b = bench(cx);
+    let [_, other, _] = b.docs;
+    b.toggle(other, 1);
+    b.toggle(other, 2);
+    let lines = b.v.update(|_, cx| {
+        let text =
+            b.s.documents()
+                .read(cx)
+                .snapshot(other)
+                .map(|d| d.text.clone());
+        let text = text.unwrap_or_else(|| panic!("no text"));
+        (text.lines()[1].id, text.lines()[2].id)
+    });
+    let entries = |b: &mut Bench| {
+        let s = b.s.clone();
+        b.v.update(|_, cx| {
+            s.documents()
+                .read(cx)
+                .breakpoints(other)
+                .map(|set| set.entries().to_vec())
+                .unwrap_or_default()
+        })
+    };
+    b.focus_list();
+    b.v.simulate_keystrokes("down");
+    assert_eq!(b.selected(), Some(0));
+    b.v.simulate_keystrokes("space");
+    draw(&mut b.v);
+    assert_eq!(
+        entries(&mut b),
+        [Breakpoint::Off(lines.0), Breakpoint::Set(lines.1)]
+    );
+    let off = Some("중단점 꺼 둠".to_owned());
+    assert_eq!(
+        b.rows(),
+        [
+            (
+                "other.hbt · 2줄".into(),
+                "wait 1 ms".into(),
+                off.clone(),
+                None
+            ),
+            (
+                "other.hbt · 3줄".into(),
+                "wait 2 ms".into(),
+                Some(PENDING.to_owned()),
+                None
+            ),
+        ]
+    );
+    let list = b.list();
+    let (mark, target) = b.v.update(|_, cx| {
+        let rows = list.read(cx).rows();
+        (rows[0].mark, rows[0].target.clone())
+    });
+    assert_eq!(
+        (mark, target),
+        (
+            hbs_ui::debug_display::GutterMark::Unresolved,
+            BreakpointTarget::Off
+        )
+    );
+    assert!(b.v.debug_bounds("status:info.svg:중단점 꺼 둠").is_some());
+    // On again, in its place.
+    b.v.simulate_keystrokes("space");
+    draw(&mut b.v);
+    assert_eq!(
+        entries(&mut b),
+        [Breakpoint::Set(lines.0), Breakpoint::Set(lines.1)]
+    );
+    // Off again, then F9 on its line takes it away (it does not turn it on).
+    b.v.simulate_keystrokes("space");
+    draw(&mut b.v);
+    b.toggle(other, 1);
+    assert_eq!(entries(&mut b), [Breakpoint::Set(lines.1)]);
+}
+
+/// Package UXR-W3M (`ux.md` 7.1, 7.2): the kept breakpoints of a file that is not open are in
+/// the list after the open documents', read against the file on disk by the strict rule: one
+/// whose kept line holds its text stands there, one whose line holds other text is `중단점 위치
+/// 잃음` with its kept line and text (not moved to another line). `space` turns the standing one
+/// off by its place; a lost one is refused with that word; `enter` asks to open the file at the
+/// kept line. Catches a list of open documents only, a kept breakpoint placed on a similar line,
+/// a `space` that changes the wrong kept breakpoint, and an `enter` to a lost one.
+#[gpui::test]
+fn a_closed_files_kept_breakpoints_are_listed_and_turned_off(cx: &mut TestAppContext) {
+    let mut b = bench(cx);
+    let closed = b.folder.join("closed.hbt");
+    fs::write(&closed, b"test Closed\n  wait 1 ms\n  wait 2 ms\n")
+        .unwrap_or_else(|e| panic!("{e}"));
+    let root: Arc<Path> = Arc::from(fs::canonicalize(&b.folder).unwrap_or_else(|e| panic!("{e}")));
+    let file: Arc<Path> = Arc::from(root.join("closed.hbt"));
+    let kept = |line, text: &str, on| hbs_workspace::KeptBreakpoint {
+        line,
+        text: Arc::from(text),
+        on,
+    };
+    let s = b.s.clone();
+    b.v.update(|_, cx| {
+        s.documents().update(cx, |d, cx| {
+            d.keep_breakpoints_of(
+                Some(root.clone()),
+                vec![hbs_workspace::KeptFile {
+                    file: file.clone(),
+                    breakpoints: Arc::from([
+                        kept(2, "  wait 1 ms", true),
+                        kept(3, "  wait 9 ms", true),
+                    ]),
+                }],
+                cx,
+            )
+        })
+    });
+    draw(&mut b.v);
+    let rows = b.rows();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows[0].0.ends_with("closed.hbt · 2줄"), "{rows:?}");
+    assert_eq!(
+        (rows[0].1.as_str(), rows[0].2.as_deref()),
+        ("wait 1 ms", None)
+    );
+    assert!(rows[1].0.ends_with("closed.hbt · 3줄"), "{rows:?}");
+    assert_eq!(
+        (rows[1].1.as_str(), rows[1].2.as_deref()),
+        ("wait 9 ms", Some("중단점 위치 잃음"))
+    );
+    let list = b.list();
+    let (events, _keep) = record::<BreakpointListEvent>(&mut b.v, &list);
+    b.focus_list();
+    b.v.simulate_keystrokes("down space");
+    draw(&mut b.v);
+    let now = b.v.update(|_, cx| s.documents().read(cx).kept_files());
+    assert_eq!(
+        *now[0].breakpoints,
+        [kept(2, "  wait 1 ms", false), kept(3, "  wait 9 ms", true)]
+    );
+    assert_eq!(b.rows()[0].2.as_deref(), Some("중단점 꺼 둠"));
+    b.v.simulate_keystrokes("enter");
+    assert_eq!(
+        events.borrow().last(),
+        Some(&BreakpointListEvent::GoToFile {
+            file: file.clone(),
+            line: 2,
+            text: Arc::from("  wait 1 ms"),
+        })
+    );
+    b.v.simulate_keystrokes("down");
+    let refused =
+        b.v.update(|_, cx| list.update(cx, |l, cx| l.perform(BreakpointAction::Toggle, cx)));
+    assert_eq!(
+        refused.map_err(|e| e.text(UiLanguage::Korean)),
+        Err("쓸 수 없음(중단점 위치 잃음)".to_owned())
+    );
 }

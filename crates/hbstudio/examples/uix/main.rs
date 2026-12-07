@@ -109,6 +109,7 @@ impl Capture {
                 session: None,
                 expansions: Vec::new(),
                 columns: Default::default(),
+                breakpoints: Vec::new(),
             };
             let text = hbs_workspace::ui_state_to_text(&state)
                 .map_err(|e| format!("Welcome scene state: {e:?}"))?;

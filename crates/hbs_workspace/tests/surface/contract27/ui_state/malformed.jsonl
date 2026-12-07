@@ -1,19 +1,29 @@
 not json
 [1]
-{"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":"C:\\hbs-fixture\\a","open":[],"places":[]},"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":5,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":"C:\\hbs-fixture\\a","session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":null,"open":[],"active":null,"places":[]},"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":["C:\\hbs-fixture\\a","C:\\hbs-fixture\\a"],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":["C:\\hbs-fixture\\a","C:/hbs-fixture/a"],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}} x
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":"a","open":[],"active":null,"places":[{"path":"a.hbt","line":0,"column":1,"top_line":1}]},"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":"a","open":[],"active":null,"places":[{"path":"a.hbt","line":1,"column":1,"top_line":1},{"path":"a.hbt","line":2,"column":1,"top_line":1}]},"expansions":[],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":0,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[{"folder":"a","rows":[]},{"folder":"a","rows":["x"]}],"columns":{"results_history":null,"run_summary":null}}
-{"version":2,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[]}
+{"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":"C:\\hbs-fixture\\a","open":[],"places":[]},"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":5,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":"C:\\hbs-fixture\\a","session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":null,"open":[],"active":null,"places":[]},"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":["C:\\hbs-fixture\\a","C:\\hbs-fixture\\a"],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":["C:\\hbs-fixture\\a","C:/hbs-fixture/a"],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]} x
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":"a","open":[],"active":null,"places":[{"path":"a.hbt","line":0,"column":1,"top_line":1}]},"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":{"folder":"a","open":[],"active":null,"places":[{"path":"a.hbt","line":1,"column":1,"top_line":1},{"path":"a.hbt","line":2,"column":1,"top_line":1}]},"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":0,"run_summary":null}}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[{"folder":"a","rows":[]},{"folder":"a","rows":["x"]}],"columns":{"results_history":null,"run_summary":null},"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"breakpoints":[]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null}}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[]},{"folder":"C:\\hbs-fixture\\a","files":[]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"a.hbt","breakpoints":[{"line":1,"text":"a","on":true}]},{"path":"a.hbt","breakpoints":[]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"a.hbt","breakpoints":[{"line":0,"text":"a","on":true}]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"C:/a.hbt","breakpoints":[{"line":1,"text":"a","on":true}]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"tests/../a.hbt","breakpoints":[{"line":1,"text":"a","on":true}]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"tests\\a.hbt","breakpoints":[{"line":1,"text":"a","on":true}]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"a.hbt","breakpoints":[{"line":1,"text":"a\nb","on":true}]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"a.hbt","breakpoints":[{"line":1,"text":"a","on":1}]}]}]}
+{"version":3,"layout":null,"layout_rejected":null,"recent_folders":[],"session":null,"expansions":[],"columns":{"results_history":null,"run_summary":null},"breakpoints":[{"folder":"C:\\hbs-fixture\\a","files":[{"path":"a.hbt","breakpoints":[{"line":1,"text":"a","on":true,"column":1}]}]}]}

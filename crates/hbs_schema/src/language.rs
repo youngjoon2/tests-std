@@ -208,6 +208,9 @@ vocabulary! {
     OutsideSelectedRunScope => ("Outside selected run scope", "선택한 실행 범위 밖"),
     ObserverDeclaration => ("Observer declaration", "관측자 선언 줄"),
     BlockHasNoExecutableLine => ("Block has no executable line", "실행할 줄이 없는 블록"),
+    // A breakpoint the person turned off: it stays and never stops (contract change UXR-C4,
+    // ADR 0072 decision 2; `ux.md` 7.2, package UXR-W3M). Not a cleared one.
+    BreakpointOff => ("Breakpoint off", "중단점 꺼 둠"),
     UnavailableCouldNotSend => ("Unavailable (could not send)", "쓸 수 없음(보내지 못함)"),
     UnavailableGuardRefused => ("Unavailable (guard refused)", "쓸 수 없음(가드 거부)"),
     UnavailableDeviceRefused => ("Unavailable (device refused)", "쓸 수 없음(장비 거부)"),

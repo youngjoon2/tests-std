@@ -47,9 +47,10 @@ pub use strip::{
     unsaved_inputs_text_in,
 };
 pub use tables::{
-    CHOOSE_DECLARED, CONTEXT_EDIT_STRUCTURE, CONTEXT_NOT_A_TEST_FILE, HELP_NOT_GIVEN,
-    QUICK_FIX_TITLES, SEVERITY_LABELS, completion_menu_item_in, finding_mark_in, mark_style,
-    offers_fix, quick_fix_menu_item_in, quick_fix_title_in, severity_label_in, token_kind,
+    CHOOSE_DECLARED, CONTEXT_BREAKPOINT_OFF, CONTEXT_BREAKPOINT_ON, CONTEXT_EDIT_STRUCTURE,
+    CONTEXT_NOT_A_TEST_FILE, HELP_NOT_GIVEN, QUICK_FIX_TITLES, SEVERITY_LABELS,
+    completion_menu_item_in, finding_mark_in, mark_style, offers_fix, quick_fix_menu_item_in,
+    quick_fix_title_in, severity_label_in, token_kind,
 };
 pub use view::{AuthorLine, ChooseDeclaredName, SourceView, SourceViewFrame, ViewPlace};
 

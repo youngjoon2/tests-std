@@ -75,7 +75,7 @@ impl Assembly {
             }
         }
         let state = match load {
-            UiStateLoad::Loaded(state) => Some(state.clone()),
+            UiStateLoad::Loaded(state) => Some(hbs_workspace::UiState::clone(state)),
             _ => None,
         };
         let mut layout = None;
@@ -828,6 +828,7 @@ impl Assembly {
                 if let ProjectEvent::Changed(state) = event {
                     let root = folder_root(state).cloned();
                     this.open_project_choices(root, cx);
+                    this.follow_breakpoint_folder(cx);
                 }
             }),
         ];

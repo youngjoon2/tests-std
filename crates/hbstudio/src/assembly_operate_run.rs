@@ -406,20 +406,30 @@ impl Assembly {
             self.could_not(card, unwritable("line"), cx);
             return;
         };
-        let set = self
+        let (set, enabled) = self
             .models
             .documents
             .read(cx)
             .breakpoints(doc.id)
-            .is_some_and(|set| set.contains(line_id));
-        if set != on {
-            let toggled = self.models.documents.update(cx, |d, cx| {
-                d.toggle_breakpoint(doc.id, doc.revision, row, cx)
+            .map_or((false, false), |set| {
+                (set.contains(line_id), set.is_on(line_id))
             });
-            if let Err(error) = toggled {
-                self.could_not(card, super::spoken(|lang| error.message_in(lang)), cx);
-                return;
-            }
+        let changed = if set != on {
+            self.models.documents.update(cx, |d, cx| {
+                d.toggle_breakpoint(doc.id, doc.revision, row, cx)
+            })
+        } else if on && !enabled {
+            // A breakpoint turned off on the line (package UXR-W3M): `on` asks for one that
+            // stops, so it is turned on in its place, as the list's [켜기] does.
+            self.models.documents.update(cx, |d, cx| {
+                d.set_breakpoint_enabled(doc.id, line_id, true, cx)
+            })
+        } else {
+            Ok(())
+        };
+        if let Err(error) = changed {
+            self.could_not(card, super::spoken(|lang| error.message_in(lang)), cx);
+            return;
         }
         let facts = move |stops_at| Facts::SetBreakpoint {
             path: path.clone(),

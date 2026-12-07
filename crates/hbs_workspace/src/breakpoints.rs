@@ -1,5 +1,6 @@
 //! Source identity is the editor buffer's line identity. A run receives only
 //! positions resolved for its saved input, analysis revision and selection.
+pub(crate) mod kept;
 mod list;
 use crate::{AnalysisKey, DocumentAnalysis, DocumentId, DocumentSnapshot, RunInputs};
 use hbs_debug::{
@@ -10,8 +11,11 @@ use hbs_script::{Node, NodeKind, Script};
 use hbs_text::{LineId, Revision, TextDocument};
 use std::{
     collections::{HashMap, HashSet},
+    path::PathBuf,
     sync::Arc,
 };
+
+pub use kept::{KeptBreakpoint, KeptBreakpointsChanged, KeptFile};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BreakpointChange {
@@ -93,10 +97,19 @@ impl BreakpointError {
 pub enum BreakpointTarget {
     Pending,
     Here,
-    Moved { row: usize },
+    Moved {
+        row: usize,
+    },
     Unavailable(NotSettable),
     Cleanup,
     Lost,
+    /// Turned off by the person: kept and never resolved, it stops nowhere (`중단점 꺼 둠`,
+    /// contract change UXR-C4, package UXR-W3M).
+    Off,
+    /// Kept for a file that is not open, on, and standing on its kept line by the strict rule
+    /// (package UXR-W3M): it is resolved against the plan only when a run uses it, so no word
+    /// says where it stops.
+    Kept,
 }
 impl BreakpointTarget {
     pub fn reason_in(&self, lang: crate::Language) -> Option<&'static str> {
@@ -108,6 +121,7 @@ impl BreakpointTarget {
                 Some(hbs_schema::language::StatusWord::CannotPauseOnATeardownLine.text(lang))
             }
             Self::Lost => Some(hbs_schema::language::StatusWord::BreakpointLocationLost.text(lang)),
+            Self::Off => Some(hbs_schema::language::StatusWord::BreakpointOff.text(lang)),
             Self::Unavailable(why) => Some(match why {
                 NotSettable::NotInPlan => {
                     hbs_schema::language::StatusWord::LineOutsideThePlan.text(lang)
@@ -122,7 +136,7 @@ impl BreakpointTarget {
                     hbs_schema::language::StatusWord::BlockHasNoExecutableLine.text(lang)
                 }
             }),
-            Self::Here | Self::Moved { .. } => None,
+            Self::Here | Self::Moved { .. } | Self::Kept => None,
         }
     }
 }
@@ -251,11 +265,12 @@ fn resolve_file(
     let mut rows = Vec::new();
     for (&entry, (mapped, resolution)) in entries.entries().iter().zip(resolved) {
         let row = match mapped {
-            Breakpoint::Set(line) => physical.get(&line).copied(),
+            Breakpoint::Set(line) | Breakpoint::Off(line) => physical.get(&line).copied(),
             Breakpoint::Lost(_) => None,
         };
         let target = match (row, resolution) {
             (None, _) | (_, Resolution::Lost) => BreakpointTarget::Lost,
+            (_, Resolution::Off) => BreakpointTarget::Off,
             (_, Resolution::NotSettable(reason)) => BreakpointTarget::Unavailable(reason),
             (_, r @ (Resolution::At { .. } | Resolution::Moved { .. })) => {
                 let (nodes, target) = match r {
@@ -313,11 +328,36 @@ pub struct MarkedSource {
     document: Arc<DocumentSnapshot>,
     marks: Arc<Breakpoints>,
 }
+/// An input file of the run whose document is not open: its plan file number, its canonical
+/// path and its kept breakpoints that are on (package UXR-W3M, `ux.md` 7.2 「닫힌 파일의
+/// 중단점」).
+struct KeptSource {
+    file: u32,
+    path: PathBuf,
+    kept: Vec<KeptBreakpoint>,
+}
+/// What a debug run's breakpoints are made from, taken on the foreground
+/// ([`BreakpointBasis::capture`]): the open documents of its input files, the kept breakpoints
+/// of the input files that are not open, and the version of the kept breakpoints.
+pub struct CapturedBreakpoints {
+    open: Vec<MarkedSource>,
+    closed: Vec<KeptSource>,
+    kept: u64,
+    /// The breakpoints of the open input documents that are on but stand on no line: a lost
+    /// entry of a set, or a kept one that did not reattach.
+    lost: usize,
+}
 #[derive(Clone)]
 pub struct RunBreakpoints {
     pub basis: Arc<BreakpointBasis>,
     pub sources: HashMap<DocumentId, Arc<SourceBreakpoints>>,
     pub steps: Vec<StepRef>,
+    /// The version of the kept breakpoints the steps were made from
+    /// (`Documents::kept_version`).
+    pub kept: u64,
+    /// The breakpoints of the run's input files that are on and stand on no line, so stop
+    /// nowhere: the start says how many (`ux.md` 7.2, `위치를 잃은 중단점 {n}개는 멈추지 않음`).
+    pub lost: usize,
 }
 impl BreakpointBasis {
     fn file_index(&self, docs: &crate::Documents, id: DocumentId) -> Option<u32> {
@@ -334,12 +374,22 @@ impl BreakpointBasis {
     pub fn participates(&self, docs: &crate::Documents, id: DocumentId) -> bool {
         self.file_index(docs, id).is_some()
     }
-    pub fn capture(&self, docs: &crate::Documents) -> Vec<MarkedSource> {
-        docs.ids()
+    pub fn capture(&self, docs: &crate::Documents) -> CapturedBreakpoints {
+        let mut lost = 0;
+        let open = docs
+            .ids()
             .into_iter()
             .filter_map(|id| {
                 let file = self.file_index(docs, id)?;
                 let marks = docs.breakpoints(id)?;
+                lost += marks
+                    .entries()
+                    .iter()
+                    .filter(|entry| matches!(entry, Breakpoint::Lost(_)))
+                    .count();
+                if let Some(kept) = docs.file(id).and_then(|path| docs.kept.get(path)) {
+                    lost += kept.iter().filter(|kept| kept.on).count();
+                }
                 if file != 0 && marks.entries().is_empty() {
                     return None;
                 }
@@ -349,16 +399,61 @@ impl BreakpointBasis {
                     marks,
                 })
             })
-            .collect()
+            .collect();
+        let closed = self
+            .saved
+            .script_paths
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter_map(|(at, path)| {
+                let path = path.as_deref()?;
+                if docs.document_at(path).is_some() {
+                    return None;
+                }
+                let kept: Vec<KeptBreakpoint> = docs
+                    .kept
+                    .get(path)?
+                    .iter()
+                    .filter(|kept| kept.on)
+                    .cloned()
+                    .collect();
+                let file = u32::try_from(at).ok()?;
+                (!kept.is_empty()).then(|| KeptSource {
+                    file,
+                    path: path.to_path_buf(),
+                    kept,
+                })
+            })
+            .collect();
+        CapturedBreakpoints {
+            open,
+            closed,
+            kept: docs.kept_version(),
+            lost,
+        }
     }
+    /// Blocking: resolves what [`BreakpointBasis::capture`] took against the run's plan; the
+    /// files of the kept breakpoints are read here. Run it on the background executor.
     pub fn resolve(
         self: Arc<Self>,
-        sources: Vec<MarkedSource>,
+        captured: CapturedBreakpoints,
     ) -> Result<RunBreakpoints, BreakpointError> {
         let mut steps = Vec::new();
         let mut seen = HashSet::new();
         let mut rows = HashMap::new();
-        for s in sources {
+        let mut add = |found: &[StepRef]| -> Result<(), BreakpointError> {
+            for step in found {
+                if seen.insert(step.clone()) {
+                    if steps.len() >= 4096 {
+                        return Err(BreakpointError::Limit);
+                    }
+                    steps.push(step.clone());
+                }
+            }
+            Ok(())
+        };
+        for s in captured.open {
             let r = resolve_file(
                 &s.document,
                 &self.analysis,
@@ -367,28 +462,79 @@ impl BreakpointBasis {
                 s.marks,
                 self.selection.clone(),
             )?;
-            for step in r.steps.iter() {
-                if seen.insert(step.clone()) {
-                    if steps.len() >= 4096 {
-                        return Err(BreakpointError::Limit);
-                    }
-                    steps.push(step.clone());
-                }
-            }
+            add(&r.steps)?;
             rows.insert(s.document.id, Arc::new(r));
+        }
+        let mut lost = captured.lost;
+        for s in captured.closed {
+            let (found, missed) = resolve_kept(&s, &self.analysis, &self.selection)?;
+            add(&found)?;
+            lost += missed;
         }
         Ok(RunBreakpoints {
             basis: self,
             sources: rows,
             steps,
+            kept: captured.kept,
+            lost,
         })
     }
 }
+
+/// Blocking: the steps the kept breakpoints of a closed input file stop before, and how many of
+/// them do not stand in the file (`ux.md` 7.2: they stop nowhere). The file is read now and must
+/// be the bytes the plan was made from; otherwise the plan does not hold for it (`Stale`). A
+/// file that cannot be read holds none of its kept breakpoints.
+fn resolve_kept(
+    source: &KeptSource,
+    analysis: &DocumentAnalysis,
+    selection: &hbs_plan::Selection,
+) -> Result<(Vec<StepRef>, usize), BreakpointError> {
+    let plan = analysis.plan.as_deref().ok_or(BreakpointError::NoPlan)?;
+    let Ok(text) = crate::disk::read_document(&source.path) else {
+        return Ok((Vec::new(), source.kept.len()));
+    };
+    if plan.files().get(source.file as usize) != Some(&hbs_files::digest(text.as_bytes())) {
+        return Err(BreakpointError::Stale);
+    }
+    let mut set = Breakpoints::new();
+    let missed = kept::attach(&text, &mut set, source.kept.iter().cloned()).len();
+    if set.entries().is_empty() {
+        return Ok((Vec::new(), missed));
+    }
+    let script = hbs_script::parse(&text);
+    let run = plan
+        .clone()
+        .into_runnable()
+        .map_err(|_| BreakpointError::NoPlan)?
+        .with_selected(hbs_plan::selected_tests(plan, selection))
+        .map_err(|_| BreakpointError::NoPlan)?;
+    let resolved = hbs_debug::resolve_breakpoints(
+        &run,
+        &DebugDocument {
+            file: source.file,
+            breakpoints: &set,
+            heads: &heads(&script),
+        },
+    )
+    .map_err(BreakpointError::Resolution)?;
+    let steps = resolved
+        .into_iter()
+        .flat_map(|(_, resolution)| match resolution {
+            Resolution::At { nodes } | Resolution::Moved { nodes, .. } => nodes,
+            Resolution::NotSettable(_) | Resolution::Lost | Resolution::Off => Vec::new(),
+        })
+        .filter(|node| !node.path.contains(&ScopeSeg::Teardown))
+        .collect();
+    Ok((steps, missed))
+}
+
 impl RunBreakpoints {
     pub fn current(&self, docs: &crate::Documents) -> bool {
         let current = self.basis.capture(docs);
-        current.len() == self.sources.len()
-            && current.iter().all(|s| {
+        current.kept == self.kept
+            && current.open.len() == self.sources.len()
+            && current.open.iter().all(|s| {
                 self.sources.get(&s.document.id).is_some_and(|r| {
                     r.revision == s.document.revision
                         && !s.document.dirty
@@ -397,7 +543,53 @@ impl RunBreakpoints {
             })
     }
 }
-// A surviving ID with identical bytes precedes a content match. A repeated
+
+/// The line number and text, in `old`, of each breakpoint of `before` that `after` lost: a
+/// `Set` or `Off` entry whose line is a `Lost` entry of `after` (package UXR-W3M). The document
+/// keeps them so that a lost breakpoint is kept with them when it closes.
+pub(crate) fn newly_lost(
+    old: &TextDocument,
+    before: &Breakpoints,
+    after: &Breakpoints,
+) -> Vec<(LineId, KeptBreakpoint)> {
+    let on: HashMap<LineId, bool> = before
+        .entries()
+        .iter()
+        .filter_map(|entry| match *entry {
+            Breakpoint::Set(line) => Some((line, true)),
+            Breakpoint::Off(line) => Some((line, false)),
+            Breakpoint::Lost(_) => None,
+        })
+        .collect();
+    if on.is_empty() {
+        return Vec::new();
+    }
+    let rows: HashMap<LineId, usize> = old
+        .lines()
+        .iter()
+        .enumerate()
+        .map(|(row, line)| (line.id, row))
+        .collect();
+    after
+        .entries()
+        .iter()
+        .filter_map(|entry| {
+            let Breakpoint::Lost(line) = *entry else {
+                return None;
+            };
+            let on = *on.get(&line)?;
+            let row = *rows.get(&line)?;
+            Some((
+                line,
+                KeptBreakpoint {
+                    line: u32::try_from(row + 1).ok()?,
+                    text: Arc::from(kept::line_text(old, row)?),
+                    on,
+                },
+            ))
+        })
+        .collect()
+} // A surviving ID with identical bytes precedes a content match. A repeated
 // spelling alone cannot identify an old line. Ignore the BOM and line ending.
 pub(crate) fn reload_marks(
     old: &TextDocument,
@@ -407,7 +599,7 @@ pub(crate) fn reload_marks(
     if !marks
         .entries()
         .iter()
-        .any(|b| matches!(b, Breakpoint::Set(_)))
+        .any(|b| matches!(b, Breakpoint::Set(_) | Breakpoint::Off(_)))
     {
         return marks.clone();
     }
@@ -430,7 +622,7 @@ pub(crate) fn reload_marks(
         .entries()
         .iter()
         .filter_map(|entry| {
-            let Breakpoint::Set(id) = entry else {
+            let (Breakpoint::Set(id) | Breakpoint::Off(id)) = entry else {
                 return None;
             };
             let mapped = before.get(id).and_then(|content| {

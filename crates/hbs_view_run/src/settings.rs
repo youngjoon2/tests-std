@@ -962,6 +962,9 @@ pub fn create_run_settings(
                         // A rerun's confirmation is the run panel's (judgment J133); the run
                         // settings start no rerun.
                         LaunchEvent::ConfirmBenchRerun(_) => this.refresh(cx),
+                        // The run panel shows it as a notice (package UXR-W3M); the start goes
+                        // on, so the settings have nothing to say.
+                        LaunchEvent::Notice(_) => {}
                     }
                     cx.notify();
                 },

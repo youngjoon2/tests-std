@@ -565,6 +565,14 @@ impl Project {
         Arc::clone(&self.state)
     }
 
+    /// The canonical root of the open folder as its placed scan resolved it, the form the
+    /// documents' files have (package UXR-W3M: the folder whose breakpoints are kept). `None`
+    /// before a scan of the open folder was placed and without a folder.
+    pub fn canonical_root(&self) -> Option<&Path> {
+        self.root.as_ref()?;
+        self.placed.as_ref().map(|placed| placed.files.root())
+    }
+
     /// The workspace input generation: a counter that rises on every `Saved` of any
     /// document, at the end of every scan and when the folder changes or closes.
     pub fn inputs(&self) -> u64 {

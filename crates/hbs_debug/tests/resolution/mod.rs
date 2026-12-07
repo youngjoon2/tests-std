@@ -293,7 +293,7 @@ fn resolved_nodes(plan: &RunnablePlan, set: &Breakpoints) -> Vec<StepRef> {
         .into_iter()
         .flat_map(|(_, resolution)| match resolution {
             Resolution::At { nodes } | Resolution::Moved { nodes, .. } => nodes,
-            Resolution::NotSettable(_) | Resolution::Lost => Vec::new(),
+            Resolution::NotSettable(_) | Resolution::Lost | Resolution::Off => Vec::new(),
         })
         .collect()
 }
@@ -446,6 +446,102 @@ fn reattachment_keeps_lost_lineage_and_deduplicates_new_sets_stably() {
     );
 }
 
+/// The lines a replay of `plan` with `set` as the breakpoints of its first file stops at,
+/// Continue after Continue to the end.
+fn replay_stops(plan: &RunnablePlan, set: &Breakpoints) -> Vec<u32> {
+    let document = DebugDocument {
+        file: 0,
+        breakpoints: set,
+        heads: &[],
+    };
+    let mut replay = match Replay::start(Arc::new(plan.clone()), basis(), &[document]) {
+        Ok(replay) => replay,
+        Err(error) => panic!("hand plan: {error:?}"),
+    };
+    let mut lines = Vec::new();
+    while let ReplayOutcome::Moved { hit } = replay.execute(Operation::Continue) {
+        if let Location::Before(at) = replay.position().location
+            && !hit.is_empty()
+        {
+            lines.push(at.line);
+        }
+    }
+    lines
+}
+
+/// UXR-C4 (ACC-7.47, `hbs_debug.md` 「시험」). An `Off` breakpoint resolves to `Off` with no
+/// nodes, and a replay with it stops where a replay without it stops; turned on, it resolves as
+/// a fresh `Set` on that line does and the replay stops there again. A resolution that resolves
+/// an `Off` line, or a replay that stops at it, fails here.
+#[test]
+fn an_off_breakpoint_resolves_to_off_and_a_replay_does_not_stop_there() {
+    let plan = runnable_suite();
+    let ids = suite_ids();
+    let mut with_off = Breakpoints::new();
+    with_off.set(ids[16]);
+    with_off.set(ids[23]);
+    with_off.set_enabled(ids[16], false);
+    let mut without = Breakpoints::new();
+    without.set(ids[23]);
+    let resolved = resolve_breakpoints(
+        &plan,
+        &DebugDocument {
+            file: 0,
+            breakpoints: &with_off,
+            heads: &[],
+        },
+    )
+    .expect("known file");
+    assert_eq!(resolved[0], (Breakpoint::Off(ids[16]), Resolution::Off));
+    assert!(matches!(resolved[1].1, Resolution::At { .. }));
+    let stops_off = replay_stops(&plan, &with_off);
+    assert_eq!(stops_off, replay_stops(&plan, &without));
+    assert!(!stops_off.contains(&17), "{stops_off:?}");
+    let mut turned_on = with_off.clone();
+    assert!(turned_on.set_enabled(ids[16], true));
+    let mut fresh = Breakpoints::new();
+    fresh.set(ids[16]);
+    let document = |set| DebugDocument {
+        file: 0,
+        breakpoints: set,
+        heads: &[],
+    };
+    let on = resolve_breakpoints(&plan, &document(&turned_on)).expect("known file");
+    let alone = resolve_breakpoints(&plan, &document(&fresh)).expect("known file");
+    assert_eq!(on[0], alone[0]);
+    assert!(replay_stops(&plan, &turned_on).contains(&17));
+}
+
+/// UXR-C4. Reattaching keeps an `Off` breakpoint off on its new line, makes one with no new line
+/// `Lost`, and keeps the first entry when an `Off` and a `Set` go to one new line. A reattach that
+/// turns `Off` into `Set`, or drops it, fails here.
+#[test]
+fn reattaching_keeps_an_off_breakpoint_off() {
+    let ids = line_ids(6);
+    let mut set = Breakpoints::new();
+    for at in [0, 1, 2, 3] {
+        set.set(ids[at]);
+    }
+    set.set_enabled(ids[0], false);
+    set.set_enabled(ids[2], false);
+    let mapping = LineMapping {
+        links: vec![
+            (ids[0], Some(ids[4])),
+            (ids[1], None),
+            (ids[2], Some(ids[5])),
+            (ids[3], Some(ids[5])),
+        ],
+    };
+    let next = reattach(&set, &mapping).expect("unique old lines");
+    assert_eq!(
+        next.entries(),
+        [
+            Breakpoint::Off(ids[4]),
+            Breakpoint::Lost(ids[1]),
+            Breakpoint::Off(ids[5]),
+        ]
+    );
+}
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
     #[test]

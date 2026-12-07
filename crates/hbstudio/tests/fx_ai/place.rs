@@ -73,6 +73,7 @@ fn a_layout_saved_with_the_conversation_in_the_auxiliary_dock_opens_it_there(
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     };
     scratch.write(
         &scratch.ui_state_file(),

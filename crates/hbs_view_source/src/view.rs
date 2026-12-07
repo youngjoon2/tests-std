@@ -45,8 +45,8 @@ use crate::language::{
 use crate::source::{DocumentText, NoText};
 use crate::strip::{StripItem, StripLabel, strip_rows_in};
 use crate::tables::{
-    CONTEXT_EDIT_STRUCTURE, CONTEXT_NOT_A_TEST_FILE, completion_menu_item_in,
-    quick_fix_menu_item_in,
+    CONTEXT_BREAKPOINT_OFF, CONTEXT_BREAKPOINT_ON, CONTEXT_EDIT_STRUCTURE, CONTEXT_NOT_A_TEST_FILE,
+    completion_menu_item_in, quick_fix_menu_item_in,
 };
 use crate::{
     CompletionUnavailable, ConvertAgainFailure, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK,
@@ -178,7 +178,9 @@ pub struct SourceView {
     pub(crate) language: Option<Language>,
     /// The context menu shown (`hbs_view_source.md`, "원문의 문맥 메뉴"): the generation it
     /// was shown for and the offset it was asked at, whose line the structure item opens.
-    pub(crate) context: Option<(u64, usize)>,
+    /// The context menu shown: its generation, its offset, and the line whose breakpoint its
+    /// [켜기] / [끄기] item turns on (`true`) or off (package UXR-W3M), when it has that item.
+    pub(crate) context: Option<(u64, usize, Option<MenuBreakpoint>)>,
     /// The run marker menu shown: its generation and the test of its line (package UXR-TEST).
     pub(crate) marker_menu: Option<(u64, hbs_workspace::TestKey)>,
     /// The assembly's judgment of the run markers' actions (package UXR-TEST).
@@ -1862,21 +1864,40 @@ impl SourceView {
     }
 
     /// The widget asks for the context menu at `offset` ("원문의 문맥 메뉴", FR-UXA-53): the
-    /// kit's four clipboard items, then the structure item, which cannot be chosen in a document
-    /// that is no test file. A refusal of the widget is a notice.
+    /// kit's four clipboard items, then, when the line at `offset` holds a breakpoint, the item
+    /// that turns it off or on (package UXR-W3M, `ux.md` 7.2: the menu of the gutter's mark,
+    /// opened on its line), then the structure item, which cannot be chosen in a document that is
+    /// no test file. A refusal of the widget is a notice.
     fn context_menu(&mut self, generation: u64, offset: usize, cx: &mut Context<Self>) {
         let language = self.appearance.read(cx).snapshot().language;
-        let test = self
-            .services
-            .documents()
-            .read(cx)
-            .snapshot(self.document)
+        let documents = self.services.documents().read(cx);
+        let doc = documents.snapshot(self.document);
+        let test = doc
+            .as_ref()
             .is_some_and(|doc| hbs_workspace::kind_of(&doc.path) == hbs_workspace::FileKind::Test);
+        // The breakpoint of the menu's line, and whether the item turns it on.
+        let breakpoint = doc.as_ref().and_then(|doc| {
+            let line = menu_line(&doc.text, offset)?;
+            let set = documents.breakpoints(self.document)?;
+            set.contains(line).then(|| (line, !set.is_on(line)))
+        });
         let editor = self.editor.read(cx);
         if generation != editor.generation() {
             return;
         }
         let mut items = editor.clipboard_items(cx);
+        if let Some((_, on)) = breakpoint {
+            let label = if on {
+                CONTEXT_BREAKPOINT_ON
+            } else {
+                CONTEXT_BREAKPOINT_OFF
+            };
+            items.push(ContextItem {
+                label: label.text(language).into(),
+                detail: None,
+                unavailable: None,
+            });
+        }
         items.push(ContextItem {
             label: CONTEXT_EDIT_STRUCTURE.text(language).into(),
             detail: None,
@@ -1887,7 +1908,7 @@ impl SourceView {
         });
         match shown {
             Ok(true) => {
-                self.context = Some((generation, offset));
+                self.context = Some((generation, offset, breakpoint));
                 // The context menu took the place of a completion or quick-fix menu.
                 if let Some(language) = &mut self.language {
                     language.menu = None;
@@ -1908,7 +1929,7 @@ impl SourceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((shown, offset)) = self.context.take() else {
+        let Some((shown, offset, breakpoint)) = self.context.take() else {
             return;
         };
         if shown != generation {
@@ -1923,24 +1944,26 @@ impl SourceView {
             }
             return;
         }
+        if let Some((line, on)) = breakpoint
+            && index == CONTEXT_CLIPBOARD_ACTIONS.len()
+        {
+            let id = self.document;
+            let done = self
+                .services
+                .documents()
+                .update(cx, |d, cx| d.set_breakpoint_enabled(id, line, on, cx));
+            if let Err(reason) = done {
+                self.notice(SourceNotice::Breakpoint(reason), cx);
+            }
+            return;
+        }
         let Some(doc) = self.services.documents().read(cx).snapshot(self.document) else {
             return;
         };
         if hbs_workspace::kind_of(&doc.path) != hbs_workspace::FileKind::Test {
             return;
         }
-        let lines = doc.text.lines();
-        let index = lines.partition_point(|l| l.range.end <= offset);
-        cx.emit(AuthorLine(
-            lines
-                .get(index)
-                .or_else(|| {
-                    lines
-                        .last()
-                        .filter(|l| l.ending == hbs_text::LineEnding::None)
-                })
-                .map(|l| l.id),
-        ));
+        cx.emit(AuthorLine(menu_line(&doc.text, offset)));
     }
 
     /// An accepted menu item: the completion item's patches, or the fix's, as one edit (9.5
@@ -2297,4 +2320,23 @@ fn matches<'a>(
         ),
         None => hbs_workspace::literal_matches("", 0, query, case_sensitive),
     }
+}
+
+/// The line whose breakpoint the context menu's [켜기] / [끄기] item turns, and whether it turns
+/// it on (package UXR-W3M).
+pub(crate) type MenuBreakpoint = (LineId, bool);
+
+/// The line at `offset` of `text`: the one whose range holds it, or the last line when `offset`
+/// is the end of a text without a final line break.
+fn menu_line(text: &TextDocument, offset: usize) -> Option<LineId> {
+    let lines = text.lines();
+    let index = lines.partition_point(|l| l.range.end <= offset);
+    lines
+        .get(index)
+        .or_else(|| {
+            lines
+                .last()
+                .filter(|l| l.ending == hbs_text::LineEnding::None)
+        })
+        .map(|l| l.id)
 }

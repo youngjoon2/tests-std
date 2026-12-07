@@ -298,7 +298,9 @@ pub fn create_run_panel(
                         let _ = this.show(this.snapshot.clone(), cx);
                         cx.notify();
                     }
-                    LaunchEvent::Failed(msg) => this.notice(msg.clone(), cx),
+                    LaunchEvent::Failed(msg) | LaunchEvent::Notice(msg) => {
+                        this.notice(msg.clone(), cx)
+                    }
                     LaunchEvent::ConfirmBenchRerun(rerun) => {
                         cx.emit(RunPanelEvent::BenchRerun(rerun.clone()));
                         let _ = this.show(this.snapshot.clone(), cx);

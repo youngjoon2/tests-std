@@ -8,7 +8,9 @@
 //! Unicode.
 //!
 //! The texts that hold the `version` member are data files beside this module (S2-CG
-//! decisions 8): `v2.json`, `version_1.json` (package UXR-WORK: the version before), `repeated_member.json`.
+//! decisions 8): `v3.json`, `version_2.json` (package UXR-W3M: the version before, the bytes of
+//! the version-2 file this folder held), `version_1.json` (package UXR-WORK: the one before
+//! that), `repeated_member.json`.
 
 use std::ffi::OsString;
 use std::fs;
@@ -26,7 +28,8 @@ use hbs_workspace::{
 use crate::documents2::lock_file;
 use crate::support::{Recorder, Scratch, app_folders, file_names, hold_target_open};
 
-const V2: &[u8] = include_bytes!("v2.json");
+const V3: &[u8] = include_bytes!("v3.json");
+const VERSION_2: &[u8] = include_bytes!("version_2.json");
 const VERSION_1: &[u8] = include_bytes!("version_1.json");
 const REPEATED_MEMBER: &[u8] = include_bytes!("repeated_member.json");
 
@@ -34,8 +37,8 @@ fn path(text: &str) -> Arc<Path> {
     Arc::from(Path::new(text))
 }
 
-/// The state `v2.json` holds, written by hand.
-fn v2_state() -> UiState {
+/// The state `v3.json` holds, written by hand.
+fn v3_state() -> UiState {
     let folder = r"C:\hbs-fixture\프로젝트 폴더";
     UiState {
         conversation_choices: Default::default(),
@@ -54,6 +57,7 @@ fn v2_state() -> UiState {
         }),
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     }
 }
 
@@ -67,6 +71,7 @@ fn state(n: usize) -> UiState {
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     }
 }
 
@@ -134,16 +139,19 @@ fn names(folder: &Path) -> Vec<String> {
         .collect()
 }
 
-/// A file of the current version (2, package UXR-WORK) loads as the state it holds and stays
-/// where it is, as it was. (Named for version 1 before; package UXR-FIN2 gave it its version.)
+/// A file of the current version (3, package UXR-W3M) loads as the state it holds and stays
+/// where it is, as it was.
 #[gpui::test]
-fn a_version_2_file_is_loaded(cx: &mut TestAppContext) {
+fn a_version_3_file_is_loaded(cx: &mut TestAppContext) {
     let scratch = Scratch::new("ws2-ui-v1");
     let folders = app_folders(&scratch);
-    fs::write(file(&folders), V2).unwrap();
+    fs::write(file(&folders), V3).unwrap();
     let (store, events) = store(Ok(folders.clone()), cx);
-    assert_eq!(*load(&store, &events, cx), UiStateLoad::Loaded(v2_state()));
-    assert_eq!(fs::read(file(&folders)).unwrap(), V2);
+    assert_eq!(
+        *load(&store, &events, cx),
+        UiStateLoad::Loaded(Box::new(v3_state()))
+    );
+    assert_eq!(fs::read(file(&folders)).unwrap(), V3);
     assert_eq!(names(&folders.local), [UI_STATE_FILE]);
     scratch.finish();
 }
@@ -268,8 +276,8 @@ fn a_missing_file_is_missing_and_a_save_writes_it(cx: &mut TestAppContext) {
     let (store, events) = store(Ok(folders.clone()), cx);
     let answer = load(&store, &events, cx);
     assert_eq!(*answer, UiStateLoad::Missing);
-    assert_eq!(save(&store, &events, v2_state(), cx), [UiStateEvent::Saved]);
-    assert_eq!(on_disk(&file(&folders)), v2_state());
+    assert_eq!(save(&store, &events, v3_state(), cx), [UiStateEvent::Saved]);
+    assert_eq!(on_disk(&file(&folders)), v3_state());
     assert_eq!(
         names(&folders.local),
         [UI_STATE_FILE],
@@ -290,7 +298,7 @@ fn a_missing_file_is_missing_and_a_save_writes_it(cx: &mut TestAppContext) {
 fn an_unreadable_file_refuses_every_save(cx: &mut TestAppContext) {
     let scratch = Scratch::new("ws2-ui-unreadable");
     let folders = app_folders(&scratch);
-    fs::write(file(&folders), V2).unwrap();
+    fs::write(file(&folders), V3).unwrap();
     let locked = lock_file(&file(&folders));
     let (store, events) = store(Ok(folders.clone()), cx);
     match &*load(&store, &events, cx) {
@@ -302,7 +310,7 @@ fn an_unreadable_file_refuses_every_save(cx: &mut TestAppContext) {
         save(&store, &events, state(1), cx),
         [UiStateEvent::SaveRefused]
     );
-    assert_eq!(fs::read(file(&folders)).unwrap(), V2);
+    assert_eq!(fs::read(file(&folders)).unwrap(), V3);
     scratch.finish();
 }
 
@@ -412,6 +420,7 @@ fn remembered_model_and_mode_round_trip_and_old_ui_state_keeps_empty_choices() {
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     };
     let bytes = hbs_workspace::ui_state_to_text(&old).unwrap();
     assert!(!bytes.contains("conversation_choices"));
@@ -431,4 +440,33 @@ fn remembered_model_and_mode_round_trip_and_old_ui_state_keeps_empty_choices() {
         hbs_workspace::ui_state_from_text(text.as_bytes()).unwrap(),
         old
     );
+}
+
+/// Package UXR-W3M (acceptance 3): the version-2 file of the app before (its bytes as that
+/// version wrote them) is refused as `Version` with `2`, kept aside under
+/// `ui-state.rejected-1.json` with its bytes and never overwritten in place; the next save
+/// writes a version-3 file beside it. A reader that took version 2 as version 3, or one that
+/// wrote over the old file, fails here.
+#[gpui::test]
+fn a_version_2_file_is_kept_aside_since_version_3(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("ws2-ui-version-2");
+    let folders = app_folders(&scratch);
+    fs::write(file(&folders), VERSION_2).unwrap();
+    let (store, events) = store(Ok(folders.clone()), cx);
+    let kept = rejected(&folders, 1);
+    assert_eq!(
+        *load(&store, &events, cx),
+        UiStateLoad::Rejected {
+            kept_as: Some(Arc::from(kept.as_path())),
+            reason: UiStateFault::Version {
+                found: Arc::from("2")
+            }
+        }
+    );
+    assert_eq!(fs::read(&kept).unwrap(), VERSION_2);
+    assert!(!file(&folders).exists());
+    assert_eq!(save(&store, &events, v3_state(), cx), [UiStateEvent::Saved]);
+    assert_eq!(on_disk(&file(&folders)), v3_state());
+    assert_eq!(fs::read(&kept).unwrap(), VERSION_2);
+    scratch.finish();
 }

@@ -3,6 +3,8 @@
 //! Version 2 (package UXR-WORK, ADR 0071 decision 5) adds each open document's caret and
 //! scroll, the explorer's expanded rows of each folder and the panels' column widths; a file of
 //! another version, version 1 among them, is refused and kept aside as any refused file.
+//! Version 3 (package UXR-W3M, ADR 0072 decision 2) adds the kept breakpoints of each project
+//! folder; a version-2 file is refused and kept aside the same way.
 //! One JSON file with a `version` member, decoded into typed structs that refuse unknown and
 //! repeated members (plan 9, check 9).
 //!
@@ -33,8 +35,9 @@ use crate::{
 pub const UI_STATE_FILE: &str = "ui-state.json";
 /// The largest UI state file that is read, in bytes ([ours]).
 pub const UI_STATE_MAX_BYTES: usize = 1 << 20;
-/// The version of the text; the `version` member holds it (2 from package UXR-WORK).
-pub const UI_STATE_VERSION: u32 = 2;
+/// The version of the text; the `version` member holds it (2 from package UXR-WORK, 3 from
+/// package UXR-W3M).
+pub const UI_STATE_VERSION: u32 = 3;
 /// The most recent folders kept ([ours]).
 pub const RECENT_FOLDERS_MAX: usize = 10;
 /// The most open documents a session keeps ([ours]).
@@ -47,6 +50,29 @@ pub const EXPANSION_FOLDERS_MAX: usize = RECENT_FOLDERS_MAX;
 pub const EXPANDED_ROWS_MAX: usize = 512;
 /// The greatest column width kept, in DIP at the default UI size ([ours], package UXR-WORK).
 pub const COLUMN_WIDTH_MAX: u32 = 65_536;
+/// The most project folders whose breakpoints are kept ([ours], package UXR-W3M).
+pub const BREAKPOINT_FOLDERS_MAX: usize = 4;
+/// The most breakpoints kept for one folder, over its files ([ours], package UXR-W3M).
+pub const FOLDER_BREAKPOINTS_MAX: usize = 128;
+/// The longest line text a kept breakpoint holds, in bytes ([ours], package UXR-W3M). With the
+/// two bounds above the breakpoints stay well inside `UI_STATE_MAX_BYTES`.
+pub const BREAKPOINT_TEXT_MAX: usize = 256;
+
+/// The kept breakpoints of one project folder (package UXR-W3M, `ux.md` 7.2): its files by
+/// their path inside the folder, each once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderBreakpoints {
+    pub folder: Arc<Path>,
+    pub files: Vec<FileBreakpoints>,
+}
+
+/// The kept breakpoints of one file: its path inside the folder (relative, written with `/`)
+/// and its breakpoints in their order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileBreakpoints {
+    pub path: Arc<Path>,
+    pub breakpoints: Vec<crate::KeptBreakpoint>,
+}
 
 /// Where the caret and the scroll of an open document were at the last save (package UXR-WORK,
 /// `ux.md` 2.1.1 「캐럿과 스크롤의 복원」): lines and the column from 1, the column in Unicode
@@ -136,6 +162,9 @@ pub struct UiState {
     pub expansions: Vec<TreeExpansion>,
     /// The panels' column widths (package UXR-WORK).
     pub columns: ColumnWidths,
+    /// The kept breakpoints of each project folder, most recent first, each folder once, at
+    /// most `BREAKPOINT_FOLDERS_MAX` (package UXR-W3M).
+    pub breakpoints: Vec<FolderBreakpoints>,
 }
 
 /// Why a UI state text was not taken.
@@ -146,11 +175,14 @@ pub enum UiStateFault {
     /// The `version` member is not the number `UI_STATE_VERSION`; `found` is its value as JSON
     /// text.
     Version { found: Arc<str> },
-    /// Not one JSON object of the version-2 shape: not JSON or not UTF-8, a missing, repeated
+    /// Not one JSON object of the version-3 shape: not JSON or not UTF-8, a missing, repeated
     /// or unknown member at any level, a member of the wrong type, more folders, tabs, places,
     /// expansions or rows than the bounds, a recent folder, a place's path or an expansion's
     /// folder listed twice, a line or column of 0, a column width that is not a whole number
-    /// from 1 up to `COLUMN_WIDTH_MAX`. `line` and `column` are where decoding stopped, as `serde_json` counts them (line from 1, column in bytes from 1).
+    /// from 1 up to `COLUMN_WIDTH_MAX`; kept breakpoints over their bounds, a breakpoint folder
+    /// or a file of one folder listed twice, a file path that is not relative
+    /// (`hbs_workspace.md` 「꾸러미 UXR-W3M」), a line text over `BREAKPOINT_TEXT_MAX` bytes or
+    /// with a line break. `line` and `column` are where decoding stopped, as `serde_json` counts them (line from 1, column in bytes from 1).
     Malformed { line: usize, column: usize },
 }
 
@@ -168,7 +200,8 @@ pub enum UiStateLoad {
     NoFolder(FolderError),
     /// The local folder holds no UI state file.
     Missing,
-    Loaded(UiState),
+    /// Boxed since version 3 (package UXR-W3M): the state outgrew the other answers.
+    Loaded(Box<UiState>),
     /// The file was not taken. It was renamed to `ui-state.rejected-<n>.json` beside it
     /// (`kept_as`), or stayed where it was when the rename failed (`None`).
     Rejected {
@@ -449,7 +482,7 @@ fn load_file(path: &Path) -> Loaded {
             return Loaded::answer(UiStateLoad::Unreadable(io_failure(&error)));
         }
         match ui_state_from_text(&bytes) {
-            Ok(state) => return Loaded::answer(UiStateLoad::Loaded(state)),
+            Ok(state) => return Loaded::answer(UiStateLoad::Loaded(Box::new(state))),
             Err(fault) => fault,
         }
     };
@@ -489,7 +522,8 @@ fn keep_aside(path: &Path) -> Result<Arc<Path>, IoFailure> {
 /// `version` (2), `layout`, `layout_rejected`, `recent_folders`, `session` (`folder`, `open`,
 /// `active`, `choices` when that list is not empty, FX-AUTH: `folder`, `dut`, `bench`,
 /// `target`; then `places`: `path`, `line`, `column`, `top_line`), `expansions` (`folder`,
-/// `rows`), `columns` (`results_history`, `run_summary`). An absent value is `null`. The state is written as given: keeping the bounds is
+/// `rows`), `columns` (`results_history`, `run_summary`), `breakpoints` (`folder`, `files`:
+/// `path` with `/` between its parts, `breakpoints`: `line`, `text`, `on`). An absent value is `null`. The state is written as given: keeping the bounds is
 /// the caller's duty, and a text over them is refused when it is read.
 pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
     let session = match &state.session {
@@ -528,7 +562,7 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
                 .collect::<Result<_, _>>()?,
         }),
     };
-    let text = TextV2 {
+    let text = TextV3 {
         conversation_choices: (*state.conversation_choices).clone(),
         version: UI_STATE_VERSION,
         layout: state.layout.clone(),
@@ -553,6 +587,33 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
             results_history: state.columns.results_history,
             run_summary: state.columns.run_summary,
         },
+        breakpoints: state
+            .breakpoints
+            .iter()
+            .map(|folder| {
+                Ok(TextFolderBreakpoints {
+                    folder: text_of(&folder.folder)?,
+                    files: folder
+                        .files
+                        .iter()
+                        .map(|file| {
+                            Ok(TextFileBreakpoints {
+                                path: project_path_of(&file.path)?,
+                                breakpoints: file
+                                    .breakpoints
+                                    .iter()
+                                    .map(|kept| TextBreakpoint {
+                                        line: kept.line,
+                                        text: kept.text.to_string(),
+                                        on: kept.on,
+                                    })
+                                    .collect(),
+                            })
+                        })
+                        .collect::<Result<_, _>>()?,
+                })
+            })
+            .collect::<Result<_, _>>()?,
     };
     match serde_json::to_string(&text) {
         Ok(text) => Ok(text),
@@ -578,7 +639,7 @@ pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
             found: probe.version.to_string().into(),
         });
     }
-    let text: TextV2 = serde_json::from_slice(bytes).map_err(|error| malformed(&error))?;
+    let text: TextV3 = serde_json::from_slice(bytes).map_err(|error| malformed(&error))?;
     Ok(UiState {
         conversation_choices: Box::new(text.conversation_choices),
         layout: text.layout,
@@ -621,6 +682,29 @@ pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
             results_history: text.columns.results_history,
             run_summary: text.columns.run_summary,
         },
+        breakpoints: text
+            .breakpoints
+            .into_iter()
+            .map(|folder| FolderBreakpoints {
+                folder: path_of(folder.folder),
+                files: folder
+                    .files
+                    .into_iter()
+                    .map(|file| FileBreakpoints {
+                        path: Arc::from(file.path.split('/').collect::<PathBuf>()),
+                        breakpoints: file
+                            .breakpoints
+                            .into_iter()
+                            .map(|kept| crate::KeptBreakpoint {
+                                line: kept.line,
+                                text: Arc::from(kept.text),
+                                on: kept.on,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+            .collect(),
     })
 }
 
@@ -683,7 +767,7 @@ impl<'de> Deserialize<'de> for VersionProbe {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TextV2 {
+struct TextV3 {
     #[serde(default, skip_serializing_if = "is_default")]
     conversation_choices: ConversationChoices,
     version: u32,
@@ -699,6 +783,37 @@ struct TextV2 {
     #[serde(deserialize_with = "expansions")]
     expansions: Vec<TextExpansion>,
     columns: TextColumns,
+    /// Package UXR-W3M: written always, `[]` when nothing is kept.
+    #[serde(deserialize_with = "breakpoint_folders")]
+    breakpoints: Vec<TextFolderBreakpoints>,
+}
+
+/// One folder's kept breakpoints (package UXR-W3M).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextFolderBreakpoints {
+    folder: String,
+    files: Vec<TextFileBreakpoints>,
+}
+
+/// One file's kept breakpoints (package UXR-W3M).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextFileBreakpoints {
+    #[serde(deserialize_with = "project_path")]
+    path: String,
+    breakpoints: Vec<TextBreakpoint>,
+}
+
+/// One kept breakpoint (package UXR-W3M).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextBreakpoint {
+    #[serde(deserialize_with = "from_one")]
+    line: u32,
+    #[serde(deserialize_with = "line_text")]
+    text: String,
+    on: bool,
 }
 
 /// One open document's caret and scroll (package UXR-WORK).
@@ -918,4 +1033,73 @@ fn column_width<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32
         ));
     }
     Ok(width)
+}
+
+/// A file's path inside its folder as the text writes it: its parts joined with `/` (package
+/// UXR-W3M). A part that is not Unicode text cannot be written.
+fn project_path_of(path: &Path) -> Result<String, UiStateTextError> {
+    path.components()
+        .map(|part| part.as_os_str().to_str())
+        .collect::<Option<Vec<_>>>()
+        .map(|parts| parts.join("/"))
+        .ok_or_else(|| UiStateTextError::PathNotUnicode(Arc::from(path)))
+}
+
+/// `breakpoints[].files[].path`: relative parts joined with `/`, none empty, `.` or `..`, no
+/// drive or root, no `\` (package UXR-W3M).
+fn project_path<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let path = String::deserialize(deserializer)?;
+    let relative = path
+        .split('/')
+        .all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':']));
+    if !relative {
+        return Err(D::Error::custom(
+            "a breakpoint file is a relative project path",
+        ));
+    }
+    Ok(path)
+}
+
+/// `breakpoints[].files[].breakpoints[].text`: one line's text, at most `BREAKPOINT_TEXT_MAX`
+/// bytes, without a line break.
+fn line_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    if text.len() > BREAKPOINT_TEXT_MAX || text.contains(['\n', '\r']) {
+        return Err(D::Error::custom(
+            "a breakpoint's line text is one line of at most BREAKPOINT_TEXT_MAX bytes",
+        ));
+    }
+    Ok(text)
+}
+
+/// `breakpoints`: at most `BREAKPOINT_FOLDERS_MAX` folders, no folder twice, in each folder no
+/// file twice and at most `FOLDER_BREAKPOINTS_MAX` breakpoints over its files (package UXR-W3M).
+fn breakpoint_folders<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<TextFolderBreakpoints>, D::Error> {
+    let folders = Vec::<TextFolderBreakpoints>::deserialize(deserializer)?;
+    if folders.len() > BREAKPOINT_FOLDERS_MAX {
+        return Err(D::Error::invalid_length(
+            folders.len(),
+            &"at most BREAKPOINT_FOLDERS_MAX folders",
+        ));
+    }
+    let mut seen = HashSet::new();
+    for folder in &folders {
+        if !seen.insert(Path::new(&folder.folder)) {
+            return Err(D::Error::custom("a folder's breakpoints are listed twice"));
+        }
+        let count: usize = folder.files.iter().map(|file| file.breakpoints.len()).sum();
+        if count > FOLDER_BREAKPOINTS_MAX {
+            return Err(D::Error::invalid_length(
+                count,
+                &"at most FOLDER_BREAKPOINTS_MAX breakpoints in a folder",
+            ));
+        }
+        let mut files = HashSet::new();
+        if !folder.files.iter().all(|file| files.insert(&file.path)) {
+            return Err(D::Error::custom("a file's breakpoints are listed twice"));
+        }
+    }
+    Ok(folders)
 }

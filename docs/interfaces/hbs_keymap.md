@@ -678,6 +678,17 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 - **원문 줄로 가기.** 「원문 줄로 가기」(`ux.md` 8.2절, 용어집 9장)는 변경 검토의 고른 조각의 이동이라 묶음 N의 것이다. 결과 보기의 원문 이동은 지금처럼 `hbstudio.results.source_line`(`결과: 기록 위치의 원본 줄`)과 행의 Enter다.
 - **걷기를 닫는 키.** 새 명령이 아니다: 진행 중인 실행이 없을 때 `shell.run.stop`(`shift-f5`)이 열린 걷기를 닫는다(`ux.md` 7.2절, `hbstudio.md`의 「꾸러미 UXR-W3K」).
 
+### 12.7 물결 3 묶음 M의 명령 (꾸러미 UXR-W3M, 계약 변경 UXR-C4)
+
+결정은 [ADR 0072](../adr/0072-ui-review-wave-3.md)의 결정 2, 화면의 규칙은 [ux.md](../spec/ux.md) 7.1절의 「중단점 목록」과 7.2절 「중단점의 유지와 켜고 끄기」다. 명령의 문맥은 `Shell`이다. 12.2절의 표에 더해지는 줄이다.
+
+| id | 제목 | 정책 | 근거(그 명령의 계약) |
+|---|---|---|---|
+| `hbstudio.breakpoints.toggle` | `중단점: 고른 중단점 켜고 끄기` / `Breakpoints: Enable or disable the chosen breakpoint` | 자유 | 목록의 고른 중단점을 그 자리에서 켜거나 끈다(목록의 `Space`와 [켜기] / [끄기]). 지우지 않고 장비에 닿지 않는다. 실행 중에는 F9와 같은 길로 엔진에 가고 받을 때까지 `중단점 확인 대기`다(`hbs_view_run.md`의 「꾸러미 UXR-W3M」). 12.2절의 `hbstudio.breakpoints.remove`(자유)와 같은 근거다 |
+
+- 새 명령은 하나다(자유). 12.2절, 12.5절, 12.6절을 더한 등록된 명령은 135개다(확인이 뒤따름 12, 키 없음 3, 자유 120).
+- **기본 키 없음.** 목록 안의 `Space`는 목록의 부품 키이고(참고서 §20.6의 `debugger::ToggleEnableBreakpoint`, 문맥 `BreakpointList`) 명령의 묶음이 아니다: 키 편집기에 줄이 없다. 명령에는 기본 키가 없고 사람이 키 파일로 줄 수 있다. 새 기본 묶음은 없다. `F9`(`shell.debug.breakpoint`)는 그대로 걸고 지운다: 꺼 둔 중단점의 줄에서는 지운다.
+- **원문의 문맥 메뉴.** 중단점이 있는 줄의 문맥 메뉴의 `중단점 끄기` / `중단점 켜기`는 명령이 아니라 그 줄에 붙은 동작이다(12.6절의 문맥 메뉴 항목과 같은 뜻).
 ## 13. fixture (`fixtures/s12/keymap/`)
 
 모두 손으로 썼고 UTF-8, LF, BOM 없음이다([fixtures/README.md](../../fixtures/README.md)의 규칙 5). CRLF와 겹친 키의 입력은 시험 코드가 만든다.

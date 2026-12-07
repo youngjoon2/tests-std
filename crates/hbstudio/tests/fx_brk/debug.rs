@@ -375,3 +375,157 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
     drop(h);
     scratch.finish();
 }
+
+/// Runs the debug run of the test file `doc` to its end with F5 from where it is, and answers
+/// the lines of `GROUP` it stops at on the way (by the step's input file).
+async fn stops_to_the_end(
+    h: &mut AppHarness,
+    run: &Events<RunsEvent>,
+    group: &hbs_schema::Digest,
+    mut after: u64,
+) -> Vec<u32> {
+    let mut stops = Vec::new();
+    loop {
+        match run.next().await {
+            RunsEvent::Changed(s) => {
+                let Some(current) = &s.current else { continue };
+                if current.phase == Phase::Ended {
+                    return stops;
+                }
+                if let Some(d) = &current.debug
+                    && d.token > after
+                    && d.state == Known::Known(DebugState::AtBreakpoint)
+                {
+                    after = d.token;
+                    let step = d
+                        .step
+                        .clone()
+                        .unwrap_or_else(|| panic!("a stop has a step"));
+                    assert_eq!(
+                        &step.input, group,
+                        "stopped outside the group file: {step:?}"
+                    );
+                    stops.push(step.line);
+                    h.settle();
+                    editor::press(h, "f5");
+                }
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail:?}"),
+            _ => {}
+        }
+    }
+}
+
+/// Package UXR-W3M (ACC-7.47, `ux.md` 7.2 「닫힌 파일의 중단점」 and 「켜고 끄기」): the group
+/// file's breakpoints are set with F9, line 8 turned off from the list, and its tab closed. A
+/// debug run of the test stops on the group file's line 7 (the closed file's kept breakpoint
+/// that is on) and not on its line 8 (off); turned on again in the list, a second run stops on
+/// both. The real engine runs the example. Catches a run that uses the open documents' breakpoints
+/// only (no stop at all), one that sends a breakpoint turned off (a stop on line 8 in the first
+/// run), and a turned-on one that stays off.
+#[gpui::test]
+async fn a_closed_group_files_breakpoint_stops_and_one_turned_off_does_not(
+    cx: &mut TestAppContext,
+) {
+    if hbs_testkit::supervise_alone(
+        "fx_brk::debug::a_closed_group_files_breakpoint_stops_and_one_turned_off_does_not",
+        hbs_testkit::Limits {
+            case: Duration::from_secs(120),
+            reap: Duration::from_secs(30),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let scratch = ScratchApp::new("uxr-w3m-closed");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let inputs = crate::support::engine::install(&scratch);
+    scratch.write(&scratch.project_path(hand::TEST_PATH), SCRIPT.as_bytes());
+    let mut h = launch_held(cx, &scratch, inputs);
+    let doc = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
+    choose_dut(&mut h, &scratch);
+    f9(&mut h, &scratch, GROUP, 7);
+    f9(&mut h, &scratch, GROUP, 8);
+    let group = editor::open(&mut h, &scratch, GROUP, NavTarget::Start);
+    // Line 8 off with `space` in the list, then the group file's tab closes.
+    editor::run_title(&mut h, "중단점: 목록 보기");
+    h.settle();
+    editor::press(&mut h, "end");
+    editor::press(&mut h, "space");
+    h.settle();
+    editor::focus_view(&mut h, group);
+    editor::press(&mut h, "ctrl-w");
+    h.settle();
+    assert_eq!(
+        crate::start::document_at(&h, &scratch.project_path(GROUP)),
+        None
+    );
+    h.main_window().draw();
+    h.settle();
+    assert_eq!(
+        rows(&h)
+            .iter()
+            .map(|r| (
+                r.place.to_string(),
+                r.state.as_ref().map(|(t, _)| t.to_string())
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("commands/power.hbt · 7줄".to_owned(), None),
+            (
+                "commands/power.hbt · 8줄".to_owned(),
+                Some("중단점 꺼 둠".to_owned())
+            ),
+        ]
+    );
+    let digest = editor::analysis(&h, doc)
+        .and_then(|analysis| analysis.plan.as_ref().map(|plan| plan.files()[1].clone()))
+        .unwrap_or_else(|| panic!("no plan of the test with its group file"));
+    let (runs, station) = h.read(|a, _| {
+        (
+            a.models().runs().unwrap().clone(),
+            a.models().station().unwrap().clone(),
+        )
+    });
+    let run = Events::<RunsEvent>::watch(&mut h, &runs);
+    let session = Events::<StationEvent>::watch(&mut h, &station);
+    editor::focus_view(&mut h, doc);
+    crate::run::choices::start_debug(&mut h, false);
+    assert_eq!(stops_to_the_end(&mut h, &run, &digest, 0).await, [7]);
+    // The session ends before the next start.
+    loop {
+        if let StationEvent::Changed(s) = session.next().await
+            && let SessionState::Ended(end) = &s.session
+        {
+            assert!(matches!(end, SessionEnd::Exited { .. }), "{end:?}");
+            break;
+        }
+    }
+    h.settle();
+    // Line 8 on again in the list: the next run stops on both.
+    editor::run_title(&mut h, "중단점: 목록 보기");
+    h.settle();
+    editor::press(&mut h, "end");
+    editor::press(&mut h, "space");
+    h.settle();
+    h.main_window().draw();
+    let off = rows(&h)
+        .iter()
+        .filter(|r| r.target == BreakpointTarget::Off)
+        .count();
+    assert_eq!(off, 0, "{:?}", places(&h));
+    // The first run showed its stop in the group file: the test file's tab comes forward.
+    assert_eq!(
+        editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start),
+        doc
+    );
+    editor::focus_view(&mut h, doc);
+    // A watcher of its own: the first run's last events are not the second's.
+    drop(run);
+    let run = Events::<RunsEvent>::watch(&mut h, &runs);
+    crate::run::choices::start_debug(&mut h, false);
+    assert_eq!(stops_to_the_end(&mut h, &run, &digest, 0).await, [7, 8]);
+    h.settle();
+    drop(h);
+    scratch.finish();
+}

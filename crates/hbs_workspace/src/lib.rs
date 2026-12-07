@@ -72,8 +72,8 @@ mod documents;
 mod search;
 pub use breakpoints::{
     BreakpointBasis, BreakpointChange, BreakpointError, BreakpointRow, BreakpointTarget,
-    LiveLineChanged, MarkedSource, RunBreakpoints, SourceBreakpoints, live_source_row,
-    resolve_source_breakpoints,
+    CapturedBreakpoints, KeptBreakpoint, KeptBreakpointsChanged, KeptFile, LiveLineChanged,
+    MarkedSource, RunBreakpoints, SourceBreakpoints, live_source_row, resolve_source_breakpoints,
 };
 pub use hbs_debug::{Breakpoint, Breakpoints, NotSettable};
 pub use hbs_plan::Selection as DebugSelection;
@@ -266,11 +266,12 @@ pub use settings::{
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{
-    AgentChoices, COLUMN_WIDTH_MAX, ColumnWidths, ConversationChoices, DocumentPlace,
-    EXPANDED_ROWS_MAX, EXPANSION_FOLDERS_MAX, RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState,
-    TreeExpansion, UI_STATE_FILE, UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent,
-    UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError,
-    UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
+    AgentChoices, BREAKPOINT_FOLDERS_MAX, BREAKPOINT_TEXT_MAX, COLUMN_WIDTH_MAX, ColumnWidths,
+    ConversationChoices, DocumentPlace, EXPANDED_ROWS_MAX, EXPANSION_FOLDERS_MAX,
+    FOLDER_BREAKPOINTS_MAX, FileBreakpoints, FolderBreakpoints, RECENT_FOLDERS_MAX,
+    SESSION_TABS_MAX, SessionState, TreeExpansion, UI_STATE_FILE, UI_STATE_MAX_BYTES,
+    UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure,
+    UiStateStore, UiStateTextError, UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};
 

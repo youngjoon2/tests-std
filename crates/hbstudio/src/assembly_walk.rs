@@ -305,14 +305,15 @@ impl Assembly {
                 moved,
             } => {
                 // The tab comes forward with its source; the focus stays where it was (`ux.md`
-                // 7.2: "포커스는 옮기지 않는다").
-                let focused = self
-                    .in_main_window(cx, |_, window, cx| window.focused(cx))
-                    .flatten();
+                // 7.2: "포커스는 옮기지 않는다"), unless it was in another document's tab, which
+                // the step hides: then it stays in the tab that came forward (package UXR-W3M,
+                // the judgment of UXR-W3K: a hidden editor never holds the focus, so no key
+                // types into a document nobody sees).
+                let (focused, hidden) = self.focus_before_show(id, cx);
                 if let Err(error) = self.try_show_document(id, &NavTarget::Start, true, cx) {
                     self.error_notice(crate::NoticeLevel::Warning, &error, cx);
                 }
-                if let Some(focused) = focused {
+                if let Some(focused) = focused.filter(|_| !hidden) {
                     self.in_main_window(cx, |_, window, cx| window.focus(&focused, cx));
                 }
                 let navigator = self.models.navigator.clone();
@@ -350,6 +351,38 @@ impl Assembly {
                 self.walk_link(moves, Some(words), cx);
             }
         }
+    }
+
+    /// The focused handle of the main window before a step shows the document `id`, and whether
+    /// it is in the views of another document's tab (its source, its steps, its diagram): that
+    /// tab goes behind when `id`'s comes forward, so its editor must not get the focus back.
+    fn focus_before_show(
+        &self,
+        id: DocumentId,
+        cx: &mut Context<Self>,
+    ) -> (Option<gpui::FocusHandle>, bool) {
+        let others: Vec<gpui::FocusHandle> = self
+            .tabs
+            .iter()
+            .filter(|(document, _)| **document != id)
+            .flat_map(|(_, open)| {
+                let mut handles = vec![gpui::Focusable::focus_handle(open.view.read(cx), cx)];
+                if let Some(steps) = &open.steps {
+                    handles.push(gpui::Focusable::focus_handle(steps.read(cx), cx));
+                }
+                if let Some(diagram) = &open.diagram {
+                    handles.push(gpui::Focusable::focus_handle(diagram.read(cx), cx));
+                }
+                handles
+            })
+            .collect();
+        self.in_main_window(cx, |_, window, cx| {
+            let hidden = others
+                .iter()
+                .any(|handle| handle.contains_focused(window, cx));
+            (window.focused(cx), hidden)
+        })
+        .unwrap_or((None, false))
     }
 
     /// A document the walk opened only to compare, and shows no line of, is closed again: no

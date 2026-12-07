@@ -27,6 +27,7 @@ fn a_refused_layout_keeps_the_welcome_panel_usable(cx: &mut TestAppContext) {
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     };
     scratch.write(
         &scratch.ui_state_file(),

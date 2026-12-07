@@ -16,6 +16,7 @@ use hbstudio::{AppInputs, fixtures::part4 as hand};
 use std::{path::Path, sync::Arc};
 
 mod debug;
+mod w3m;
 
 const PAIR: &str = "tests/pair_a.hbt";
 const GROUP: &str = "commands/power.hbt";
@@ -107,7 +108,10 @@ fn path_of(h: &AppHarness, scratch: &ScratchApp, row: &BreakpointListRow) -> Str
         a.models()
             .documents()
             .read(cx)
-            .snapshot(row.document)
+            .snapshot(
+                row.document()
+                    .unwrap_or_else(|| panic!("no document of {row:?}")),
+            )
             .map(|d| d.path.clone())
             .unwrap_or_else(|| panic!("no document of {row:?}"))
     });
