@@ -1037,3 +1037,16 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
 ## UXR-W3O · 새 상태 낱말 `실장비 검증 아님` (계약 변경 UXR-C4, ADR 0072)
 
 - `StatusWord::NotVerifiedOnRealEquipment` = `실장비 검증 아님` / `Not verified on real equipment`. `ux.md` 3절 둘째 표의 끝에 같은 짝으로 옮겼고, 표와 선언을 견주는 시험(`tests/language`의 `each_word_in_both_ux_tables_has_its_declared_translation`)이 본다. 앱의 적합성 시험 결과에 늘 붙는다: 통과한 결과에도 붙고, 판정이나 검증 수준의 낱말이 아니다. 선언의 자리는 `NoRecord` 바로 뒤다(표의 차례와 같다).
+
+## 꾸러미 UXR-T3: UTC 날짜 계산 한 곳
+
+```rust
+pub struct UtcTime { pub year: i128, pub month: u8, pub day: u8, pub hour: u8, pub minute: u8, pub second: u8 }
+impl UtcTime { pub fn from_unix(seconds: impl Into<i128>) -> Self; }
+impl Display for UtcTime; // `YYYY-MM-DD hh:mm:ss`
+```
+
+- **계산.** 1970-01-01 00:00:00 UTC부터의 초(앞이면 음수)를 그레고리력(proleptic)의 UTC 날짜와 시각으로 바꾼다. 모든 값에 답이 있다. 시계는 읽지 않는다.
+- **글.** ` UTC`는 붙이지 않는다. 연도는 네 자리보다 길면 긴 그대로다. 화면의 꼴은 `ux.md` 13.2절이다.
+- **쓰는 곳.** `hbs_cli`(`started_utc`, `hbs permit list`), `hbs_view_bench`(허가의 만료), `hbs_assist`(닫은 대화의 시각). 앞에는 저마다 계산했다.
+- **시험.** `src/utc.rs`: `the_seconds_since_1970_are_a_civil_date_and_time`, `every_count_of_seconds_has_a_date`.

@@ -15,6 +15,7 @@ use hbs_machine_store::{
     read::{StoreError, StoreRoot},
     write as m,
 };
+use hbs_schema::UtcTime;
 use hbs_schema::language::{Language, LocalizedText, StatusWord};
 use hbs_wire::{Known, control as c};
 
@@ -100,14 +101,7 @@ fn store_failed_in(lang: Language, error: &hbs_machine_store::read::StoreError) 
 /// `time` as Unix seconds on the UTC clock, the second rounded down; `None` when that does not
 /// fit an `i64` (the store's type of `expires_utc`).
 pub(crate) fn now_utc(time: SystemTime) -> Option<i64> {
-    let seconds = match time.duration_since(UNIX_EPOCH) {
-        Ok(after) => i128::from(after.as_secs()),
-        Err(before) => {
-            let before = before.duration();
-            -i128::from(before.as_secs()) - i128::from(before.subsec_nanos() > 0)
-        }
-    };
-    i64::try_from(seconds).ok()
+    i64::try_from(crate::utc::unix_seconds(time)).ok()
 }
 
 /// Whether the permit's expiry has passed at `now` by the engine's rule; `None` when `now` is not
@@ -116,37 +110,23 @@ fn expired(permit: &m::Permit, now: Option<i64>) -> Option<bool> {
     now.map(|now| now >= permit.expires_utc)
 }
 
-/// The civil UTC date and time of `seconds` as `(year, month, day, hour, minute, second)` texts,
-/// by `crate::utc::started_utc`; `None` when the system time type cannot hold that time.
-fn civil(seconds: i64) -> Option<[String; 6]> {
-    let time = if seconds >= 0 {
-        UNIX_EPOCH.checked_add(Duration::from_secs(seconds.unsigned_abs()))
+/// The civil UTC date and time of `seconds`; `None` when the system time type cannot hold that
+/// time.
+fn civil(seconds: i64) -> Option<UtcTime> {
+    let distance = Duration::from_secs(seconds.unsigned_abs());
+    let held = if seconds >= 0 {
+        UNIX_EPOCH.checked_add(distance)
     } else {
-        UNIX_EPOCH.checked_sub(Duration::from_secs(seconds.unsigned_abs()))
-    }?;
-    // `YYYYMMDDThhmmssZ`, the year as wide as it is.
-    let stamp = crate::utc::started_utc(time);
-    let (date, clock) = stamp.strip_suffix('Z')?.split_once('T')?;
-    let split = date.len().checked_sub(4)?;
-    let (year, month_day) = date.split_at(split);
-    let part = |text: &str, at: usize| text.get(at..at + 2).map(str::to_owned);
-    Some([
-        year.to_owned(),
-        part(month_day, 0)?,
-        part(month_day, 2)?,
-        part(clock, 0)?,
-        part(clock, 2)?,
-        part(clock, 4)?,
-    ])
+        UNIX_EPOCH.checked_sub(distance)
+    };
+    held.map(|_| UtcTime::from_unix(seconds))
 }
 
 /// The expiry for a person: `YYYY-MM-DD HH:MM:SS UTC` (the form of the bench panel's permit
 /// line), or the seconds when no date can be formed.
 fn expiry_in(lang: Language, seconds: i64) -> String {
     match civil(seconds) {
-        Some([year, month, day, hour, minute, second]) => {
-            format!("{year}-{month}-{day} {hour}:{minute}:{second} UTC")
-        }
+        Some(time) => format!("{time} UTC"),
         None => hbs_schema::human_format!(lang, "UTC seconds {seconds}", "UTC 초 {seconds}"),
     }
 }
@@ -259,9 +239,7 @@ pub(crate) fn csv(permits: &[m::Permit], now: Option<i64>) -> String {
     for permit in permits {
         let binding = &permit.binding;
         let expires = civil(permit.expires_utc)
-            .map(|[year, month, day, hour, minute, second]| {
-                format!("{year}-{month}-{day}T{hour}:{minute}:{second}Z")
-            })
+            .map(|time| time.to_string().replace(' ', "T") + "Z")
             .unwrap_or_default();
         let expired = expired(permit, now).map(|passed| passed.to_string());
         let devices: Vec<String> = binding
@@ -771,6 +749,40 @@ mod tests {
         }
         assert_eq!(std::fs::read(&permits_file).unwrap(), b"{");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The expiry's date for a person and in the CSV, and the two ends of the stored number,
+    /// which the system time type cannot hold: no date, the seconds for a person and an empty
+    /// cell. Catches a date made up past that range, the form of one taken for the other, and
+    /// the time before 1970 rounded towards it.
+    #[test]
+    fn an_expiry_has_a_date_only_when_the_system_time_holds_it() {
+        for (seconds, person, cell) in [
+            (0, "1970-01-01 00:00:00 UTC", "1970-01-01T00:00:00Z"),
+            (-1, "1969-12-31 23:59:59 UTC", "1969-12-31T23:59:59Z"),
+            (
+                951_782_400,
+                "2000-02-29 00:00:00 UTC",
+                "2000-02-29T00:00:00Z",
+            ),
+            (
+                253_402_300_800,
+                "10000-01-01 00:00:00 UTC",
+                "10000-01-01T00:00:00Z",
+            ),
+            (i64::MAX, "UTC seconds 9223372036854775807", ""),
+            (i64::MIN, "UTC seconds -9223372036854775808", ""),
+        ] {
+            assert_eq!(expiry_in(Language::English, seconds), person);
+            let mut permit = permits().remove(0);
+            permit.expires_utc = seconds;
+            let text = csv(&[permit], None);
+            let row = text.lines().nth(1).unwrap();
+            assert!(
+                row.starts_with(&format!("1,example_permit,{cell},{seconds},")),
+                "{row}"
+            );
+        }
     }
 
     /// Seconds before the epoch round down, as the store's whole seconds do.

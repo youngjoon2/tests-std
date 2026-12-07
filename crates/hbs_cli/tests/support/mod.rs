@@ -78,6 +78,10 @@ pub fn supervised(name: &str) -> bool {
 /// (`src/packs/command_test.rs`). The load of the other process tests of this binary made the
 /// driver's exchanges overrun them (judgments J78, J82); those deadlines are the product's and
 /// stay.
+///
+/// A pack test that is refused before it starts a driver or a command has no such deadline in its
+/// verdict and uses [`supervised`], with that reason at its place: the changed product pack of
+/// `calc/product.rs`, the template without a peer of `pack_commands/rsp.rs` (GATE-SPLIT).
 pub fn supervised_alone(name: &str) -> bool {
     assert_eq!(
         hbs_cli::presentation::select(hbs_schema::language::Language::Korean),

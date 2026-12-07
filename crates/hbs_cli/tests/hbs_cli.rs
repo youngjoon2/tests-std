@@ -9,7 +9,11 @@
 //! `hbs.exe` with the host that takes streams (contract 29f).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
-//! second `.rs` file directly under `tests/` would be a second target.
+//! second `.rs` file directly under `tests/` would be a second target. The one exception is
+//! `ahead`: there is no folder `tests/ahead/`. It is `pack_commands/ahead.rs`, and its modules
+//! are files of other folders: `ahead::calc` is `calc/product.rs`, `ahead::conformance` is
+//! `bench_run/interactive/conformance.rs`, `ahead::fx_conf` is `fx_conf/mod.rs`, and
+//! `ahead::external`, `ahead::rsp` and `ahead::shipped` are in `pack_commands/`.
 
 #![expect(
     clippy::unwrap_used,

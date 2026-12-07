@@ -3164,3 +3164,10 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
   - `session::reap_tests`(`src/fixtures/reap_tests.rs`, `hbs run` 전체): `a_simulator_that_exited_before_its_job_is_empty_is_no_fault`(기록이 `pass`의 것 그대로, 종료 0, 8.5절의 줄), `a_simulator_that_does_not_exit_is_still_sim_not_exited_and_runs_on`(`sim_not_exited`, 종료 2, 시뮬레이터는 살아 있다), `a_failed_wait_is_a_fault_only_when_the_simulator_was_not_seen_to_exit`.
   - `bench::reap`(`tests/bench_run/reap.rs`): `a_driver_that_exited_with_a_member_of_its_job_left_keeps_the_lock`(구성원이 없으면 같은 드라이버의 잠금이 풀린다), `a_driver_that_runs_on_is_said_to_run_and_keeps_the_lock`.
   - `bench::discovery::tests`의 `a_discovery_driver_is_said_to_run_only_when_it_was_not_seen_to_exit`.
+
+## 꾸러미 UXR-T3 · 벤치 거부의 이유를 언어마다 제 글로
+
+- **거부의 이유.** 장비를 쥔 길의 끝(`DriverHost::finish`)이 내는 두 거부, `장비 프로세스 종료 확인 못 함: …`과 `…, 잠금 해제: …`의 이유는 콘솔의 언어와 상관없이 영어와 한국어가 각각 제 글이다. 뒤에 붙는 작업의 실패도 같다. 앞에는 콘솔의 언어로 지은 글이 두 언어의 이유에 함께 들어갔다.
+- **그대로인 것.** 콘솔의 글, 잠금, 종료의 판정.
+- **시험.** `src/bench/connection.rs`의 `an_unconfirmed_end_is_said_in_each_language_s_own_words`(남은 구성원, 도는 드라이버, 회수의 오류)와 `locks_not_released_are_said_in_each_language_s_own_words`, 실제 프로세스로는 `bench::reap`의 둘.
+- **날짜.** `started_utc`와 `hbs permit list`의 날짜는 `hbs_schema::UtcTime`이 계산한다. 글과 받는 범위는 같다(`src/permits.rs`의 `an_expiry_has_a_date_only_when_the_system_time_holds_it`).

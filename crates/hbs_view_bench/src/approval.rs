@@ -208,26 +208,9 @@ pub struct ApprovalClosed;
 /// The longest permit the dialog issues, in hours: a year. A bench run outlasts no such span; a
 /// larger number is a slip (milliseconds or seconds typed as hours) and is refused (FR-UXB-8).
 pub const PERMIT_HOURS_MAX: i64 = 24 * 366;
-/// A UTC instant in seconds since 1970-01-01 as `YYYY-MM-DD HH:MM:SS UTC` (proleptic Gregorian
-/// calendar, the civil-from-days arithmetic of H. Hinnant's public domain date algorithms).
+/// A UTC instant in seconds since 1970-01-01 as `YYYY-MM-DD HH:MM:SS UTC`.
 pub(crate) fn utc_text(seconds: i64) -> String {
-    let days = seconds.div_euclid(86_400);
-    let rest = seconds.rem_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
-        rest / 3_600,
-        rest % 3_600 / 60,
-        rest % 60
-    )
+    format!("{} UTC", hbs_schema::UtcTime::from_unix(seconds))
 }
 /// The expiry `hours` (as typed) after `now` (UTC seconds), or why there is none in both
 /// languages (review I9: the dialog keeps it and draws it in the language of the moment).

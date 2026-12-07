@@ -3,7 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SECONDS_PER_DAY: i128 = 86_400;
+use hbs_schema::UtcTime;
 
 /// The time now as `started_utc`.
 pub(crate) fn now() -> String {
@@ -13,42 +13,26 @@ pub(crate) fn now() -> String {
 /// `time` in UTC as `YYYYMMDDThhmmssZ`, the second rounded down. A year outside 0 to 9999 does
 /// not fit the form; the run store refuses that name (`InvalidName`) and the host says so.
 pub(crate) fn started_utc(time: SystemTime) -> String {
-    let seconds = match time.duration_since(UNIX_EPOCH) {
+    let UtcTime {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+    } = UtcTime::from_unix(unix_seconds(time));
+    format!("{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z")
+}
+
+/// `time` as Unix seconds on the UTC clock, the second rounded down.
+pub(crate) fn unix_seconds(time: SystemTime) -> i128 {
+    match time.duration_since(UNIX_EPOCH) {
         Ok(after) => i128::from(after.as_secs()),
         Err(before) => {
             let before = before.duration();
             -i128::from(before.as_secs()) - i128::from(before.subsec_nanos() > 0)
         }
-    };
-    let days = seconds.div_euclid(SECONDS_PER_DAY);
-    let of_day = seconds.rem_euclid(SECONDS_PER_DAY);
-    let (year, month, day) = civil(days);
-    format!(
-        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
-        of_day / 3600,
-        of_day / 60 % 60,
-        of_day % 60
-    )
-}
-
-/// The proleptic Gregorian date of day `days` after 1970-01-01, by the arithmetic of 400-year
-/// eras that start on March 1 (the "civil from days" method H. Hinnant describes; written here
-/// from the method, no code copied).
-fn civil(days: i128) -> (i128, i128, i128) {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let of_era = shifted - era * 146_097;
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = year_of_era + era * 400 + i128::from(month <= 2);
-    (year, month, day)
+    }
 }
 
 #[cfg(test)]

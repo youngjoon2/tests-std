@@ -213,6 +213,8 @@ fn a_hand_case_the_program_does_not_answer_fails_with_the_reason() {
 /// declarations skipped for a pack with a program.
 #[test]
 fn a_product_calc_pack_whose_declarations_changed_is_not_run() {
+    // Not alone: refused before any program starts, so none of the product's deadlines bears on
+    // the verdict (`support::supervised_alone`).
     if supervised("ahead::calc::a_product_calc_pack_whose_declarations_changed_is_not_run") {
         return;
     }
