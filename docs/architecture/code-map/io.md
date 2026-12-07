@@ -554,7 +554,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 책임(설계 11장) | TCP, 시리얼, HID, DLL 적재. 얇은 통신 trait |
 | `src` | 14 파일, 3239줄 |
 
-**의존.** 순수: [hbs_bench](pure.md#hbs_bench)(주소 모양). 외부: `windows`(통신, 장치, HID, 라이브러리 적재). 쓰는 쪽: 드라이버 셋뿐이다.
+**의존.** 순수: [hbs_bench](pure.md#hbs_bench)(주소 모양), [hbs_schema](pure.md#hbs_schema)(원문 표지, 꾸러미 UXR-FIN). 외부: `windows`(통신, 장치, HID, 라이브러리 적재). 쓰는 쪽: 드라이버 셋뿐이다.
 
 **모듈.**
 
@@ -788,7 +788,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `error.rs` | 결과 전에 멈춘 까닭과 종료 코드 | `CliError`, `exit_code` |
 | `presentation.rs` | 프로세스 전체의 표시 언어 선택 | `label`, `is_english` |
 | `reading.rs` | `hbs_files`의 판독기를 콘솔 언어의 한도 초과 낱말과 함께 | 내부 |
-| `utc.rs` | 실행 폴더 이름의 `started_utc` | 내부 |
+| `utc.rs` | 실행 폴더 이름의 `started_utc`. 날짜는 `hbs_schema::UtcTime`이 계산한다(꾸러미 UXR-T3) | 내부 |
 | `link.rs`, `why.rs`, `intake.rs` | `hbs_link`의 `session`, `Why`, `intake`를 다시 내보냄. `intake.rs`에는 받기의 단위 시험이 있다 | |
 | `link_schema.rs` | 고른 카탈로그 선언을 링크의 데이터 입력으로 투영 | 내부 |
 | `reply.rs` | 답 해석에 줄 카탈로그 선언 고르기(해석 자체는 `hbs_link::reply`)와 그 단위 시험 | 내부 |
@@ -834,13 +834,13 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 적재, 검사, 계획, 정리, 변환, 계산 | `load`, `check`, `fmt`, `convert`, `headers`, `results`, `calc` | 적재 오류, `check`·`plan`의 수용, `fmt`의 파일 일, `convert`의 인자와 엄격한 변환·초안(꾸러미 CSVD), 기록 머리 |
 | 시뮬레이션 실행 | `scenarios`(실제 `hbs-sim.exe`와 재생 상대), `streams`, `run_digests`, `slot_run`, `suites`(실행 묶음, 꾸러미 SUITE-N1·N2) | 1·2단계 시나리오의 결과 줄과 기록, 스트림 받기, 실행 입력 다이제스트, 슬롯이 든 테스트를 실제 `hbs.exe`와 시뮬레이터로 끝까지(꾸러미 SLOT-N2: `fixtures/s13/slot/csv/d_same_slot.hbt`와 프로필 `gw`·`gw_late`) |
 | 링크와 관문 | `link`, `gate`, `machine_host` | 원시 호출 없음, 답 해석, 다시 열기, 고아와 충돌 |
-| 벤치와 엔진 모드 | `bench_run`, `control`, `demo_v2`, `pack_commands`(`shipped.rs`는 제품 팩·템플릿마다 한 사례, 꾸러미 LOAD-7. `rsp.rs`는 RSP 디버거 템플릿, `pkx.rs`, `hint.rs`, `external.rs`), `pack_projection`, `conformance_data`, `lb_n`(벤치의 두 층, 꾸러미 LB-N) | 루프백 상대와 실제 표준 드라이버로 하는 벤치 실행, 제어 통로, 팩 명령, 템플릿과 벡터의 다이제스트 |
+| 벤치와 엔진 모드 | `bench_run`, `control`, `demo_v2`, `pack_commands`(`pkx.rs`, `hint.rs`), `ahead`(`pack_commands/ahead.rs`: 혼자 도는 적합성 사례의 모듈, 꾸러미 GATE-SPLIT. `pack_commands/`의 `shipped.rs`(제품 팩·템플릿마다 한 사례, 꾸러미 LOAD-7)·`rsp.rs`(RSP 디버거 템플릿)·`external.rs`와 `fx_conf/mod.rs`, `calc/product.rs`, `bench_run/interactive/conformance.rs`를 묶는다), `pack_projection`, `conformance_data`, `lb_n`(벤치의 두 층, 꾸러미 LB-N) | 루프백 상대와 실제 표준 드라이버로 하는 벤치 실행, 제어 통로, 팩 명령, 템플릿과 벡터의 다이제스트 |
 | 수정 꾸러미의 회귀 | `fx_*` 스물하나, `bb_fn`, `bb3_fn`, `aic_cli`, `export` | 판정마다의 고친 동작(이름이 그 꾸러미다). `bb3_fn`(꾸러미 BB3-FIX-FN)은 실제 `hbs.exe`로 마지막 답을 쓰지 못한 엔진(2), 폴더 전에 거부된 시작 뒤 입력의 끝(0), 잘린 마지막 줄(stderr 한 줄과 0), UTF-8이 아닌 제어 줄의 16진(` · ` 뒤), `hbs help extra`, 읽지 못한 `hbs export`의 준 철자 경로를 본다 |
 | 공용 | `support` | 경로, 설치 배치, 프로젝트 파일. `support/lease.rs`의 `Lease`가 제어 쪽 심장박동(0.5 s 간격, 엔진의 3 s 기한)의 하나뿐인 도움이다(꾸러미 BB3-FIX-FN이 `tests/` 일곱 곳의 사본을 모았다. 첫 박동은 곧바로다). `hbs_engine_client`의 `tests/real/mod.rs`에 사본 하나가 남았다(판정 J100) |
 
 - 실행이나 열린 벤치를 기다리는 프로세스 시험의 제어 쪽은 앱처럼 0.5 s마다 심장박동을 제때 보낸다(진행 사건이 이어져도, 답이나 상대의 바이트를 기다리는 동안에도. `tests/control`, `tests/fx_stop`, `fx_pause`, `fx_start`, `fx_ask2`, `fx_live`, `fx_simmon`, `tests/gate/rehearsal.rs`, `tests/bench_run/interactive`의 `Client::journal_line`과 `Client::received`). 심장박동 만료를 보는 사례만 보내지 않는다. 기록을 쓰지 못해 세션이 스스로 끝나는 사례는 `Client::until_closed`로 닫힘을 본 뒤 입력을 닫는다. 데모 팩의 응답 기한 200 ms에 기대는 `recovery` 셋은 그 기한을 늘린 복사본(`Case::patient_driver`)으로 돈다(꾸러미 FU3-ENG, [hbs_cli.md](../../interfaces/hbs_cli.md)의 「꾸러미 FU3-ENG」).
 - 사건이 정하는 시험(꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 C-F5~C-F8, [hbs_cli.md](../../interfaces/hbs_cli.md)의 「꾸러미 FU3-FIX-C」). `tests/control`의 `lost_control`은 입력을 곧바로 닫는 사례 밖에서는 입력의 끝 사례도 심장박동 사례도 시뮬레이터의 준비 줄까지 심장박동을 제때 보내고, 심장박동 사례는 그 뒤에 보내지 않는다(앞에는 심장박동 사례가 처음부터 보내지 않았다). `an_unread_control_pipe_cannot_block_the_run_safety_worker`의 입력은 첫 요청이 엔진이 모르는 메서드(그 바이트 그대로의 답이 파이프보다 크다)이고 그 뒤는 실행을 쥔 동안 `busy`로 거부되는 `engine.shutdown`이며, 요청마다 심장박동이 따른다. 그래서 엔진이 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)를 따라가고 세션은 보내기 큐가 차서(`output_failed`) 끝난다. `tests/bench_run/interactive.rs`의 `Client::journal_line(path, awaited, matches)`는 기다리는 줄의 이름 `awaited`를 받고, `JOURNAL_WAIT`(= `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다.
-- 판정을 제품의 기한이 정하는 적합성 시험(`hbs pack test`의 `tests/pack_commands`, `tests/fx_conf`)은 `support::supervised_alone`(`hbs_testkit::supervise_alone`)으로 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 돈다(꾸러미 FU3-CONF, main `baf777ae`, 판정 J82·J83). 제품 팩과 템플릿의 적합성은 팩마다 한 사례다: `tests/pack_commands/shipped.rs`의 `pack_commands::shipped::<팩>_…` 아홉, 각자 혼자(꾸러미 LOAD-7, main `906ec4c`, 판정 J186. 앞의 한 사례 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`를 나눴다).
+- 판정을 제품의 기한이 정하는 적합성 시험(`hbs pack test`의 `tests/pack_commands`, `tests/fx_conf`)은 `support::supervised_alone`(`hbs_testkit::supervise_alone`)으로 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 돈다(꾸러미 FU3-CONF, main `baf777ae`, 판정 J82·J83). 제품 팩과 템플릿의 적합성은 팩마다 한 사례다: `tests/pack_commands/shipped.rs`의 `ahead::shipped::<팩>_…` 아홉, 각자 혼자(꾸러미 LOAD-7, main `906ec4c`, 판정 J186. 앞의 한 사례 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`를 나눴다).
 - 실시간에 기대던 시험(꾸러미 LOAD-5, LOAD-6, [hbs_cli.md](../../interfaces/hbs_cli.md)의 그 절): 시뮬레이터의 멈춤은 위 `session::stall_tests`가 `Host::pace`로 보고, 연습 상대는 머리 지시 `! ready`(`hbs_testkit`의 `DIRECTIVE_READY`)의 일지 줄 `# ready`를 기다린 뒤 요청을 보내며, 데모 팩 200 ms에 기대던 `bench_run` 사용자는 응답 기한을 늘린 복사본(`Case::patient_driver`)으로 돈다. 남은 실시간 경계(제품 상수: 호출 5 s, 재시작 5 s, 심장박동 3 s, 외부 명령 5 s)의 실패 셋(gdb의 잘린 답, std 터널 사례의 팩 `reply_timeout`, `bench_run::interactive::callback_faults`)은 꾸러미 LOAD-10의 몫이다(판정 J196).
 
 fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제품 팩 자리는 `hbs_files::fixtures::product_place()`로 받는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_cli --all-features`(먼저 `testBins.map`의 실행 파일을 짓는다), 그리고 `hbs_engine_client`, 앱의 `hbstudio` 시험.

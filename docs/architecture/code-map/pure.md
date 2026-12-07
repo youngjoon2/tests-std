@@ -159,12 +159,12 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_schema` | 순수, 둘째 층 | 없음 | [hbs_schema.md](../../interfaces/hbs_schema.md)(계약 14) | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 19개, 3,971줄(계약 변경 P3-C1에서 다시 셈) |
+| `crates/hbs_schema` | 순수, 둘째 층 | 없음 | [hbs_schema.md](../../interfaces/hbs_schema.md)(계약 14) | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 21개, 4,243줄(main `14f634d`에서 다시 셈) |
 
 ### 의존
 
 - 쓰는 것: `hbs_text`. 외부는 dev 의존 `proptest`.
-- 쓰는 쪽(일반 의존 37개): `hbs_text`를 뺀 순수 크레이트 전부, IO와 실행 파일 [`hbs_wire`](io.md#hbs_wire), [`hbs_files`](io.md#hbs_files), [`hbs_run_store`](io.md#hbs_run_store), [`hbs_machine_store`](io.md#hbs_machine_store), [`hbs_link`](io.md#hbs_link), [`hbs_engine_client`](io.md#hbs_engine_client), [`hbs_adapter`](io.md#hbs_adapter), [`hbs_knowledge_mcp`](io.md#hbs_knowledge_mcp), [`hbs_cli`](io.md#hbs_cli), [`hbs_simhost`](io.md#hbs_simhost), [`hbs_driver_std`](io.md#hbs_driver_std), [`hbs_driver_gdb`](io.md#hbs_driver_gdb), [`hbs_driver_t32`](io.md#hbs_driver_t32), 모델 [`hbs_workspace`](app.md#hbs_workspace), [`hbs_station`](app.md#hbs_station), [`hbs_runs`](app.md#hbs_runs), [`hbs_assist`](app.md#hbs_assist), 뷰 열하나([`hbs_view_source`](app.md#hbs_view_source), [`hbs_view_steps`](app.md#hbs_view_steps), [`hbs_view_diagram`](app.md#hbs_view_diagram), [`hbs_view_command`](app.md#hbs_view_command), [`hbs_view_problems`](app.md#hbs_view_problems), [`hbs_view_bench`](app.md#hbs_view_bench), [`hbs_view_dut`](app.md#hbs_view_dut), [`hbs_view_packs`](app.md#hbs_view_packs), [`hbs_view_monitor`](app.md#hbs_view_monitor), [`hbs_view_run`](app.md#hbs_view_run), [`hbs_view_results`](app.md#hbs_view_results)), [`hbstudio`](app.md#hbstudio).
+- 쓰는 쪽(일반 의존 40개): `hbs_text`를 뺀 순수 크레이트 전부, IO와 실행 파일 [`hbs_wire`](io.md#hbs_wire), [`hbs_files`](io.md#hbs_files), [`hbs_run_store`](io.md#hbs_run_store), [`hbs_machine_store`](io.md#hbs_machine_store), [`hbs_link`](io.md#hbs_link), [`hbs_engine_client`](io.md#hbs_engine_client), [`hbs_adapter`](io.md#hbs_adapter), [`hbs_knowledge_mcp`](io.md#hbs_knowledge_mcp), [`hbs_cli`](io.md#hbs_cli), [`hbs_simhost`](io.md#hbs_simhost), [`hbs_driver_std`](io.md#hbs_driver_std), [`hbs_driver_gdb`](io.md#hbs_driver_gdb), [`hbs_driver_t32`](io.md#hbs_driver_t32), [`hbs_transport`](io.md#hbs_transport), [`hbs_cmd_calc`](io.md#hbs_cmd_calc), 모델 [`hbs_workspace`](app.md#hbs_workspace), [`hbs_station`](app.md#hbs_station), [`hbs_runs`](app.md#hbs_runs), [`hbs_assist`](app.md#hbs_assist), 뷰 열하나([`hbs_view_source`](app.md#hbs_view_source), [`hbs_view_steps`](app.md#hbs_view_steps), [`hbs_view_diagram`](app.md#hbs_view_diagram), [`hbs_view_command`](app.md#hbs_view_command), [`hbs_view_problems`](app.md#hbs_view_problems), [`hbs_view_bench`](app.md#hbs_view_bench), [`hbs_view_dut`](app.md#hbs_view_dut), [`hbs_view_packs`](app.md#hbs_view_packs), [`hbs_view_monitor`](app.md#hbs_view_monitor), [`hbs_view_run`](app.md#hbs_view_run), [`hbs_view_results`](app.md#hbs_view_results)), [`hbstudio`](app.md#hbstudio).
 
 ### 모듈
 
@@ -179,6 +179,7 @@ flowchart TD
 | `rating.rs` | 정격과 주소 범위 | `Rating`, `AddressRange` | 6.1 |
 | `label.rs` | 고정 라벨의 닫힌 철자 표: 효과 등급, 출처, 원천, 시계 이름, 판정과 그 이유. 계약 변경 P2-C가 벤치 값의 층과 실행 묶음의 멈춤 낱말을 더했다(벤치 모델과 기록이 한 표를 쓴다). 꾸러미 CALC-N1이 출처 `Computed`(사다리 밖, `rank`는 `Option`, 상한 대조 `at_most`)를 더했다 | `EffectClass`, `Origin`, `Source`, `ClockName`, `Verdict`, `VerdictKind`, `InconclusiveReason`, `NotEvaluatedReason`, `SkipReason`, `BenchLayer`, `StopOn`(`stops`) | 7, [hbs_bench.md](../../interfaces/hbs_bench.md) 33·34 |
 | `time.rs` | 이름 있는 시계 위의 나노초. 시계 이름은 값을 담는 자리가 붙인다 | `Nanos`, `TimeSpan`, `TimeInterval` | 8.1 |
+| `utc.rs` | 1970년부터의 초를 UTC의 날짜와 시각으로(꾸러미 UXR-T3). 시계를 읽지 않는다. 제품의 날짜 계산은 이것 하나다 | `UtcTime`(`from_unix`) | [꾸러미 UXR-T3](../../interfaces/hbs_schema.md#꾸러미-uxr-t3-utc-날짜-계산-한-곳) |
 | `step.rs` | 내용 다이제스트와 단계 참조 | `Digest`, `StepRef`, `ScopeSeg` | 8.2, 8.3 |
 | `note.rs` | 지적과 결과에 붙는 주석: 한계에 견준 값 하나, 상대가 한 말 | `LimitNote`, `Detail` | 9.1 |
 | `diagnostic.rs` | 지적의 꼴과 모든 복호기가 쓰는 두 운반 타입. 다른 언어의 문장은 `translation`에 둔다 | `Diagnostic`(`message_in`), `DiagnosticKind`, `DiagnosticData`, `Severity`, `Layer`, `Decoded`, `Spanned` | 9.2, 9.3, [진단의 두 언어](../../interfaces/hbs_schema.md#진단의-두-언어-adr-0037) |

@@ -82,6 +82,12 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 - **신원과 탐색의 행.** 필드 행과 드라이버 행 뒤에, 보이는 관찰(열린 연결의 것, 없으면 마지막 사전 점검, 없으면 마지막 관찰)의 장비마다 `{장비} · 신원` 행이 있다. 세부는 `{장비 상태} · {장비 신원}`이고, 사전 점검의 것이면 ` · 사전 점검`(낡았으면 ` · 낡음`)이 붙는다: 연결 전의 신원은 선언의 것(`선언 없음`, `확인할 수 없음`)이고 장비에서 읽은 것이 아니다(ux 2.1의 신원 두 걸음). 그 뒤에 패널과 같은 탐색 행이 있다. 행은 백그라운드에서 짓고 마지막에 요청한 것만 보인다.
 - 시험: `tests/panel`의 `the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery`, `hbstudio`의 `fx_wiz::the_bench_page_asks_for_the_panels_requests_by_the_panels_way`.
 
+#### UXR-T2 · 벤치 쪽의 [장비 더하기…] (꾸러미 UXR-T2, `ux.md` 2.3)
+
+- **단추.** \[연결] 뒤에 \[장비 더하기…](`bench-page-add-device`)가 있다. 쪽은 상태 표시줄의 고르기를 모른다: 조립이 `BenchEditor::set_add_device(Result<(), AddDeviceRefusal>)`로 알린 뒤에만 그린다(`add_device()`가 `None`이면 그리지 않는다). 켜져 있으면 누름이 `BenchEditorEvent::AddDevice(문서)`를 낸다. 쪽은 파일을 고치지 않는다.
+- **꺼짐.** `AddDeviceRefusal { why, next }`다. 단추의 이유와 누른 뒤의 메시지는 `쓸 수 없음({why})`이고, 누름은 아무것도 청하지 않는다. `next`가 있으면 곁에 그 고르기의 단추(`bench-page-choose`)가 선다: `BenchPageChoice::BenchFile`이면 [벤치 파일 고르기…] / [Choose bench file…], `BenchPageChoice::DutProfile`이면 [DUT 프로필 고르기…] / [Choose DUT profile…]. 누르면 `BenchEditorEvent::Choose(choice)`만 낸다. 상태가 바뀌면 앞 상태의 누름이 남긴 메시지도 지운다. 어느 상태에서 어떤 이유인지는 `hbstudio.md`의 「꾸러미 UXR-W3H」다.
+- 시험: `tests/panel/lb_g.rs`의 `the_page_asks_to_add_a_device_only_while_it_can`, 앱 전체는 `hbstudio`의 `uxr_t2::the_bench_pages_add_device_adds_to_the_chosen_bench_only`.
+
 채널 행은 엔진 종료 기록과 열기 응답의 출처를 구별한다. 관찰 시각이 주어지지 않은 행은 나이를 알 수 없다고 보인다. 손 기준은 `channel-rows.txt`의 현재 판에 있다.
 
 접속점·장비·채널에 대응하는 근거에는 시계 이름이 있을 수 있다. 계약 37의 `BenchEvidence`와 `BenchChannel`에는 개별 값을 읽은 시각이 없다. `BenchIdleTime`은 무장 유휴 기한의 기준 표본이다. 이전에 읽은 값이 뒤 관찰에도 반복될 수 있어 이 표본 시각이나 화면의 수신 시각으로 해당 값의 나이를 계산할 수 없다. 모니터의 시각 있는 표본은 모니터 계약을 따른다.
@@ -278,10 +284,11 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
 `ux.md` 2.3절의 「무인 실행 허가의 목록」이다. 목록은 스테이션의 것(`BenchSnapshot::pc_permits`, `hbs_station.md`의 「꾸러미 UXR-W3I」)이고 이 크레이트는 PC 저장소를 읽지 않는다.
 
 - **`PermitListDialog`.** 셸의 대화 상자 층에 두는 뷰다(`PermitListDialog::new(station, look, cx)`). 스테이션의 사건과 창 언어가 바뀔 때만 글을 짓고(render 밖), 행은 고정 높이의 가상 목록(`VirtualList`)이다. 요청을 보내지 않는다: 사건 `PermitListEvent::{Refresh, Revoke { id, line }, Close}`만 낸다. 처음 포커스는 [새로 고침]이고 Escape와 [닫기]는 `Close`다.
-  - 머리 `permit_header_in`: `이 PC의 무인 실행 허가 · {n}개 · {YYYY-MM-DD hh:mm:ss} UTC에 읽음`. 엔진이 시각을 주지 않았으면 `· 시각 알 수 없음`, 읽기를 기다리면 `· 요청됨 · 엔진 응답 대기`, 답이 아직 없으면 `· 알 수 없음`이다(빈 목록이 아니다). 읽은 허가가 없으면 목록이 `이 PC에 무인 실행 허가 없음`이다.
+  - 머리 `permit_header_in`: `이 PC의 무인 실행 허가 · {n}개 · {YYYY-MM-DD hh:mm:ss} UTC에 읽음`. 엔진이 시각을 주지 않았으면 `· 시각 알 수 없음`, 읽기를 기다리면 `· 요청됨 · 엔진 응답 대기`, 답이 아직 없으면 `· 알 수 없음`이다(빈 목록이 아니다). 엔진 세션이 열리기를 기다리는 동안에는 `· 세션 시작 중`이다(꾸러미 UXR-T2. 셋째 인자 `PermitRead`). 읽은 허가가 없으면 목록이 `이 PC에 무인 실행 허가 없음`이다.
+  - 청하지 못한 읽기(꾸러미 UXR-T2): `PermitRead`는 사람이 마지막에 청한 읽기가 엔진에 가지 않은 동안의 자리다: `Asked`(청하지 않았거나 엔진에 갔다), `OpeningSession`(세션이 열리기를 기다린다), `Unavailable(이유)`(청하지 못했다). 엔진 세션을 쥔 조립이 `set_read`로 알린다. `Unavailable`이면 목록 아래에 `쓸 수 없음({이유})` 줄이 서고(`unread()`), 머리의 `알 수 없음`은 그대로다. 다음 목록이 오면 같은 내용이어도 끝난다.
   - 행 `permit_line_in`: `hbs permit list`의 사람용 줄과 낱말 하나하나 같다(`hbs_cli.md`의 FX-CLI2). 만료 여부는 엔진이 준 것이고 없으면 `알 수 없음`이다. 모르는 신원 철자는 `이 버전이 모르는 값 {철자}`다. 거두기를 기다리는 행에는 ` · 요청됨 · 엔진 응답 대기`가 붙고 행은 답이 올 때까지 남는다.
   - 행의 [거두기]: `Revoke { id, line }`(줄은 두 언어)을 낼 뿐이다. 허가 요청이 답을 기다리는 동안 모든 [거두기]와 [새로 고침]은 `쓸 수 없음(엔진 응답 대기)`이다. 명령이 아니어서 키가 없다.
   - 실패 줄 `permit_failure_in`: 엔진이 저장소를 읽거나 쓰지 못했으면(이유가 붙은 거부 가운데 세부가 `permit_unknown`도 `bench_request_refused`도 아닌 것, `hbs_cli.md`의 「꾸러미 UXR-W3I」) `쓸 수 없음(PC 저장소: {이유})`, 그 밖(없는 id, 잃은 답, 다른 거부)은 클라이언트 오류의 글(코드, 종류, 엔진 원문, 이유)이다. 거두기의 실패는 앞에 `{id} · 거두기 · `가 붙는다.
 - **벤치 패널.** 이 앱 실행에서 발급한 허가의 줄(무장 중에만 보이는 그 줄)에, 엔진이 그 id를 거뒀다고 답했으면 ` · 거둠` / ` · Revoked`가 붙는다. 줄은 남는다: 발급했다는 사실이다.
 - **이름 붙은 너비.** `PERMIT_LIST_HEIGHT_REM`(목록의 높이), `PERMIT_DIALOG_WIDTH`(대화 상자의 너비).
-- **시험.** `tests/permits/mod.rs`(`permit_list.rs`의 시험 모듈, 기능 `fixtures`): `a_permits_row_is_the_line_of_hbs_permit_list`(두 언어의 줄이 `hbs_cli`의 손 줄과 같음, 알 수 없는 만료 여부와 신원), `the_list_shows_the_engines_read_and_a_revoke_asks_first`(읽기 전·기다림·답의 머리, [거두기]가 요청 없이 확인만 청함, 기다리는 행과 꺼진 단추, 답의 목록이 행을 바꿈, 빈 답), `a_refusal_and_a_store_fault_are_said_with_their_reason`, `the_panels_issued_permit_says_it_was_revoked`.
+- **시험.** `tests/permits/mod.rs`(`permit_list.rs`의 시험 모듈, 기능 `fixtures`): `a_permits_row_is_the_line_of_hbs_permit_list`(두 언어의 줄이 `hbs_cli`의 손 줄과 같음, 알 수 없는 만료 여부와 신원), `the_list_shows_the_engines_read_and_a_revoke_asks_first`(읽기 전·기다림·답의 머리, [거두기]가 요청 없이 확인만 청함, 기다리는 행과 꺼진 단추, 답의 목록이 행을 바꿈, 빈 답), `a_refusal_and_a_store_fault_are_said_with_their_reason`, `the_panels_issued_permit_says_it_was_revoked`, `a_read_that_could_not_be_asked_for_says_why`(꾸러미 UXR-T2: 그려진 이유 줄, 언어 전환, 다음 읽기가 끝냄).
