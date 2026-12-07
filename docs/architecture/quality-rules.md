@@ -6,7 +6,7 @@
 
 | 표기 | 뜻 |
 |---|---|
-| gate(…) | `tools\gate.ps1`의 검사. 핵심 gate는 꾸러미마다, 전체 gate는 단계를 병합할 때 주도 세션이 돌린다. 괄호 안은 검사의 종류이고 gate의 단계 이름과 이렇게 대응한다: fmt = `format`, clippy = `clippy`, 시험 = `tests`, 라이선스 = `dependencies`, 경로 범위 = `paths`, 계층 = `layers`, 이름 훑기·전송 필드 훑기·private 값 검사·단계 표식 = `scans`, 호스트 확인 = `toolchain`. 단계 이름과 동작의 원천은 스크립트와 `tools\README.md`다 |
+| gate(…) | `tools\gate.ps1`의 검사. 핵심 gate는 꾸러미마다(수정 회차는 빼고), 전체 gate는 꾸러미를 병합한 뒤 주도 세션이 돌린다([ADR 0073](../adr/0073-faster-package-checks.md)). 괄호 안은 검사의 종류이고 gate의 단계 이름과 이렇게 대응한다: fmt = `format`, clippy = `clippy`, 시험 = `tests`, 라이선스 = `dependencies`, 경로 범위 = `paths`, 계층 = `layers`, 이름 훑기·전송 필드 훑기·private 값 검사·단계 표식 = `scans`, 호스트 확인 = `toolchain`. 단계 이름과 동작의 원천은 스크립트와 `tools\README.md`다 |
 | gate(금지 API) | 금지 API는 두 겹으로 본다. 첫째는 `layers` 단계의 소스 훑기다. 시험 코드도 훑는다. 규칙은 이렇다: 순수 크레이트(파일, 네트워크, 프로세스, 스레드, 환경 변수, 시계 읽기, stdio), 프로세스 띄우기(`hbs_rpc`와 `hbs_testkit` 밖 전부), 외부 함수 선언, 장비 통신(`hbs_transport`와 `hbs_testkit` 밖 전부), 지식 통로(프로세스, 네트워크, 나열한 파일 쓰기). 둘째는 `clippy` 단계의 금지 목록이다. 타입으로 풀어서 본다. 목록이 있는 것은 프로세스 띄우기(`hbs_rpc`와 `hbs_testkit` 밖 전부)와 순수 크레이트(크레이트별 목록)다. 외부 함수 선언, 장비 통신, 지식 통로 규칙에는 clippy 목록이 없다 |
 | gate(시험) | `tests` 단계가 그 규칙을 확인하는 시험을 돌린다는 뜻이다. 시험은 그 규칙에 닿는 꾸러미가 쓴다. gate가 규칙을 스스로 아는 것이 아니다. 시험이 있는지와 동작을 잡는지는 검토가 본다(TS-1) |
 | 관문 | 3단계의 안전 관문 시험 묶음([설계 12장](../design/12-migration.md)). 통과 전에는 실장비 연결과 무장이 꺼져 있다 |
@@ -268,7 +268,7 @@ Zed의 방식을 따른다([설계 11장](../design/11-modules.md)).
 
 | ID | 규칙 | 확인 |
 |---|---|---|
-| AR-1 | cargo는 빌드 토큰이 있어야 돈다. 토큰은 둘이다. 모든 cargo 호출은 작업 수 2로 돈다 | 도구가 강제한다(`tools/lib/tokens.ps1`. gate의 cargo 단계가 모두 이것을 거친다. `cmd.exe`의 `tools/cargo.cmd`는 같은 두 토큰을 `tools/lib/TokenNative.cs`의 도우미로 잡는다. 두 쪽의 값과 계획이 같은지는 gate 자체 시험이 본다) |
+| AR-1 | cargo는 빌드 토큰이 있어야 돈다. 토큰은 둘이다. 모든 cargo 호출은 작업 수 4로 돈다([ADR 0073](../adr/0073-faster-package-checks.md)) | 도구가 강제한다(`tools/lib/tokens.ps1`. gate의 cargo 단계가 모두 이것을 거친다. `cmd.exe`의 `tools/cargo.cmd`는 같은 두 토큰을 `tools/lib/TokenNative.cs`의 도우미로 잡는다. 두 쪽의 값과 계획이 같은지는 gate 자체 시험이 본다) |
 | AR-2 | 토큰을 내주기 전에 디스크 여유를 확인한다. 문턱 아래면 빌드하지 않는다 | 도구가 강제한다(위와 같다) |
 | AR-3 | gpui worktree는 둘까지만 둔다. gpui 없는 크레이트의 worktree는 쓰고 버린다 | 도구가 강제한다(`ops\worktree.ps1`이 G 차선의 한도를 확인한다). 주도 세션 |
 | AR-4 | 산출물 정책은 뿌리 매니페스트에 둔다: dev와 test의 디버그 정보 축소, gate 빌드에서 incremental 끔. 단계를 병합할 때마다 clean한다 | 검토, 주도 세션 |

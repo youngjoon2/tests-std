@@ -475,7 +475,7 @@ flowchart TD
 | gate | `tools\gate.ps1`, `tools\test-gate.ps1` | 없다 |
 | 외부 패키지의 소스 `vendor\` 다시 짓기(`Cargo.lock`을 바꿀 때만) | `.\tools\vendor.ps1` | 없다 |
 
-- 두 입구는 모든 worktree를 합쳐 빌드 자리 둘과 작업 수 2를 같이 쓰고, 드라이브 여유가 30 GB 아래면 거부한다. `tools\cargo.cmd`는 도우미 `target\hbs-tools\hbs-cargo.exe`를 `tools\lib\TokenNative.cs`에서 지어 쓴다([setup.md 6절](../process/setup.md#6-빌드-토큰과-디스크-문턱), [11절](../process/setup.md#11-명령-프롬프트cmdexe만-있는-pc), [tools/README.md 「Build tokens」](../../tools/README.md#build-tokens-cargops1-libtokensps1), [「cmd.exe entries」](../../tools/README.md#cmdexe-entries-cargocmd-opsenvcmd-opssetupcmd-opsbuild-appcmd)).
+- 두 입구는 모든 worktree를 합쳐 빌드 자리 둘과 작업 수 4를 같이 쓰고, 드라이브 여유가 30 GB 아래면 거부한다. `tools\cargo.cmd`는 도우미 `target\hbs-tools\hbs-cargo.exe`를 `tools\lib\TokenNative.cs`에서 지어 쓴다([setup.md 6절](../process/setup.md#6-빌드-토큰과-디스크-문턱), [11절](../process/setup.md#11-명령-프롬프트cmdexe만-있는-pc), [tools/README.md 「Build tokens」](../../tools/README.md#build-tokens-cargops1-libtokensps1), [「cmd.exe entries」](../../tools/README.md#cmdexe-entries-cargocmd-opsenvcmd-opssetupcmd-opsbuild-appcmd)).
 - **외부 패키지의 소스.** 빌드가 쓰는 외부 패키지의 소스는 저장소의 `vendor\`에 있다(판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 그 폴더로 바꿔 쥐고 `[net] offline = true`로 돈다. 그래서 두 입구, gate, 앱 실행 폴더의 두 스크립트, `tools\third-party.ps1`의 cargo가 모두 네트워크 없이 그 폴더만 읽고, 없는 패키지는 cargo의 오류로 실패하며 내려받지 않는다. 툴체인, MSVC와 Windows SDK, git은 담지 않는다. 네트워크 없는 PC의 준비는 [setup.md 12절](../process/setup.md#12-네트워크-없는-pc)이다. `vendor\`는 `tools\vendor.ps1`이 `Cargo.lock`과 cargo의 캐시에서 짓고 gate의 `vendor` 단계가 확인한다. 새 패키지를 받는 동안만 네트워크를 쓰는 절차는 [tools/README.md 「Vendored sources」](../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml)다.
 
 ## 7. 시간과 시계

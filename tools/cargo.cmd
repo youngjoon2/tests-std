@@ -16,8 +16,8 @@ rem   - A building subcommand takes one of the two slots shared by all worktrees
 rem     60 minutes and says who holds them), refuses when the worktree's drive has less than 30 GB
 rem     free, and releases the slot when cargo ends. While it holds the slot, ending the helper
 rem     that holds it (also without its process tree) ends cargo.
-rem   - "-j 2" is inserted for building subcommands; any other -j value and +toolchain are refused.
-rem   - CARGO_BUILD_JOBS=2 and CARGO_INCREMENTAL=0, like the gate.
+rem   - "-j 4" is inserted for building subcommands; any other -j value and +toolchain are refused.
+rem   - CARGO_BUILD_JOBS=4 and CARGO_INCREMENTAL=0, like the gate.
 rem   - Subcommands that never compile (fmt, metadata, tree, deny, clean, ...) run without a slot.
 rem Anywhere else (a clone in a folder of any name, on any branch, or a source bundle without .git)
 rem it says so in one line and runs cargo with the arguments as given: no slot, no disk check, no
@@ -71,7 +71,7 @@ copy /b /y "%_hbs_src%" "%_hbs_copy%" >nul 2>&1
 if errorlevel 1 goto :replace_failed
 
 :check
-set "CARGO_BUILD_JOBS=2"
+set "CARGO_BUILD_JOBS=4"
 set "CARGO_INCREMENTAL=0"
 "%_hbs_exe%" check %*
 set "_hbs_code=%ERRORLEVEL%"

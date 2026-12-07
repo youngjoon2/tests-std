@@ -11,8 +11,8 @@
 #
 # From 2026-11-18 to 2026-11-19 this script also limited the shell to two logical processors at the
 # owner's request. The owner lifted that limit on 2026-11-19. In the multi-worktree arrangement of
-# the development PC memory limits (-j 2) still apply: run cargo through tools\cargo.ps1 (two shared
-# build slots, two jobs, disk check; tools\README.md, "Build tokens").
+# the development PC memory limits (-j 4) still apply: run cargo through tools\cargo.ps1 (two shared
+# build slots, four jobs, disk check; tools\README.md, "Build tokens").
 #
 # Run it with the current folder inside the tree it belongs to (the folder above ops\, a clone, a
 # worktree or a source bundle without .git). The toolchain comes from the tree's rust-toolchain.toml,

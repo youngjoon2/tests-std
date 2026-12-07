@@ -378,7 +378,7 @@ git -C D:\hbstudio log --oneline --first-parent e69884a4..main
 - `env.ps1`은 `hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=…`를 찍어야 한다. 어긋나면 고치지 않고 멈춘다(툴체인을 설치하거나 지우지 않는다).
 - 셋째 줄이 이 문서 뒤에 들어온 병합이다. 비어 있지 않으면 2·3절을 그 커밋들과 보드로 고쳐 읽는다.
 - 주도 세션은 이어서 [lead.md](lead.md) 2절의 대조(보드, 꾸러미 폴더, worktree, 빌드 자리, 디스크, hook)를 한다.
-- gate: 꾸러미는 핵심 gate(`-Mode core -Scope <scope.txt>`), 주도 세션은 병합 뒤 전체 gate(`-Mode full`)다. 명령은 [workflow.md](workflow.md) 8절과 [tools/README.md](../../tools/README.md)의 Commands다. 마지막 줄이 `[gate] PASS (…)`여야 한다.
+- gate: 꾸러미는 핵심 gate(`-Mode core -Scope <scope.txt>`. 수정 회차에는 돌리지 않는다, [ADR 0073](../adr/0073-faster-package-checks.md)), 주도 세션은 병합 뒤 전체 gate(`-Mode full`)다. 명령은 [workflow.md](workflow.md) 8절과 [tools/README.md](../../tools/README.md)의 Commands다. 마지막 줄이 `[gate] PASS (…)`여야 한다.
 - 손으로 시험할 때는 `.\tools\cargo.ps1 test -p <크레이트> --all-features`다. `--all-features`가 없으면 열일곱 크레이트의 시험이 `compile_error!`로 멈춘다([AGENTS.md](../../AGENTS.md) 6절).
 
 ### 4.2 꾸러미 하나의 흐름
@@ -387,8 +387,8 @@ git -C D:\hbstudio log --oneline --first-parent e69884a4..main
 2. 주도 세션이 worktree를 만들고 구현 에이전트를 띄운다([lead.md](lead.md) 6·7절).
 3. 구현 에이전트가 범위 안에서 고치고, 핵심 gate를 통과시키고, 커밋하고, `report.md`를 쓴다([AGENTS.md](../../AGENTS.md) 8절).
 4. 장비 안전과 프로토콜에 닿는 크레이트만 별도 검토를 띄운다([workflow.md](workflow.md) 1절, [ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
-5. 주도 세션이 디스크에서 인수 점검을 하고 main의 사본으로 핵심 gate를 다시 돌린다([lead.md](lead.md) 8절). 받아들인 결함은 `fix.md`로 한 번 돌려보낸다(9절).
-6. `--no-ff`로 병합하고, 물결이 끝나면 전체 gate를 돌리고 push한다([lead.md](lead.md) 10·15절). 상태 칸(등록부, 수용 체크리스트, 결정 색인)과 보드를 고친다.
+5. 주도 세션이 디스크에서 인수 점검을 한다([lead.md](lead.md) 8절). main의 사본으로 핵심 gate를 다시 돌리는 것은 gate나 그 정책, `tools\`, `ops\`를 바꾼 꾸러미뿐이다([ADR 0073](../adr/0073-faster-package-checks.md)). 받아들인 결함은 `fix.md`로 한 번 돌려보낸다(9절).
+6. `--no-ff`로 병합하고 전체 gate를 돌린다. 기다리지 않고 그 커밋에서 다음 꾸러미를 띄우고, push는 전체 gate가 PASS인 뒤에 한다([lead.md](lead.md) 10·15절). 상태 칸(등록부, 수용 체크리스트, 결정 색인)과 보드를 고친다.
 
 어디를 고치고 어떤 시험을 돌리는지는 [코드 지도의 「고치는 법」](../architecture/code-map/README.md#4-고치는-법)에 변경의 종류마다 있다.
 

@@ -466,7 +466,7 @@ $script:FixtureCargoConfig = @'
 # Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,
 # "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network
 # (ADR 0055). No build jobs here: a plain cargo build takes cargo's default for the PC. The gate,
-# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.
+# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 4" themselves.
 # The C runtime of an MSVC target is linked statically: no executable imports the DLLs of the
 # VC++ runtime or the UCRT, so the app folder runs without the VC++ Redistributable (REV-CRT).
 [net]
@@ -1568,14 +1568,14 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
     }
 
     $plan = Get-HbsCargoPlan @('build', '-p', 'x')
-    Record 'cargo-plan-inserts-jobs' ((($plan.Arguments -join ' ') -eq 'build -j 2 -p x') -and $plan.NeedsToken) ($plan.Arguments -join ' ')
+    Record 'cargo-plan-inserts-jobs' ((($plan.Arguments -join ' ') -eq 'build -j 4 -p x') -and $plan.NeedsToken) ($plan.Arguments -join ' ')
     $plan = Get-HbsCargoPlan @('clippy', '-p', 'x', '--', '-D', 'warnings')
-    Record 'cargo-plan-jobs-before-separator' (($plan.Arguments -join ' ') -eq 'clippy -j 2 -p x -- -D warnings') ($plan.Arguments -join ' ')
-    $plan = Get-HbsCargoPlan @('test', '-j', '2')
-    Record 'cargo-plan-keeps-two-jobs' (($plan.Arguments -join ' ') -eq 'test -j 2') ($plan.Arguments -join ' ')
+    Record 'cargo-plan-jobs-before-separator' (($plan.Arguments -join ' ') -eq 'clippy -j 4 -p x -- -D warnings') ($plan.Arguments -join ' ')
+    $plan = Get-HbsCargoPlan @('test', '-j', '4')
+    Record 'cargo-plan-keeps-four-jobs' (($plan.Arguments -join ' ') -eq 'test -j 4') ($plan.Arguments -join ' ')
     $message = ''
-    try { [void](Get-HbsCargoPlan @('build', '-j', '4')) } catch { $message = $_.Exception.Message }
-    Record 'cargo-plan-refuses-other-jobs' ($message -match 'fixed at 2') $message
+    try { [void](Get-HbsCargoPlan @('build', '-j', '2')) } catch { $message = $_.Exception.Message }
+    Record 'cargo-plan-refuses-other-jobs' ($message -match 'fixed at 4') $message
     $message = ''
     try { [void](Get-HbsCargoPlan @('+nightly', 'build')) } catch { $message = $_.Exception.Message }
     Record 'cargo-plan-refuses-toolchain-override' ($message -match 'not allowed') $message
@@ -1598,7 +1598,7 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
     }
     $wrapperScript = Join-Path $wrapperRepo 'tools\cargo.ps1'
     $wrapper = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wrapperScript, 'build', '--jobs=3') 'cargo-wrapper-refuses.log'
-    Record 'cargo-wrapper-refuses-jobs' ($wrapper.Code -eq 2 -and $wrapper.Text -match 'REFUSED: Cargo jobs are fixed at 2') "exit $($wrapper.Code): $($wrapper.Text)"
+    Record 'cargo-wrapper-refuses-jobs' ($wrapper.Code -eq 2 -and $wrapper.Text -match 'REFUSED: Cargo jobs are fixed at 4') "exit $($wrapper.Code): $($wrapper.Text)"
     # Cargo's stderr under a caller's stream redirection is printed, not turned into a refusal;
     # the exit code stays cargo's.
     $command = "& '" + $wrapperScript + "' locate-project --no-such-flag *>&1 | ForEach-Object { `"`$_`" }; exit `$LASTEXITCODE"
@@ -2252,42 +2252,42 @@ function Test-CargoCmd($Fixture) {
     $bin = $Fixture.Bin
     $repo = $Fixture.Repo
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
-    Set-Reply $bin 'cargo' "when build -j 2 -p hold`nhold`nwhen build -j 2 -p fail`nexit 7`nwhen *`nexit 0`n"
+    Set-Reply $bin 'cargo' "when build -j 4 -p hold`nhold`nwhen build -j 4 -p fail`nexit 7`nwhen *`nexit 0`n"
     $slotFiles = { @(Get-ChildItem -LiteralPath $Fixture.Lock -Filter 'slot-*.lock' -ErrorAction SilentlyContinue).Count }
 
-    # Spaces, Hangul and the arguments after -- reach cargo unchanged; -j 2 goes after the
-    # subcommand; the slot is taken and released; cargo sees CARGO_BUILD_JOBS=2, CARGO_INCREMENTAL=0.
+    # Spaces, Hangul and the arguments after -- reach cargo unchanged; -j 4 goes after the
+    # subcommand; the slot is taken and released; cargo sees CARGO_BUILD_JOBS=4, CARGO_INCREMENTAL=0.
     Clear-Calls $bin
     $run = Invoke-CmdLine ('tools\cargo.cmd test --features "a b" -p x -- "c d" ' + $script:Hangul + ' -- --exact "say \"hi\""') $repo $fakeProfile 'cargo-cmd-arguments.log'
-    $expected = @('test', '-j', '2', '--features', 'a b', '-p', 'x', '--', 'c d', $script:Hangul, '--', '--exact', 'say "hi"')
+    $expected = @('test', '-j', '4', '--features', 'a b', '-p', 'x', '--', 'c d', $script:Hangul, '--', '--exact', 'say "hi"')
     $calls = @(Get-Calls $bin 'cargo')
     $ok = $run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $expected) -and $calls[0].Jobs -eq [string]$HbsCargoJobs -and
-        $calls[0].Incremental -eq '0' -and $run.Text -match '(?m)^\[tokens\] slot-1 of 2 taken; free space ' -and $run.Text -match '(?m)^> cargo test -j 2 --features a b -p x -- c d ' -and (& $slotFiles) -eq 0
+        $calls[0].Incremental -eq '0' -and $run.Text -match '(?m)^\[tokens\] slot-1 of 2 taken; free space ' -and $run.Text -match '(?m)^> cargo test -j 4 --features a b -p x -- c d ' -and (& $slotFiles) -eq 0
     Record 'cargo-cmd-arguments-unchanged' $ok ("exit $($run.Code); cargo got $(if ($calls.Count) { Format-Items $calls[0].Arguments } else { 'no call' })" +
         " jobs=$(if ($calls.Count) { $calls[0].Jobs }) incremental=$(if ($calls.Count) { $calls[0].Incremental }); slot files left: $(& $slotFiles); $($run.Text)")
     Clear-Calls $bin
     $run = Invoke-CmdLine 'tools\cargo.cmd build -p fail' $repo $fakeProfile 'cargo-cmd-exit-code.log'
-    Record 'cargo-cmd-exit-code-is-cargos' ($run.Code -eq 7 -and @(Get-CallsWith $bin 'cargo' @('build', '-j', '2', '-p', 'fail')).Count -eq 1 -and (& $slotFiles) -eq 0) "exit $($run.Code); slot files left: $(& $slotFiles); $($run.Text)"
+    Record 'cargo-cmd-exit-code-is-cargos' ($run.Code -eq 7 -and @(Get-CallsWith $bin 'cargo' @('build', '-j', '4', '-p', 'fail')).Count -eq 1 -and (& $slotFiles) -eq 0) "exit $($run.Code); slot files left: $(& $slotFiles); $($run.Text)"
     # -v is --verbose: the build after it takes a slot.
     Clear-Calls $bin
     $run = Invoke-CmdLine 'tools\cargo.cmd -v build' $repo $fakeProfile 'cargo-cmd-verbose.log'
-    Record 'cargo-cmd-verbose-build-takes-a-slot' ($run.Code -eq 0 -and $run.Text -match '\[tokens\] slot-1 of 2 taken' -and @(Get-CallsWith $bin 'cargo' @('-v', 'build', '-j', '2')).Count -eq 1) "exit $($run.Code): $($run.Text)"
+    Record 'cargo-cmd-verbose-build-takes-a-slot' ($run.Code -eq 0 -and $run.Text -match '\[tokens\] slot-1 of 2 taken' -and @(Get-CallsWith $bin 'cargo' @('-v', 'build', '-j', '4')).Count -eq 1) "exit $($run.Code): $($run.Text)"
 
     # Subcommands that never compile run without a slot and unchanged, with the same environment.
     foreach ($case in @(@('fmt', '--all', '--', '--check'), @('metadata', '--format-version', '1'), @('clean'))) {
         Clear-Calls $bin
         $run = Invoke-CmdLine ('tools\cargo.cmd ' + ($case -join ' ')) $repo $fakeProfile ('cargo-cmd-no-slot-' + $case[0] + '.log')
         $calls = @(Get-Calls $bin 'cargo')
-        $ok = $run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $case) -and $calls[0].Jobs -eq '2' -and $calls[0].Incremental -eq '0' -and
+        $ok = $run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $case) -and $calls[0].Jobs -eq '4' -and $calls[0].Incremental -eq '0' -and
             $run.Text -notmatch '\[tokens\]' -and $run.Text -match ('(?m)^> cargo ' + [regex]::Escape($case -join ' ') + ' *$')
         Record ('cargo-cmd-no-slot-' + $case[0]) $ok "exit $($run.Code); cargo got $(if ($calls.Count) { Format-Items $calls[0].Arguments } else { 'no call' }): $($run.Text)"
     }
 
     # Refusals: one line, exit 2, cargo not started.
     $refusals = @(
-        ,@('build -j 4', @{}, "Cargo jobs are fixed at 2 on this PC; got '-j 4'\.")
-        ,@('build -j4', @{}, "Cargo jobs are fixed at 2 on this PC; got '-j4 4'\.")
-        ,@('build --jobs=3', @{}, "Cargo jobs are fixed at 2 on this PC; got '--jobs=3 3'\.")
+        ,@('build -j 2', @{}, "Cargo jobs are fixed at 4 on this PC; got '-j 2'\.")
+        ,@('build -j2', @{}, "Cargo jobs are fixed at 4 on this PC; got '-j2 2'\.")
+        ,@('build --jobs=3', @{}, "Cargo jobs are fixed at 4 on this PC; got '--jobs=3 3'\.")
         ,@('+nightly build', @{}, "Toolchain overrides \(\+nightly\) are not allowed; the worktree's rustup override selects the toolchain\.")
         ,@('', @{}, 'No cargo arguments given\.')
         ,@('build', @{ CARGO_TARGET_DIR = 'D:\elsewhere' }, 'CARGO_TARGET_DIR is set \(D:\\elsewhere\); every worktree builds into its own target folder\.')
@@ -2338,11 +2338,16 @@ function Test-HelperRules($Fixture) {
     $ok = $helper::Slots -eq $HbsTokenSlots -and $helper::MinFreeGB -eq $HbsTokenMinFreeGB -and $helper::TimeoutMinutes -eq $HbsTokenTimeoutMinutes -and
         $helper::CargoJobs -eq $HbsCargoJobs -and (Test-SameList ($helper::NoTokenSubcommands) $HbsNoTokenSubcommands) -and (Test-SameList ($helper::JobsSubcommands) $HbsJobsSubcommands)
     Record 'cargo-rules-same-on-both-sides' $ok $values
+    # hbs-gate.exe starts cargo fmt itself (its format stage) with the same CARGO_BUILD_JOBS; that the
+    # value reaches cargo is tested there (cargo test -p hbs_gate).
+    $set = [regex]::Matches([IO.File]::ReadAllText((Join-Path $script:Repo 'crates\hbs_gate\src\format.rs')), '\.var\("CARGO_BUILD_JOBS", "(\d+)"\)')
+    Record 'cargo-jobs-same-in-hbs-gate' ($set.Count -eq 1 -and $set[0].Groups[1].Value -ceq [string]$HbsCargoJobs) (
+        "format.rs sets CARGO_BUILD_JOBS to [$(@($set | ForEach-Object { $_.Groups[1].Value }) -join ', ')], tokens.ps1 to $HbsCargoJobs")
     # Every listed subcommand, the flags before a subcommand, -j forms, refusals.
     $vectors = @(@($HbsJobsSubcommands + $HbsNoTokenSubcommands) | ForEach-Object { ,@($_, '-p', 'x') })
     $vectors += @(@('-v', 'build'), @('--verbose', 'build'), @('-q', 'check', '-p', 'x'), @('-V'), @('--version'), @('-h'), @('--help'), @('--list'),
-        @('help', 'build'), @('install', 'x'), @('Clippy'), @('FMT', '--all'), @('build', '-j', '2'), @('build', '--jobs', '2'), @('build', '-j2'),
-        @('build', '--jobs=2'), @('build', '-J', '2'), @('test', '--', '-j', '4'), @('build', '-j', '4'), @('build', '-j'), @('build', '--jobs=3'),
+        @('help', 'build'), @('install', 'x'), @('Clippy'), @('FMT', '--all'), @('build', '-j', '4'), @('build', '--jobs', '4'), @('build', '-j4'),
+        @('build', '--jobs=4'), @('build', '-J', '4'), @('test', '--', '-j', '2'), @('build', '-j', '2'), @('build', '-j'), @('build', '--jobs=3'),
         @('build', '-jobs'), @('+nightly', 'build'), @('test', '--', '+x'), @('run', '-p', 'x', '--', 'a b', $script:Hangul), @())
     $differences = @()
     foreach ($vector in $vectors) {
@@ -2353,7 +2358,7 @@ function Test-HelperRules($Fixture) {
     }
     Record 'cargo-plan-same-on-both-sides' ($differences.Count -eq 0 -and $vectors.Count -gt 40) ("$($vectors.Count) argument lists; " + ($differences -join ' | '))
     $plan = Get-HbsCargoPlan @('-v', 'build')
-    Record 'cargo-plan-verbose-build-needs-a-slot' ($plan.NeedsToken -and ($plan.Arguments -join ' ') -ceq '-v build -j 2') ($plan.Arguments -join ' ')
+    Record 'cargo-plan-verbose-build-needs-a-slot' ($plan.NeedsToken -and ($plan.Arguments -join ' ') -ceq '-v build -j 4') ($plan.Arguments -join ' ')
     $line = $helper::JoinCommandLine([string[]]@('a b', 'c"d', 'e\', 'f\\"g', '', $script:Hangul, 'plain'))
     Record 'helper-command-line-quoting' ($line -ceq ('"a b" "c\"d" e\ "f\\\\\"g" "" ' + $script:Hangul + ' plain')) $line
 }
@@ -2459,7 +2464,7 @@ function Test-CmdSharing($Fixture) {
     $repo = $Fixture.Repo
     $lock = Get-HbsTokenDir $repo
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
-    Set-Reply $bin 'cargo' "when build -j 2 -p hold`nhold`nwhen *`nexit 0`n"
+    Set-Reply $bin 'cargo' "when build -j 4 -p hold`nhold`nwhen *`nexit 0`n"
     Clear-Calls $bin
     $psHolder = $null; $hold = $null; $third = $null; $taken = $null
     try {
@@ -2479,26 +2484,26 @@ function Test-CmdSharing($Fixture) {
         if ($null -ne $two.Owner) { $helperId = [int]$two.Owner.pid }
         $helper = Get-Process -Id $helperId -ErrorAction SilentlyContinue
         Record 'cmd-and-ps1-holders-share-the-slots' ($readyOk -and $holdOk -and $one.State -eq 'busy' -and [int]$one.Owner.pid -eq $psHolder.Id -and $two.State -eq 'busy' -and
-            $null -ne $helper -and $helper.ProcessName -eq 'hbs-cargo' -and $two.Owner.command -ceq 'cargo build -j 2 -p hold') (
+            $null -ne $helper -and $helper.ProcessName -eq 'hbs-cargo' -and $two.Owner.command -ceq 'cargo build -j 4 -p hold') (
             "ps1 holder ready: $readyOk, cmd holder building: $holdOk; slot-1 $($one.State) $(if ($one.Owner) { $one.Owner.pid }); slot-2 $($two.State) $(if ($two.Owner) { $two.Owner.command }); $(Read-SharedText $holdOut)")
 
         $message = ''
         try { $taken = Enter-HbsBuildToken -LockDir $lock -Worktree $repo -Command 'third from the .ps1 side' -TimeoutSeconds 1 -PollSeconds 1 6>$null } catch { $message = $_.Exception.Message }
-        Record 'ps1-side-waits-for-a-cmd-holder' ($null -eq $taken -and $message -match "Holders: slot-1: pid $($psHolder.Id), worktree [^;]*: ps holder; slot-2: pid $helperId, worktree [^;]*: cargo build -j 2 -p hold$") $message
+        Record 'ps1-side-waits-for-a-cmd-holder' ($null -eq $taken -and $message -match "Holders: slot-1: pid $($psHolder.Id), worktree [^;]*: ps holder; slot-2: pid $helperId, worktree [^;]*: cargo build -j 4 -p hold$") $message
         Exit-HbsBuildToken $taken; $taken = $null
 
         $thirdOut = Join-Path $Fixture.Base 'third.out'
         $third = Start-CmdLine 'tools\cargo.cmd build -p quick' $repo $fakeProfile $thirdOut
         $waiting = Wait-Until { (Read-SharedText $thirdOut) -match 'waiting for a build slot' } 60
         $text = Read-SharedText $thirdOut
-        $early = @(Get-CallsWith $bin 'cargo' @('build', '-j', '2', '-p', 'quick')).Count
+        $early = @(Get-CallsWith $bin 'cargo' @('build', '-j', '4', '-p', 'quick')).Count
         Record 'cmd-side-waits-and-names-the-holders' ($waiting -and $early -eq 0 -and
-            $text -match "\[tokens\] waiting for a build slot \(up to 3600 s\)\. Holders: slot-1: pid $($psHolder.Id), worktree [^;]*: ps holder; slot-2: pid $helperId, worktree [^;]*: cargo build -j 2 -p hold") "started early: $early; $text"
+            $text -match "\[tokens\] waiting for a build slot \(up to 3600 s\)\. Holders: slot-1: pid $($psHolder.Id), worktree [^;]*: ps holder; slot-2: pid $helperId, worktree [^;]*: cargo build -j 4 -p hold") "started early: $early; $text"
         $psHolder.Kill()
         [void]$psHolder.WaitForExit(30000)
         $ended = $third.WaitForExit(60000)
         $text = Read-SharedText $thirdOut
-        Record 'cmd-side-takes-a-slot-when-one-ends' ($ended -and $third.ExitCode -eq 0 -and $text -match '\[tokens\] slot-1 of 2 taken' -and @(Get-CallsWith $bin 'cargo' @('build', '-j', '2', '-p', 'quick')).Count -eq 1) "ended: $ended; $text"
+        Record 'cmd-side-takes-a-slot-when-one-ends' ($ended -and $third.ExitCode -eq 0 -and $text -match '\[tokens\] slot-1 of 2 taken' -and @(Get-CallsWith $bin 'cargo' @('build', '-j', '4', '-p', 'quick')).Count -eq 1) "ended: $ended; $text"
 
         $marker = @(Get-ChildItem -LiteralPath (Join-Path $bin 'calls') -Filter 'cargo-*.holding')[0]
         $build = Get-Process -Id ([int]($marker.Name -replace '^cargo-(\d+)\.holding$', '$1')) -ErrorAction SilentlyContinue
@@ -2525,8 +2530,25 @@ function Test-CmdSharing($Fixture) {
         Stop-FixtureProcesses $Fixture.Base
     }
 
+    # cargo.ps1 gives cargo what cargo.cmd gives it (cargo-cmd-arguments-unchanged and
+    # cargo-cmd-no-slot-fmt): -j 4 after a building subcommand, CARGO_BUILD_JOBS=4 and
+    # CARGO_INCREMENTAL=0, also for a subcommand that takes no slot. Started with neither variable set.
+    Set-Reply $bin 'cargo' "when *`nexit 0`n"
+    $environment = @{ USERPROFILE = $Fixture.Profile; PATH = ($bin + ';' + $script:CmdPath) }
+    $problems = @()
+    foreach ($case in @(@{ Given = @('build', '-p', 'x'); Got = @('build', '-j', '4', '-p', 'x') }, @{ Given = @('fmt', '--all'); Got = @('fmt', '--all') })) {
+        Clear-Calls $bin
+        $run = Invoke-PsFile (Join-Path $repo 'tools\cargo.ps1') $case.Given $repo $environment ('cargo-ps1-jobs-' + $case.Given[0] + '.log')
+        $calls = @(Get-Calls $bin 'cargo')
+        if (-not ($run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $case.Got) -and $calls[0].Jobs -eq '4' -and $calls[0].Incremental -eq '0')) {
+            $problems += ("$($case.Given -join ' '): exit $($run.Code); cargo got $(if ($calls.Count) { Format-Items $calls[0].Arguments } else { 'no call' })" +
+                " jobs=$(if ($calls.Count) { $calls[0].Jobs }) incremental=$(if ($calls.Count) { $calls[0].Incremental }): $($run.Text)")
+        }
+    }
+    Record 'cargo-ps1-gives-cargo-four-jobs' ($problems.Count -eq 0) ($problems -join ' | ')
+
     # The .ps1 side releases its slot when cargo fails (the cmd.exe side: cargo-cmd-exit-code).
-    Set-Reply $bin 'cargo' "when build -j 2 -p fail`nexit 7`nwhen *`nexit 0`n"
+    Set-Reply $bin 'cargo' "when build -j 4 -p fail`nexit 7`nwhen *`nexit 0`n"
     $saved = $env:PATH
     try {
         $env:PATH = $bin + ';' + $saved
@@ -3664,7 +3686,7 @@ function Get-BuildCallProblems($Calls, $Layout, $Drivers, [string[]]$Head = @('b
     # How the one cargo start differs from a build of the bin targets that make the layout's
     # executables and programs of product packs and the debugger drivers $Drivers, each with its
     # package, after the arguments
-    # $Head (a release build with -j 2 in the multi-worktree arrangement by default; a dev build
+    # $Head (a release build with -j 4 in the multi-worktree arrangement by default; a dev build
     # without --release; as given elsewhere).
     $Calls = @($Calls)
     if ($Calls.Count -ne 1) { return @("cargo started $($Calls.Count) time(s), not once") }
@@ -4269,7 +4291,7 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
 # A source bundle without .git (as from a ZIP of the tree) and a clone named hbstudio with no
 # hbstudio-wt beside it (git clone's folder name), both copies of the cmd.exe fixture: there the
 # setup, shell, cargo and app folder scripts work without the arrangement's rules (no hook, no build
-# slot, no disk check, no -j 2) and the bundle without git. The policy cases of ops\setup.cmd run
+# slot, no disk check, no -j 4) and the bundle without git. The policy cases of ops\setup.cmd run
 # a copy of it whose one reg.exe line names a stand-in that answers from the case's values, so no
 # registry is written; the real registry is only read, and compared with Get-ExecutionPolicy.
 
@@ -4468,7 +4490,7 @@ function Test-SetupPolicy($Fixture) {
 
 function Test-CargoOtherTrees($Fixture) {
     # tools\cargo.cmd and tools\cargo.ps1 in the bundle and in the clone: one line says the tree is
-    # not the arrangement and why, cargo gets the arguments as given (no -j 2 inserted, another -j
+    # not the arrangement and why, cargo gets the arguments as given (no -j 4 inserted, another -j
     # allowed, CARGO_BUILD_JOBS and CARGO_INCREMENTAL not set), no slot is taken and no helper is
     # built; cargo's exit code; the refusals that stay.
     $bin = $Fixture.Bin
@@ -4477,7 +4499,7 @@ function Test-CargoOtherTrees($Fixture) {
         [pscustomobject]@{ Name = 'bundle'; Dir = $Fixture.Bundle; Why = 'this tree has no .git' }
         [pscustomobject]@{ Name = 'clone'; Dir = $Fixture.Clone; Why = ('no folder hbstudio-wt lies beside its main working tree ' + $Fixture.Clone) }
     )
-    $arguments = @('build', '-j', '4', '--features', 'a b', '-p', 'x', '--', 'c d', $script:Hangul)
+    $arguments = @('build', '-j', '2', '--features', 'a b', '-p', 'x', '--', 'c d', $script:Hangul)
     foreach ($tree in $trees) {
         foreach ($shell in @('cmd', 'ps1')) {
             $environment = @{ USERPROFILE = $Fixture.Profile; PATH = ($bin + ';' + $script:CmdPath) }
@@ -4490,7 +4512,7 @@ function Test-CargoOtherTrees($Fixture) {
             }
             $note = "[cargo.$shell] not the multi-worktree arrangement ($($tree.Why)): cargo runs as given, with no build slot, no disk check and cargo's own jobs"
             Clear-Calls $bin
-            $run = & $invoke ('build -j 4 --features "a b" -p x -- "c d" ' + $script:Hangul) @('build', '-j', '4', '--features', '"a b"', '-p', 'x', '--', '"c d"', $script:Hangul) @{} "cargo-$shell-$($tree.Name)-as-given.log"
+            $run = & $invoke ('build -j 2 --features "a b" -p x -- "c d" ' + $script:Hangul) @('build', '-j', '2', '--features', '"a b"', '-p', 'x', '--', '"c d"', $script:Hangul) @{} "cargo-$shell-$($tree.Name)-as-given.log"
             $calls = @(Get-Calls $bin 'cargo')
             $lines = @($run.Text -split "`n" | ForEach-Object { $_.TrimEnd() })
             $slots = Test-Path -LiteralPath (Join-Path $tree.Dir '.git\hbs-build-tokens')
@@ -4525,7 +4547,7 @@ function Test-BuildOtherTrees($Fixture) {
     # The shell scripts and the real cargo in the bundle, which has no .git and needs no git: env
     # with the real toolchain, tests and a run of the fixture program through both cargo scripts,
     # and the app folder laid out by both build-app scripts with stand-ins (cargo gets build
-    # --release --locked with no -j 2).
+    # --release --locked with no -j 4).
     $bundle = $Fixture.Bundle
     foreach ($shell in @('cmd', 'ps1')) {
         $run = Invoke-EnvScript $shell $bundle $bundle @{} "env-$shell-bundle-real.log"
@@ -6104,7 +6126,7 @@ mod tests {
     Format-Case $dir
     $scope = Write-Scope $dir @() -Permissive
     Assert-GatePass 'fixture-paths-pass' (Invoke-FixtureGate 'fixture-paths-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
-        'fixture paths checked in \d+ file\(s\) outside tests/ and src/fixtures/', 'cargo test -j 2 -p hbs_schema -p hbs_text|cargo test -j 2 -p hbs_text -p hbs_schema',
+        'fixture paths checked in \d+ file\(s\) outside tests/ and src/fixtures/', 'cargo test -j 4 -p hbs_schema -p hbs_text|cargo test -j 4 -p hbs_text -p hbs_schema',
         '\[gate\] PASS \(core:')
 
     # layers: the default features, and a normal or build dependency, may not turn fixtures on;
@@ -6183,10 +6205,10 @@ mod tests {
     Assert-GatePass 'core-pass' (Invoke-FixtureGate 'core-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
         'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved',
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_schema, hbs_wire\]; crate entries \[hbs_text\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
-        'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --lib --bins --examples .*-F clippy::disallowed_methods .*-F clippy::unwrap_used',
-        'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --all-targets .*-F clippy::disallowed_methods .*-D clippy::unwrap_used',
+        'cargo clippy -j 4 -p hbs_schema -p hbs_wire -p hbs_text --lib --bins --examples .*-F clippy::disallowed_methods .*-F clippy::unwrap_used',
+        'cargo clippy -j 4 -p hbs_schema -p hbs_wire -p hbs_text --all-targets .*-F clippy::disallowed_methods .*-D clippy::unwrap_used',
         'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); all among the files the scans cover, every \.rs file scanned with its crate;',
-        'cargo test -j 2 -p hbs_schema -p hbs_wire -p hbs_text',
+        'cargo test -j 4 -p hbs_schema -p hbs_wire -p hbs_text',
         "Proof pack $($names.Pack): \d+ text file\(s\) read in .*; 3 name\(s\) in test code allowed, 0 line\(s\) refused",
         'Links: 0 of 0 Markdown file\(s\): every link of the 0 changed, and the links to a changed path in 0 other\(s\); 0 relative link\(s\) checked',
         '\[gate\] App folder: not checked \(no appFolder entry in the policy\)',
@@ -6219,7 +6241,7 @@ fn the_example_of_hbs_link_is_built_before_the_tests() {
     $scope = Write-Scope $dir @("base $examplesBase", 'path crates/hbs_wire/**')
     Assert-GatePass 'tests-build-examples-of-test-packages' (Invoke-FixtureGate 'tests-build-examples-of-test-packages' $dir @('-Mode', 'core', '-Scope', $scope)) @(
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_wire\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
-        '(?m)^> cargo build -j 2 -p hbs_link --bins --examples --all-features --locked\r?$', 'cargo test -j 2 -p hbs_wire --all-features --locked',
+        '(?m)^> cargo build -j 4 -p hbs_link --bins --examples --all-features --locked\r?$', 'cargo test -j 4 -p hbs_wire --all-features --locked',
         'test the_example_of_hbs_link_is_built_before_the_tests \.\.\. ok')
 
     # compile-time reads: the core selection adds the crates whose source reads a changed file
@@ -6300,7 +6322,7 @@ pub const I: &str = keep!(include_str!("../../../docs/i.md"));
     Assert-GatePass 'reads-ux-selects-its-readers' $result @(
         'Compile-time reads: 10 include_str!/include_bytes! call\(s\) in 4 crate\(s\); 0 unresolved',
         '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[hbs_link \(docs/spec/ux\.md\), hbs_shell \(docs/spec/ux\.md\), hbs_ui \(docs/spec/ux\.md\)\]; unresolved readers \[\]\r?$',
-        'cargo test -j 2 -p hbs_link -p hbs_shell -p hbs_ui --all-features', 'test ui_reads_ux \.\.\. ok', 'test shell_reads_ux \.\.\. ok',
+        'cargo test -j 4 -p hbs_link -p hbs_shell -p hbs_ui --all-features', 'test ui_reads_ux \.\.\. ok', 'test shell_reads_ux \.\.\. ok',
         '(?m)^\[gate\] Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); all among the files the scans cover, every \.rs file scanned with its crate; 8 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
     $commands = @(Get-CargoCommands $result.Text)
     Record 'reads-ux-others-not-selected' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(text|schema|script|catalog|rpc|wire)\b' }).Count -eq 0) (
@@ -6313,7 +6335,7 @@ pub const I: &str = keep!(include_str!("../../../docs/i.md"));
     $result = Invoke-FixtureGate 'reads-forms' $dir @('-Mode', 'core', '-Scope', $scope)
     Assert-GatePass 'reads-forms-and-crate-files' $result @(
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_ui\]; crate entries \[\]; readers of changed files \[hbs_shell \(crates/hbs_ui/assets/words\.txt\), hbs_wire \(docs/a\.md, docs/b\.md, docs/d\.md, docs/i\.md\)\]; unresolved readers \[\]\r?$',
-        'cargo test -j 2 -p hbs_ui -p hbs_shell -p hbs_wire --all-features', 'test shell_reads_ux \.\.\. ok',
+        'cargo test -j 4 -p hbs_ui -p hbs_shell -p hbs_wire --all-features', 'test shell_reads_ux \.\.\. ok',
         '(?m)every \.rs file scanned with its crate; 7 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
 
     # run-time reads (policy entry runReads, package UXR-FIN2): hbs_wire's test reads
@@ -6344,7 +6366,7 @@ fn the_glossary_is_read_when_the_test_runs() {
     Assert-GatePass 'run-reads-select-the-declared-reader' (Invoke-FixtureGate 'run-reads' $dir @('-Mode', 'core', '-Scope', $scope)) @(
         '(?m)^\[gate\] Run-time reads: 1 file\(s\) that the tests of 1 crate\(s\) read when they run \(policy entry runReads\)\r?$',
         '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[hbs_wire \(docs/spec/glossary\.md\)\]; unresolved readers \[\]\r?$',
-        'cargo test -j 2 -p hbs_wire --all-features', 'test the_glossary_is_read_when_the_test_runs \.\.\. ok')
+        'cargo test -j 4 -p hbs_wire --all-features', 'test the_glossary_is_read_when_the_test_runs \.\.\. ok')
     $wrong = '"runReads": { "map": { "hbs_wire": ["docs/spec/glossary.md", "docs/spec/absent.md"], "hbs_link": ["docs/spec/glossary.md"], "hbs_none": ["docs/spec/glossary.md"] } },' + "`n  " + '"testBins": { "map": {} }'
     Write-Text $policyFile ([IO.File]::ReadAllText($policyFile).Replace($declared, $wrong))
     $scope = Write-Scope $dir @("base $runBase", 'path docs/**', 'protected tools/policy/layers.json')
@@ -6404,7 +6426,7 @@ pub const OUTSIDE: &str = include_str!("../../../../fixture-absent.md");
         'Compile-time reads: 5 include_str!/include_bytes! call\(s\) in 2 crate\(s\); 5 unresolved \(the source does not name the file\)',
         '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[hbs_link, hbs_rpc\]\r?$',
         'Note: unresolved readers \[hbs_link, hbs_rpc\] selected: 1 changed file\(s\) are not \.rs files',
-        'cargo test -j 2 -p hbs_link -p hbs_rpc --all-features',
+        'cargo test -j 4 -p hbs_link -p hbs_rpc --all-features',
         '(?m)every \.rs file scanned with its crate; 0 compile-time read\(s\) of files outside their crate, each named in its source \(not checked for the unresolved readers \[hbs_link, hbs_rpc\]\)\r?$') +
         @($lines | ForEach-Object { '(?m)^\[gate\] Unresolved read: ' + [regex]::Escape($_) + '\r?$' }))
     Record 'reads-unresolved-each-printed' (@($result.Text -split '\r?\n' | Where-Object { $_ -match '^\[gate\] Unresolved read: ' }).Count -eq 5) 'expected exactly five unresolved reads'
@@ -6414,7 +6436,7 @@ pub const OUTSIDE: &str = include_str!("../../../../fixture-absent.md");
     Assert-GatePass 'reads-unresolved-not-selected-for-rust-changes' $result @(
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_script\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
         'Note: unresolved readers \[hbs_link, hbs_rpc\] not selected: every changed file is a \.rs file',
-        'cargo test -j 2 -p hbs_script --all-features')
+        'cargo test -j 4 -p hbs_script --all-features')
     $commands = @(Get-CargoCommands $result.Text)
     Record 'reads-unresolved-rust-only-commands' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(link|rpc)\b' }).Count -eq 0) (
         "expected three clippy and test commands without hbs_link and hbs_rpc, got: $($commands -join ' | ')")
@@ -6537,14 +6559,14 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Format-Case $dir
     Assert-GatePass 'full-pass' (Invoke-FixtureGate 'full-pass' $dir @('-Mode', 'full')) @(
         "marker $($names.Marker) found 1 time", "Subset marker $($names.Subset) found 2 time\(s\), 1 outside \[$($names.SubsetCrate)\]",
-        'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
+        'cargo clippy -j 4 --workspace --lib --bins --examples', 'cargo clippy -j 4 --workspace --all-targets',
         'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved', '(?m)^\[gate\] Selection: whole workspace\r?$',
         '(?m)every \.rs file scanned with its crate; 0 compile-time read\(s\) of files outside their crate, each named in its source\r?$',
-        'cargo build -j 2 --workspace --bins --all-features --locked',
+        'cargo build -j 4 --workspace --bins --all-features --locked',
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)',
-        '(?m)^> cargo build -j 2 --workspace --bins --locked --message-format=json\r?$',
+        '(?m)^> cargo build -j 4 --workspace --bins --locked --message-format=json\r?$',
         'Executables built with default features: probe \(hbs_link\); [1-9]\d* workspace crate\(s\) built, none with fixtures on; that build took [0-9.,]+ s',
-        'cargo test -j 2 --workspace',
+        'cargo test -j 4 --workspace',
         '\[gate\] PASS \(full: inputs, toolchain, format, links, vendor, layers, scans, dependencies, clippy, tests\)')
     # The same tree without the stage-stub marker and the subset marker outside the stage-end
     # crate passes at stage end: the marker in the stage-end crate stays.
@@ -6616,7 +6638,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Format-Case $dir
     $result = Invoke-FixtureGate 'full-default-features-build' $dir @('-Mode', 'full')
     Assert-GateFail 'full-default-features-build' $result 'tests' @(
-        '\[gate\] Compiled sources: ', 'cargo build -j 2 --workspace --bins --all-features --locked',
+        '\[gate\] Compiled sources: ', 'cargo build -j 4 --workspace --bins --all-features --locked',
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)', 'cannot find function .sample_value. in crate .hbs_text.',
         'cargo build --workspace --bins --locked \(default features, no --all-features\) failed \(exit \d+\): the executables must build without the fixtures feature')
     Record 'full-default-features-build-not-claimed' ($result.Text -notmatch 'Executables built with default features') 'a failed build was reported as built'

@@ -312,7 +312,7 @@ pub fn run(inputs: &Inputs, repo: &Path, host: &dyn Host) -> Result<Files, Failu
     }
     let fmt = Program::new("cargo", tree, Output::Pass)
         .args(["fmt", "--all", "--", "--check"])
-        .var("CARGO_BUILD_JOBS", "2")
+        .var("CARGO_BUILD_JOBS", "4")
         .var("CARGO_INCREMENTAL", "0");
     host.line(&format!("> {}", fmt.shown()));
     match host.run(&fmt) {
@@ -421,7 +421,7 @@ mod tests {
                 assert_eq!(program.output, Output::Pass);
                 assert_eq!(
                     program.vars,
-                    [("CARGO_BUILD_JOBS", "2"), ("CARGO_INCREMENTAL", "0")]
+                    [("CARGO_BUILD_JOBS", "4"), ("CARGO_INCREMENTAL", "0")]
                 );
             }
             None => panic!("cargo fmt did not run"),

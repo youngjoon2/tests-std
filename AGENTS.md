@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 24
+Instruction-Rev: 25
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -82,8 +82,8 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 
 - Windows 11, Windows PowerShell 5.1(`&&`, `||`, 삼항 연산자 없음). `.ps1`은 ASCII로만 쓴다.
 - 새 셸에서는 먼저 자기 worktree 안에서 `.\ops\env.ps1`을 실행한다(셸 상태가 남지 않는 도구에서는 같은 호출 안에서). Rust 1.98.1 MSVC인지 확인한다. 실패하면 고치지 말고 보고한다. 툴체인을 설치하거나 지우지 않는다.
-- cargo는 토큰 스크립트로만 돌린다: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. 시험과 `clippy --all-targets`는 gate처럼 `--all-features`를 붙인다. 기능 `fixtures` 없이는 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈추고(text, schema, script, catalog, bench, plan, engine, record, workspace, ui, shell, view_source, view_steps, view_command, view_problems, view_diagram, `hbstudio`), 다른 크레이트의 `fixtures` 시험(runs, view_bench의 `approval`, link의 적합성 두 무리 같은 것)은 말없이 빠진다(`tools/README.md`의 Commands). 빌드 자리는 모든 worktree에 둘, 작업 수는 2다. `-j`를 바꾸지 않는다. 자리를 기다리는 것은 정상이다. 드라이브 여유가 30 GB 아래면 `REFUSED`이고 그때는 보고한다. 프롬프트에서는 구분자를 `'--'`로 쓴다.
-- 빌드 자리, `-j 2`, 30 GB 문턱, 커밋 hook, 차선의 override는 이 PC의 여러 worktree 운영 배치(`hbstudio` 뿌리와 곁의 `hbstudio-wt`)의 규칙이고 그대로다. 그 밖의 클론과 압축 묶음에는 걸리지 않는다(`docs\process\setup.md` 0절).
+- cargo는 토큰 스크립트로만 돌린다: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. 시험과 `clippy --all-targets`는 gate처럼 `--all-features`를 붙인다. 기능 `fixtures` 없이는 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈추고(text, schema, script, catalog, bench, plan, engine, record, workspace, ui, shell, view_source, view_steps, view_command, view_problems, view_diagram, `hbstudio`), 다른 크레이트의 `fixtures` 시험(runs, view_bench의 `approval`, link의 적합성 두 무리 같은 것)은 말없이 빠진다(`tools/README.md`의 Commands). 빌드 자리는 모든 worktree에 둘, 작업 수는 4다. `-j`를 바꾸지 않는다. 자리를 기다리는 것은 정상이다. 드라이브 여유가 30 GB 아래면 `REFUSED`이고 그때는 보고한다. 프롬프트에서는 구분자를 `'--'`로 쓴다.
+- 빌드 자리, `-j 4`, 30 GB 문턱, 커밋 hook, 차선의 override는 이 PC의 여러 worktree 운영 배치(`hbstudio` 뿌리와 곁의 `hbstudio-wt`)의 규칙이고 그대로다. 그 밖의 클론과 압축 묶음에는 걸리지 않는다(`docs\process\setup.md` 0절).
 - cargo와 gate는 자기 worktree에서만, 한 번에 하나만, Git Bash를 거치지 않고 PowerShell에서 직접 돌린다.
 - 외부 패키지의 소스는 저장소의 `vendor\`에 있다. cargo는 오프라인으로 그곳만 읽는다(`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)). 네트워크 없이 빌드한다.
 - 생성물(빌드 산출물, 내려받은 것, 실행 기록, 임시 파일)은 전부 자기 worktree의 `target\` 아래에 둔다.
@@ -107,12 +107,12 @@ gate가 `tools/policy/layers.json`으로 검사한다.
    `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope D:\hbstudio-wt\coord\packages\<id>\scope.txt`
 4. 통과한 그대로 커밋한다. 그 뒤에 고쳤으면 다시 돌린다.
 5. `report.md`를 아래 형식으로 쓴다. 해당 없는 절은 "없음"이다. gate 출력은 마지막 요약부를 원문 그대로 붙인다.
-6. 마지막 줄로 `REPORT <id> <커밋> gate=PASS|FAIL`을 내고 끝낸다.
+6. 마지막 줄로 `REPORT <id> <커밋> gate=PASS|FAIL`을 내고 끝낸다(수정 회차는 `gate=NOT-RUN`, 아래).
 
 ```markdown
 # <id> 보고
 - rev: <Instruction-Rev> | package: <id> | status: done | blocked
-- branch: pkg/<id> | commit: <전체 해시> | gate: PASS | FAIL
+- branch: pkg/<id> | commit: <전체 해시> | gate: PASS | FAIL | NOT-RUN
 
 ## 변경 요약
 ## 수용 기준별 근거
@@ -125,7 +125,11 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 
 - 턴 안에서 기다리거나 폴링하지 않는다. 자기 cargo와 gate만 기다린다.
 - 막히면 하던 것을 커밋하고, `status: blocked`와 질문을 적고, `gate=FAIL`로 끝낸다.
-- 수정 회차(띄우는 글에 `fix.md`가 있다): `fix.md`의 결함만 고친다. 방법은 네가 정한다. 같은 worktree와 가지에 커밋을 더하고 보고한 커밋은 다시 쓰지 않는다. 핵심 gate를 다시 통과시키고 `report.md`를 그 자리에 새로 쓴다. "변경 요약"의 맨 앞에 결함 번호마다 한 일(고침, 또는 이의와 근거)을 적는다.
+- 수정 회차(띄우는 글에 `fix.md`가 있다): `fix.md`의 결함만 고친다. 방법은 네가 정한다. 같은 worktree와 가지에 커밋을 더하고 보고한 커밋은 다시 쓰지 않는다. `report.md`를 그 자리에 새로 쓴다. "변경 요약"의 맨 앞에 결함 번호마다 한 일(고침, 또는 이의와 근거)을 적는다.
+  - **확인**([ADR 0073](docs/adr/0073-faster-package-checks.md)). 핵심 gate를 돌리지 않는다. 바꾼 크레이트와 범위 파일의 `crate` 크레이트의 시험과 clippy, 그리고 `fmt --check`를 토큰 스크립트로 통과시킨다. 다른 크레이트의 실행 파일을 쓰는 시험은 그것을 먼저 짓는다(`tools/policy/layers.json`의 `testBins.map`).
+    `.\tools\cargo.ps1 test -p <크레이트> --all-features`, `.\tools\cargo.ps1 clippy -p <크레이트> --all-targets --all-features '--' -D warnings`, `.\tools\cargo.ps1 fmt --all '--' --check`
+  - **보고.** gate 칸은 `NOT-RUN`, 마지막 줄은 `gate=NOT-RUN`이다. `PASS`로 적지 않는다. "gate 출력"에는 돌린 명령과 그 결과 줄을 적는다. 판정은 병합 뒤의 전체 gate가 한다.
+  - **예외.** gate(`crates/hbs_gate` 포함)나 그 정책(`tools/policy/`, `deny.toml`), `tools/`, `ops/`를 바꾼 꾸러미는 수정 회차에도 핵심 gate와 자체 시험(`tools\test-gate.ps1`)을 다시 통과시키고 `PASS`나 `FAIL`을 적는다.
 
 ## 9. 검토 에이전트의 절차
 

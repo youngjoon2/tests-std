@@ -2,7 +2,7 @@
 
 주도 세션(`D:\hbstudio`에서 연 Claude 세션, Fable 5.2)이 이행을 어떻게 굴리는지 정한다. 새 세션이 이 문서와 보드만 읽고 이어받을 수 있어야 한다. 처음 행동하기 전에, 그리고 대화가 압축된 뒤마다 처음부터 끝까지 읽는다.
 
-- 근거는 [설계 12장](../design/12-migration.md)과 [ADR 0017](../adr/0017-single-lead-session.md)이다. 다르면 설계가 맞다. ADR 0017의 꾸러미 흐름 가운데 별도 검토와 재검토는 [ADR 0026](../adr/0026-light-process-and-stage-3-first.md)이 좁혔다.
+- 근거는 [설계 12장](../design/12-migration.md)과 [ADR 0017](../adr/0017-single-lead-session.md)이다. 다르면 설계가 맞다. ADR 0017의 꾸러미 흐름 가운데 별도 검토와 재검토는 [ADR 0026](../adr/0026-light-process-and-stage-3-first.md)이 좁혔고, 꾸러미의 gate를 언제 돌리는지는 [ADR 0073](../adr/0073-faster-package-checks.md)이 정했다.
 - 꾸러미의 흐름과 파일 형식은 [workflow.md](workflow.md), 이 PC의 배치는 [setup.md](setup.md), 에이전트의 규칙은 [AGENTS.md](../../AGENTS.md)에 있다.
 - 도구의 동작은 [tools/README.md](../../tools/README.md)가 원천이다. 이 문서의 명령 줄이 도구와 다르면 도구가 맞고, 이 문서를 고친다.
 
@@ -61,7 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 
 1. **계약을 먼저 병합한다**(4절). 그 단계의 계약 목록은 [interfaces.md](../architecture/interfaces.md) 3장에 있다.
 2. **물결로 나눈다.** 상류가 병합된 뒤에 하류가 시작한다. 한 물결의 꾸러미는 범위가 겹치지 않고 동시에 돈다. 단계마다 병합이 두세 번 있다. 꾸러미, 차선, 수용은 설계 12장의 단계별 표가 정한다.
-3. **물결을 병합할 때마다 전체 gate를 돌린다**(10절).
+3. **병합하면 전체 gate를 돌린다**(10절).
 4. **문서 꾸러미가 단계마다 하나 있다.** 화면을 만드는 단계의 앞 단계에서 Zed 기준 참고서에 그 화면의 절을 더한다([ux.md](../spec/ux.md) 12절). 편집기, 문서 탭, 명령 팔레트의 절은 1단계의 G 차선 꾸러미를 띄우기 전에 썼다(참고서 8~11절). 완성의 절은 2단계 앞에 썼다(참고서 12절).
 5. **단계를 끝낸다.** 마지막 병합에서 `-StageEnd`를 붙인 전체 gate와 그 단계의 시나리오 하나를 돌린다. 단계 전체를 보는 검토 하나를 둔다. 별도 검토가 없는 꾸러미의 계약 위반이나 정직성 낱말은 이 검토가 본다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)). 프로토콜 묶음을 동결한다(11절). 2~6단계면 화면 확인표를 소유자에게 낸다(12절). worktree를 clean한다(16절). 수용 체크리스트([requirements.md](../spec/requirements.md) 4장)와 보드를 고치고 push한다.
 
@@ -108,7 +108,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - 수용 기준은 번호를 붙인, 크레이트 밖에서 관찰되는 문장이다. 자동 시험으로 닫혀야 한다. 사람, 장비, 스크린샷, 합성 입력, sleep이 필요한 기준은 쓰지 않는다. 눈으로 봐야 하는 것은 소유자 확인 지점으로 보낸다.
 - 처방하지 않는다. 계약에 없는 타입 이름, 함수 이름, 내부 구조, 구현 단계, 고치는 방법을 쓰지 않는다. 계약의 공개 표면은 인용해도 된다.
 - 설계와 계약이 정하지 않은 것을 이 꾸러미가 만날 것 같으면 "추측 금지"에 적는다. 값을 지어 주지 않는다.
-- 크기는 크레이트 하나쯤이다. 설계 12장의 표가 꾸러미를 나눴다.
+- 크기는 크레이트 하나쯤이다. 설계 12장의 표가 꾸러미를 나눴다. 한 번에 끝나는 크기로 작게 자른다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 3).
 
 | | 수용 기준 | 판단 |
 |---|---|---|
@@ -121,6 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - `path`의 glob이 같은 물결의 다른 꾸러미와 겹치지 않는다.
 - 보호 경로는 `protected`로 정확한 경로를 적는다. glob은 보호 경로를 덮지 못한다.
 - 그 꾸러미가 바꾸는 동작을 쓰는 하류 크레이트가 있으면 `crate`로 적어 그 시험도 돌게 한다.
+- 화면 크레이트를 고치는 꾸러미에는 `crate hbs_cli`(언어 원본 시험)를 늘 넣는다(ADR 0073의 결정 2).
 - 에이전트가 도는 동안에는 고치지 않는다.
 
 ## 6. 차선, worktree, 빌드 토큰
@@ -169,7 +170,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - 시험과 `clippy --all-targets`에는 gate처럼 `--all-features`를 붙인다. 없으면 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈춘다(목록은 [tools/README.md](../../tools/README.md)의 Commands).
 - 자리가 없으면 기다린다. 기다리기 시작할 때와 1분마다 자리의 주인(프로세스, worktree, 명령)을 찍는다. 60분이 지나면 실패한다.
 - 자리를 내주기 전에 그 worktree가 있는 드라이브의 여유를 본다. 30 GB 아래면 빌드를 거부한다.
-- 작업 수는 2로 고정이다. 다른 `-j` 값과 `+toolchain`은 거부한다.
+- 작업 수는 4로 고정이다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 5). 다른 `-j` 값과 `+toolchain`은 거부한다.
 - 자리의 값과 하위 명령 목록은 `tools\lib\tokens.ps1`과 `tools\lib\TokenNative.cs`(`cargo.cmd`의 도우미) 두 곳에 있다. 바꾸는 꾸러미는 둘 다 범위에 넣는다. gate 자체 시험이 두 값이 같은지 본다.
 - 컴파일하지 않는 하위 명령(`fmt`, `metadata`, `tree`, `deny`, `clean` 등)은 자리 없이 돈다.
 - 글은 여럿이 동시에 써도 된다. 그래서 띄우는 에이전트 수는 자리 수보다 많아도 되지만, 대기가 60분 한도를 넘지 않을 만큼만 띄운다.
@@ -229,7 +230,7 @@ git -C D:\hbstudio-wt\coord status --porcelain     # 5. 이 꾸러미의 새 파
 
 이어서 본다.
 
-- **핵심 gate를 main의 사본으로 다시 돌린다.** 정책과 훑기 도구는 실행한 `gate.ps1`이 든 저장소의 것이 쓰인다. 꾸러미가 gate나 정책을 고쳤더라도 그 사본으로 판정하지 않는다. 마지막 줄이 `[gate] PASS (core: …)`여야 한다. 빌드는 그 worktree의 `target\`을 쓰므로 에이전트가 빌드한 것을 다시 쓴다.
+- **gate를 바꾼 꾸러미만 핵심 gate를 main의 사본으로 다시 돌린다.** gate를 바꾼 꾸러미는 gate나 그 정책, `tools\`, `ops\`를 바꾼 꾸러미다([workflow.md](workflow.md) 1절). 그 밖의 꾸러미는 이 걸음 없이 병합하고 전체 gate 한 번으로 판정한다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 1, 10절). 정책과 훑기 도구는 실행한 `gate.ps1`이 든 저장소의 것이 쓰인다. 꾸러미가 고친 gate나 정책의 사본으로 그 꾸러미를 판정하지 않는다. 마지막 줄이 `[gate] PASS (core: …)`여야 한다. 자체 시험(`tools\test-gate.ps1`)도 통과해야 한다. 빌드는 그 worktree의 `target\`을 쓰므로 에이전트가 빌드한 것을 다시 쓴다.
 
 ```powershell
 Set-Location D:\hbstudio; .\ops\env.ps1
@@ -238,7 +239,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -S
 
 - **보고서를 끝까지 읽는다.** `status`, `rev`(지금의 Instruction-Rev와 같은가), gate 출력 원문, "계약과 다른 점, 남은 것", "의존성과 lock 변경", "리드에게 요청".
 - **검토 파일을 직접 읽는다**(별도 검토가 붙는 꾸러미). `reviewed_commit`이 보고된 커밋이고 `base`가 범위 파일의 것인가. 판정 한 줄로 판단하지 않고 결함과 "확인하지 못한 것"을 읽는다.
-- **범위.** gate의 `paths` 단계가 통과했는가. 범위 파일이 띄운 뒤에 바뀌지 않았는가.
+- **범위.** 보고된 커밋의 핵심 gate에서 `paths` 단계가 통과했는가. 범위 파일이 띄운 뒤에 바뀌지 않았는가. 보고의 gate가 `NOT-RUN`이면(수정 회차) `paths` 단계가 돌지 않았고 전체 gate에도 없다. 그때는 주도 세션이 병합 전에 아래가 찍는 경로가 모두 범위 파일 안인지 본다(ADR 0073의 결정 4).
+
+```powershell
+git -C $wt diff --name-only --no-renames <범위 파일의 base> HEAD
+```
+
 - **private 값.** 조율 worktree에 커밋하기 전에 새 파일에 사용자 경로나 실제 장비 값이 없는지 본다. gate의 훑기는 제품 저장소만 본다. 있으면 그 파일을 쓴 쪽을 다시 띄워 고치게 한다.
 
 하나라도 어긋나면 병합하지 않는다. 통과하면 꾸러미 파일을 조율 worktree에 커밋한다.
@@ -251,7 +257,7 @@ git -C D:\hbstudio-wt\coord commit -m 'S1-1: 보고와 검토 인수'
 ## 9. 판정과 수정 회차
 
 - 지적의 판정은 주도 세션이 한다. 결함마다 받아들임, 기각(이유), 보류(후속 꾸러미) 가운데 하나다. 차단은 사실이 아닐 때만 기각한다. 차단의 면제는 소유자에게 묻는다.
-- `수정 필요`: 받아들인 결함을 `fix.md`로 한 번 돌려보낸다([workflow.md](workflow.md) 7절). 전하는 것은 결함과 실패 방식뿐이다. 고치는 방법을 얹지 않는다. 고친 뒤에는 재검토 없이 주도 세션이 차이를 읽고 핵심 gate를 다시 돌린다(ADR 0026).
+- `수정 필요`: 받아들인 결함을 `fix.md`로 한 번 돌려보낸다([workflow.md](workflow.md) 7절). 전하는 것은 결함과 실패 방식뿐이다. 고치는 방법을 얹지 않는다. 고친 뒤에는 재검토 없이 주도 세션이 차이를 읽는다(ADR 0026). 수정 회차에는 핵심 gate를 돌리지 않는다: 에이전트는 바꾼 크레이트와 범위 파일의 `crate` 크레이트의 시험과 clippy, `fmt --check`를 돌리고 gate를 `NOT-RUN`으로 보고한다. 주도 세션은 바뀐 경로가 범위 파일 안인지 보고(8절의 「범위」) 병합하며, 병합 뒤의 전체 gate가 판정한다. gate를 바꾼 꾸러미(8절)는 예외다: 에이전트가 핵심 gate를 다시 통과시키고 주도 세션이 main의 사본으로 다시 돌린다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 4).
 - 수정 회차 뒤에도 받아들인 결함이 남으면(재검토가 없으므로 주도 세션이 차이를 읽어 찾는다): 지시가 잘못된 것으로 본다. 수정 전달을 또 쓰지 않고 꾸러미를 다시 자른다. 새 id, 새 지시, 새 범위다. 옛 가지는 지우지 않는다.
 - `판단 불가`: 검토 파일이 적은 원인을 먼저 푼다(계약의 모순, 소유자 결정, 보고의 어긋남).
 - 경미한 결함은 병합을 막지 않는다. 후속 꾸러미 후보로 보드에 올린다.
@@ -259,7 +265,7 @@ git -C D:\hbstudio-wt\coord commit -m 'S1-1: 보고와 검토 인수'
 
 ## 10. 병합
 
-인수 점검을 통과한 커밋만 병합한다. 가지 이름이 아니라 보고된 커밋을 병합한다. 별도 검토가 붙는 꾸러미는 그 커밋의 판정이 `PASS`이거나, 수정 회차의 커밋이면 주도 세션이 차이를 읽고 핵심 gate를 다시 돌린 것이어야 한다(9절, [ADR 0026](../adr/0026-light-process-and-stage-3-first.md)). 그 밖의 꾸러미는 핵심 gate와 인수 점검으로 병합한다.
+인수 점검을 통과한 커밋만 병합한다. 가지 이름이 아니라 보고된 커밋을 병합한다. 별도 검토가 붙는 꾸러미는 그 커밋의 판정이 `PASS`이거나, 수정 회차의 커밋이면 주도 세션이 9절의 확인을 한 것이어야 한다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md), [ADR 0073](../adr/0073-faster-package-checks.md)). 그 밖의 꾸러미는 구현 에이전트의 핵심 gate와 인수 점검으로 병합한다.
 
 ```powershell
 git -C D:\hbstudio status --porcelain            # 비어 있어야 한다
@@ -269,7 +275,7 @@ git -C D:\hbstudio merge --no-ff -m 'S1-1: <제목>' <보고된 커밋>
 
 - `--no-ff`로 꾸러미당 병합 커밋 하나다. squash와 fast-forward는 쓰지 않는다. 메시지는 15절을 따른다.
 - 충돌하면 `git -C D:\hbstudio merge --abort`를 한다. 손으로 풀지 않는다. 한 물결의 꾸러미는 범위가 겹치지 않으므로 충돌은 꾸러미를 잘못 자른 신호다. 새 기준 커밋에서 다시 자른다.
-- **물결의 꾸러미를 다 병합하면 전체 gate를 돌린다.** 병합된 트리는 꾸러미마다의 핵심 gate가 본 트리와 다르다.
+- **병합하면 전체 gate를 돌린다.** 같은 물결의 꾸러미를 이어서 병합하면 그 마지막 뒤에 한 번이다. 병합된 트리는 꾸러미마다의 핵심 gate가 본 트리와 다르고, main 사본 핵심 gate를 뺀 꾸러미와 수정 회차는 이 전체 gate가 판정한다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 1, 4).
 
 ```powershell
 Set-Location D:\hbstudio; .\ops\env.ps1
@@ -279,7 +285,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 
 - 둘째 줄은 단계의 마지막 병합에서 쓴다. 골격의 "이 단계에 없음" 오류가 남아 있으면 실패한다. 이때 그 단계의 시나리오 하나도 돌린다(설계 12장의 수용 칸).
 - 전체 gate는 작업공간 전체를 빌드하고 빌드 자리 하나를 쓴다. `D:\hbstudio\target\`에 쌓인다.
-- 전체 gate가 실패하면 push하지 않는다. 원인이 된 꾸러미에 수정을 연다. 고쳐질 때까지 다음 물결을 띄우지 않는다.
+- **기다리지 않는다.** 병합하면 전체 gate의 끝을 기다리지 않고 그 커밋에서 다음 꾸러미를 띄운다(ADR 0073의 결정 6). push는 전체 gate가 PASS인 뒤에만 한다(15절). 전체 gate가 실패하면 push하지 않는다. 원인이 된 꾸러미에 고침을 연다. 고쳐질 때까지 다음 것을 병합하지 않는다.
 - 병합한 뒤: N 차선의 worktree를 지운다(`-Action Remove`). G 차선의 worktree는 다음 꾸러미로 돌려쓴다(`-Action Switch`). 계약이면 [interfaces.md](../architecture/interfaces.md)의 상태를, 단계가 끝났으면 수용 체크리스트를 고친다. 보드를 고친다.
 - 주도 세션이 main에 직접 커밋하는 것은 병합 커밋과 작은 갱신뿐이다: 상태 칸(접점 등록부, 수용 체크리스트, 결정 기록의 색인)과 gate 정책 파일의 조정. 크레이트를 들이는 변경은 조정이 아니다. 계약 꾸러미가 한다(4절). 직접 커밋한 뒤에도 전체 gate를 돌린다. 그 밖의 글과 코드는 꾸러미로 한다.
 
@@ -388,7 +394,7 @@ git -C D:\hbstudio-wt\coord push origin coord
 | 볼 것 | 명령 | 기준 |
 |---|---|---|
 | D: 여유 | `(Get-PSDrive D).Free / 1GB` | 30 GB 아래면 토큰 스크립트와 `ops\worktree.ps1`이 거부한다 |
-| 여유 commit 메모리(GiB) | `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1MB` | 8 GiB 아래면 빌드하는 꾸러미를 새로 띄우지 않는다. 피벗 전에 빌드 셋이 겹쳐 메모리가 바닥난 뒤 쓰던 기준이다 |
+| 여유 commit 메모리(GiB) | `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1MB` | 8 GiB 아래면 빌드하는 꾸러미를 새로 띄우지 않는다. 피벗 전에 빌드 셋이 겹쳐 메모리가 바닥난 뒤 쓰던 기준이고, 작업 수를 4로 올린 뒤에도 그대로다([ADR 0073](../adr/0073-faster-package-checks.md)) |
 | 빌드 자리 | `Get-ChildItem D:\hbstudio\.git\hbs-build-tokens` | 자리 파일은 cargo가 도는 동안에만 있다 |
 
 - gpui worktree 하나의 `target\`이 사흘 만에 75~155 GB까지 자란 실측이 있다(산출물 정책을 두기 전이다). 그래서 G 차선은 둘까지다. 이 한도는 설계가 정했고([설계 12장](../design/12-migration.md)), 디스크뿐 아니라 메모리와 빌드 자리 때문이기도 하다. 디스크 여유가 늘어도 30 GB 문턱과 이 한도는 그대로다.
@@ -402,4 +408,4 @@ Set-Location D:\hbstudio-wt\g1; .\ops\env.ps1; .\tools\cargo.ps1 clean
 - N 차선의 worktree는 병합하면 지운다.
 - 피벗 전 worktree 다섯 곳(`dev-a`, `dev-b`, `review`, `review-2`, `review-3`)의 `target\`은 2026-11-19에 지웠다. 소유자의 O8 답을 받은 뒤 주도 세션이 지웠다([ADR 0024](../adr/0024-stage-0-closing-decisions.md)). `dev-c`와 `dev-d`에는 `target\`이 없었다. 지운 뒤 D: 여유는 632 GB였다.
 - 피벗 전 worktree 일곱 곳(`dev-a`~`dev-d`, `review`, `review-2`, `review-3`) 자체는 3단계 끝(2026-11-23)에 지웠다. 가지는 남았다(S3-C 판정 63절). worktree는 조율 worktree `coord` 하나, G 차선 둘(`g<숫자>`. 따뜻하게 두고 다음 꾸러미로 돌려쓴다), N 차선(`n<숫자>`. 꾸러미마다 만들고 병합하면 지운다)이다(6절). 어느 때 있는 worktree는 `git -C D:\hbstudio worktree list`로 본다(2절).
-- 토큰은 메모리를 보지 않는다. 이 PC는 소유자의 다른 프로그램과 함께 쓴다. 빌드 자리 둘과 작업 수 2가 상한이다.
+- 토큰은 메모리를 보지 않는다. 이 PC는 소유자의 다른 프로그램과 함께 쓴다. 빌드 자리 둘과 작업 수 4가 상한이다. 작업 수가 2이던 때보다 빌드하는 동안 PC가 무겁고 메모리를 더 쓴다([ADR 0073](../adr/0073-faster-package-checks.md)).

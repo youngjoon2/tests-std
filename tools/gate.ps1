@@ -40,7 +40,7 @@
 # builds the executables with default features, judged by cargo's report of what it built (tests).
 # Paths and policy text are compared ordinally, never by culture (see "text comparison" below).
 # Policy, deny.toml, the scanner and hbs-gate.exe come from the repository that holds this script.
-# Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, two jobs, disk check,
+# Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, four jobs, disk check,
 # CARGO_INCREMENTAL=0). Details: tools\README.md.
 #
 # Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
@@ -1739,7 +1739,7 @@ function Format-VendorConfig($GitSources, [string]$Directory) {
     # (Get-VendorSource, Kind 'git'), each once, in ordinal order of their keys: offline, crates.io
     # and each git source replaced with the directory source $Directory (the file names vendor;
     # tools\vendor.ps1 also names its own work folder this way, with '/'). It sets no build jobs:
-    # a plain cargo build takes cargo's default for the PC, and the two jobs of the multi-worktree
+    # a plain cargo build takes cargo's default for the PC, and the four jobs of the multi-worktree
     # arrangement are passed by the scripts that keep its rules (tools\README.md, "Build tokens").
     # For an MSVC target it links the C runtime statically (+crt-static, package REV-CRT): every
     # executable carries the VC++ runtime and the UCRT it uses and imports no DLL of them, so the
@@ -1751,7 +1751,7 @@ function Format-VendorConfig($GitSources, [string]$Directory) {
     $lines.Add('# Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,')
     $lines.Add('# "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network')
     $lines.Add('# (ADR 0055). No build jobs here: a plain cargo build takes cargo''s default for the PC. The gate,')
-    $lines.Add('# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.')
+    $lines.Add('# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 4" themselves.')
     $lines.Add('# The C runtime of an MSVC target is linked statically: no executable imports the DLLs of the')
     $lines.Add('# VC++ runtime or the UCRT, so the app folder runs without the VC++ Redistributable (REV-CRT).')
     $lines.Add('[net]')
