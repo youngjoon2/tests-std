@@ -35,6 +35,8 @@ mod live;
 #[cfg(feature = "fixtures")]
 mod lost;
 #[cfg(feature = "fixtures")]
+mod names;
+#[cfg(feature = "fixtures")]
 mod properties;
 #[cfg(feature = "fixtures")]
 mod replay;

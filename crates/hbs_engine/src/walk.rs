@@ -317,8 +317,9 @@ struct Section {
     part: Part,
     deadline: Option<Nanos>,
     frames: Vec<Frame>,
-    /// The original failed line, suspended before any unwind or cleanup.
-    debug_failure: Option<DebugFailure>,
+    /// The original failed line, suspended before any unwind or cleanup. Boxed (package
+    /// UXR-W3J): it is rare, and the walk is the run's largest stage.
+    debug_failure: Option<Box<DebugFailure>>,
     /// A stop that waits for the reads of the instant it came at.
     stopping: Option<(Stop, Nanos)>,
     /// First setup check that stopped the section, including a window or event observer.
@@ -328,6 +329,31 @@ struct Section {
     halt: Option<Stop>,
     /// What stopped the part.
     stopped: Option<Stop>,
+    /// UXR-C4: what noted a stop of the part since its last stop, for what a halt at a failure
+    /// shows of its cause. Boxed: most parts never stop, and the walk stays small.
+    stop_notes: Option<Box<StopNotes>>,
+}
+
+/// UXR-C4: what noted a stop of a part ([`Section::stop_notes`]).
+#[derive(Clone, Debug, Default)]
+struct StopNotes {
+    /// The verdict lines that noted a stop, in the order they noted it.
+    lines: Vec<StepRef>,
+    /// The line that stopped the part without a verdict line of its own (an action or a read
+    /// that did not end `done`, a node that could not run).
+    at: Option<StepRef>,
+}
+
+impl Section {
+    /// Notes that the verdict line at `step` stopped the part (UXR-C4).
+    fn note_line(&mut self, step: StepRef) {
+        self.stop_notes.get_or_insert_default().lines.push(step);
+    }
+
+    /// Notes that the line at `step` stopped the part without a verdict line (UXR-C4).
+    fn note_at(&mut self, step: StepRef) {
+        self.stop_notes.get_or_insert_default().at = Some(step);
+    }
 }
 
 /// Where in the plan a list of nodes is.
@@ -831,6 +857,51 @@ impl Walk {
         out
     }
 
+    /// UXR-C4: the slots of the names of the place the walk stands at, in the plan's slot order:
+    /// the `let` names and loop variables the lines of its test (its setup, body and teardown,
+    /// the groups they call included) and of its file's setup and teardown name; of a file's
+    /// setup or teardown only the file scope's; of a run suite's only the suite's. No handle.
+    pub(crate) fn names(&self, cx: &Context) -> Result<Vec<SlotId>, EngineError> {
+        let plan = cx.script()?.plan();
+        let mut out = Vec::new();
+        let file = |out: &mut Vec<SlotId>| {
+            if let Some(scope) = plan.scopes().get(self.file) {
+                names_in(&scope.setup, out);
+                names_in(&scope.teardown, out);
+            }
+        };
+        match &self.at {
+            FileAt::SuiteSetup(_) | FileAt::SuiteTeardown(_) | FileAt::SuiteRelease(..) => {
+                if let Some(suite) = plan.suite() {
+                    names_in(&suite.setup, &mut out);
+                    names_in(&suite.teardown, &mut out);
+                }
+            }
+            FileAt::Tests(Tests {
+                test: Some(test), ..
+            }) => {
+                file(&mut out);
+                if let Some(planned) = plan.tests().get(test.test) {
+                    names_in(&planned.setup, &mut out);
+                    names_in(&planned.body, &mut out);
+                    names_in(&planned.teardown, &mut out);
+                }
+            }
+            _ => file(&mut out),
+        }
+        out.sort_by_key(|slot| slot.0);
+        out.dedup();
+        out.retain(|slot| {
+            plan.slots().get(slot.0 as usize).is_some_and(|planned| {
+                matches!(
+                    planned.kind,
+                    hbs_plan::SlotKind::Let | hbs_plan::SlotKind::LoopVariable
+                )
+            })
+        });
+        Ok(out)
+    }
+
     /// The part the walk stands in, read only ([`section_of`]).
     fn section(&self) -> Option<&Section> {
         match &self.at {
@@ -932,6 +1003,7 @@ impl Section {
             setup_failure: None,
             halt: None,
             stopped: None,
+            stop_notes: None,
         }
     }
 }
@@ -1335,8 +1407,9 @@ pub(crate) fn step(
     // its scope with that verdict before applying Stop to any remaining work.
     if !run.control.paused
         && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
-        && let Some((why, current)) = section.debug_failure.take()
+        && let Some(failure) = section.debug_failure.take()
     {
+        let (why, current) = *failure;
         if !section.frames.is_empty() && !run_stop(run, cx, section, ctx, why, current, out)? {
             done(section);
         }
@@ -2514,6 +2587,7 @@ fn note_stop(
     let Some(stop) = stop_of(ctx, judged, watch) else {
         return;
     };
+    section.note_line(step.clone());
     if ctx.part.needs_pass() {
         section.setup_failure.get_or_insert_with(|| Box::new(step));
     }
@@ -2564,6 +2638,12 @@ fn stop_now(
         Some(halt) => halt,
         None => first_stop(waiting, new),
     };
+    // What noted this stop is spent with it (UXR-C4): a later stop of the part is its own.
+    let StopNotes { lines, at } = section
+        .stop_notes
+        .take()
+        .map(|notes| *notes)
+        .unwrap_or_default();
     // An `operator` without an answer is no failure to pause at (FX-ASK1).
     if run.control.stops == 0
         && !section.part.goes_on()
@@ -2574,8 +2654,19 @@ fn stop_now(
         && !run.control.paused
     {
         debug.change(crate::DebugPhase::AtFailure, run.now)?;
+        // UXR-C4: what the halt shows of its cause. A failure (`on fail stop` and the step of
+        // `on fail continue`) or an error (every stop of a setup is one); the line the engine
+        // knows stopped it; the verdict lines that noted it.
+        debug.failure = Some(crate::debug::FailureStop {
+            cause: match stop {
+                Stop::Failure | Stop::StepFailure => crate::StopCause::Failure,
+                _ => crate::StopCause::Error,
+            },
+            step: at.or_else(|| lines.first().cloned()),
+            lines,
+        });
         run.control.pause_requested = true;
-        section.debug_failure = Some((stop, current));
+        section.debug_failure = Some(Box::new((stop, current)));
         return Ok(true);
     }
     run_stop(run, cx, section, ctx, stop, current, out)
@@ -3362,6 +3453,7 @@ fn sampled(
     let Some(stop) = stop else {
         return Ok(());
     };
+    section.note_line(polled.step.clone());
     // A fail or an inconclusive of a window line waits for the reads of its instant; an
     // error stops at once (section 5.5).
     if ctx.part.needs_pass() {
@@ -3607,7 +3699,7 @@ fn cut_part(
     now: Nanos,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
-    let (held, mut current) = match &section.debug_failure {
+    let (held, mut current) = match section.debug_failure.as_deref() {
         Some((why, lines)) => (Some(*why), lines.clone()),
         None => (None, None),
     };
@@ -4416,6 +4508,15 @@ fn round(
     let mut rounds = iters.to_vec();
     rounds.push(iter);
     let step = rewrite(&node.step, &rounds);
+    // What the round's `let` lines and inner loops named in an earlier round is not this round's
+    // (package UXR-W3J, fix rounds 1 and 2): a halt shows them not reached until they run again in
+    // it (an inner loop's variable until its own round). The walk reads them as before. The
+    // loop's own variable is set below, which clears its mark.
+    let mut named = Vec::new();
+    names_in(std::slice::from_ref(node), &mut named);
+    for slot in named {
+        run.slots.begin_round(slot);
+    }
     let mut vars = Vec::new();
     if let PlanNodeKind::ForEach { slot, .. } = &node.kind {
         let value = values
@@ -4579,7 +4680,16 @@ fn unfilled(
             Ok(())
         }
         Unfilled::Errored => {
+            // Only a part that stops notes what stopped it (fix round 2, F3): a cleanup goes on
+            // and never takes the notes.
+            let stops = !ctx.part.goes_on();
+            if stops {
+                section.note_at(rewrite(&node.step, iters));
+            }
             for (step, mode) in lines {
+                if stops {
+                    section.note_line(step.clone());
+                }
                 verdict(out, cx, step, mode, errored());
             }
             if let Some(error) = error {
@@ -4659,6 +4769,24 @@ fn node_error(
     }))
 }
 
+/// The slots the lines of `nodes` name (UXR-C4): their `let` lines ([`lets_of`]) and the
+/// variables of their `for each` lines, the nodes inside them included.
+fn names_in(nodes: &[PlanNode], out: &mut Vec<SlotId>) {
+    for node in nodes {
+        lets_of(node, out);
+        loop_variables(node, out);
+    }
+}
+
+fn loop_variables(node: &PlanNode, out: &mut Vec<SlotId>) {
+    if let PlanNodeKind::ForEach { slot, .. } = &node.kind {
+        out.push(*slot);
+    }
+    for inner in children(node).unwrap_or_default() {
+        loop_variables(inner, out);
+    }
+}
+
 /// The slots of the `let` lines of a node: its own, its windows', the nodes inside it.
 fn lets_of(node: &PlanNode, out: &mut Vec<SlotId>) {
     let windowed = |windows: &[PlanWindow], out: &mut Vec<SlotId>| {
@@ -4730,6 +4858,7 @@ fn not_done(
         done(section);
         return Ok(());
     }
+    section.note_at(rewrite(&node.step, iters));
     if !stop_now(run, cx, section, ctx, Stop::Error, Some(lines), out)? {
         done(section);
     }
@@ -4747,6 +4876,13 @@ fn judged_line(
 ) -> Result<(), EngineError> {
     match stop_of(ctx, judged, false) {
         Some(stop) => {
+            // Every caller wrote the line's verdict right before (UXR-C4: the line that stopped).
+            if let Some(step) = out.iter().rev().find_map(|effect| match effect {
+                Effect::Record(EventBody::Verdict(line)) => Some(line.step.clone()),
+                _ => None,
+            }) {
+                section.note_line(step);
+            }
             if !stop_now(run, cx, section, ctx, stop, Some(Vec::new()), out)? {
                 done(section);
             }

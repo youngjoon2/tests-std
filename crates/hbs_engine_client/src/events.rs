@@ -229,10 +229,16 @@ impl ControlEvents {
                     || debug.target != active.target
                     || state.debug_token.is_some_and(|n| n >= debug.token)
                     || (debug.inspection.is_some() && !state.inspected)
+                    || debug
+                        .inspection
+                        .as_ref()
+                        .is_some_and(|inspection| !valued_as_asked(state.valued, inspection))
                 {
                     return Err(codec::unexpected(message));
                 }
                 state.debug_token = Some(debug.token);
+                state.halt_at_failure =
+                    debug.state == crate::Known::Known(crate::DebugState::AtFailure);
                 state.halt_clocked = matches!(debug.state, crate::Known::Known(s) if s.is_halt())
                     .then_some(debug.at.is_some());
                 Ok(ClientEvent::Debug(std::sync::Arc::new(debug)))
@@ -251,6 +257,8 @@ impl ControlEvents {
                     || clocked.is_none()
                     || (clocked == Some(false)
                         && again.inspection.observers.iter().any(|o| o.from.is_some()))
+                    || !valued_as_asked(state.valued, &again.inspection)
+                    || (again.inspection.stopped_by.is_some() && !state.halt_at_failure)
                 {
                     return Err(codec::unexpected(message));
                 }
@@ -302,11 +310,24 @@ impl ControlEvents {
                 state.debug_token = None;
                 state.monitored = false;
                 state.inspected = false;
+                state.valued = false;
+                state.halt_at_failure = false;
                 state.halt_clocked = None;
                 state.person_last = 0;
                 Ok(ClientEvent::Finished(finished))
             }
             _ => Err(codec::unexpected(message)),
         }
+    }
+}
+
+/// UXR-C4: an inspection carries the names exactly when its start asked for the values, and a
+/// stopping verdict only then. A missing stopping verdict at a failure is no fault: the engine
+/// gave no cause (the model shows `알 수 없음`).
+fn valued_as_asked(valued: bool, inspection: &crate::Inspection) -> bool {
+    if valued {
+        inspection.bindings.is_some()
+    } else {
+        inspection.bindings.is_none() && inspection.stopped_by.is_none()
     }
 }

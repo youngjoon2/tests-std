@@ -374,3 +374,14 @@ arg
 expired
 permits
 revoked
+
+# Contract change UXR-C4, package UXR-W3J (ADR 0072 decision 2; hbs_wire.md, section UXR-C4): the
+# members of a halt's names and of what stopped it that are common words (values, cause, state,
+# kind, name, step, value, origin, evidence, reason, mode, verdict are listed above or are bundle
+# words; computed_from is a field name). stopped_by is the key of a session type's declaration too
+# (hbs_catalog reads that TOML key), so it is refused as a JSON key only.
+bindings
+stopped_by
+why
+verdicts
+not_known

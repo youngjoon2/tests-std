@@ -97,6 +97,7 @@ fn a_debug_start_says_who_started_it_inside_its_start() {
         breakpoints: Vec::new(),
         pause_on_failure: false,
         inspect: None,
+        values: None,
     };
     check(
         debug,

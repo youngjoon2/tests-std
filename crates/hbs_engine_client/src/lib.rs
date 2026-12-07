@@ -36,6 +36,11 @@ pub use hbs_wire::control::{
 pub use hbs_wire::control::{
     BenchRecovery, ErrorReason, RecoveredBus, RecoveredChannel, RecoveryFault, RecoveryReport,
 };
+/// UXR-W3J: the names of a halt's place and what stopped a halt at a failure (`hbs_wire.md`
+/// "UXR-C4"), for a debug start that asked for them (`values`).
+pub use hbs_wire::control::{
+    BindingEntry, BindingKind, BindingState, MissingWhy, StopCause, StoppedBy, StoppedVerdict,
+};
 pub use hbs_wire::control::{ClockName, Nanos};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
 /// FX-LIVE: the inspection of a debug halt (`hbs_wire.md`, `run.debug_changed`), and the halt's
@@ -60,6 +65,9 @@ pub use hbs_wire::control::{
 /// FX-ASK2: a person line asked of the caller's person, its answer and the asking's end
 /// (`hbs_wire.md` 「FX-ASK2 · 사람의 물음과 답」).
 pub use hbs_wire::control::{PersonAnswer, PersonAsked, PersonEnded, PersonLine, PersonReply};
+/// The kind of a value spelled with `as` (`hbs_wire.md` 4.1): a name's or a stopping verdict's
+/// value is a [`ManualArgument`] in the record line's spelling.
+pub use hbs_wire::device::ValueKind;
 pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };

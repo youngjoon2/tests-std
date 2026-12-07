@@ -119,6 +119,8 @@ pub fn halt(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Result<()> 
             from: Some(Nanos(800_000_000)),
         }],
         observers_omitted: 0,
+        bindings: None,
+        stopped_by: None,
     });
     let generation = run.generation;
     let name = run.engine_run.clone().ok_or("No fixture run identifier")?;

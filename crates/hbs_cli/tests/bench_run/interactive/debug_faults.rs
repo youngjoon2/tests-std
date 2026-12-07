@@ -108,6 +108,7 @@ fn exercise(scenario: &str) {
         },
         pause_on_failure: failed,
         inspect: None,
+        values: None,
     };
     let reply: c::StartReply = client.ok(c::Method::DebugStart, &debug);
     let c::StartReply::Started(run) = reply else {

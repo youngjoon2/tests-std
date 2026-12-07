@@ -1,7 +1,9 @@
 //! An explicit debug start subscribes one run to position reports.
 use super::{Frame, ManualCompletion, MonitorReading, Start, Target};
 use crate::Known;
-use hbs_schema::{ClockName, Nanos, StepRef};
+use crate::device::ArgValue;
+use hbs_record::version5::ComputedInput;
+use hbs_schema::{ClockName, Nanos, Origin, StepRef, TimeInterval, VerdictKind};
 
 pub const BREAKPOINTS_MAX: usize = 4096;
 spelling_table!(DebugOperation, 8, {
@@ -28,6 +30,10 @@ pub struct DebugStart {
     /// FX-LIVE: the client asks for the inspection of each halt (`"inspect":true`). `None`
     /// writes no member: the start's bytes are those of before.
     pub inspect: Option<bool>,
+    /// UXR-C4: the client asks for the names at each halt and the stopping verdict of a halt at
+    /// a failure (`"values":true`), only with `"inspect":true`. `None` writes no member: the
+    /// start's bytes and those of its observations are those of before.
+    pub values: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DebugControl {
@@ -86,6 +92,13 @@ pub struct Inspection {
     pub targets_omitted: u64,
     pub observers: Vec<ObserverEntry>,
     pub observers_omitted: u64,
+    /// UXR-C4: the names of the halt's place and the count past the bound, for a start that
+    /// asked for the values (`"values":true`); `None` for one that did not (no member written).
+    pub bindings: Option<(Vec<BindingEntry>, u64)>,
+    /// UXR-C4: what stopped a halt at a failure, for a start that asked for the values. `None`
+    /// at any other halt, and at a failure the engine gave no cause for (the receiver shows
+    /// `알 수 없음`).
+    pub stopped_by: Option<StoppedBy>,
 }
 
 /// One thing a scope holds, and the line that took it (`None`: a manual call's).
@@ -124,4 +137,60 @@ pub struct ObserverEntry {
     pub reading: String,
     pub step: StepRef,
     pub from: Option<Nanos>,
+}
+
+// UXR-C4 (`hbs_wire.md` "UXR-C4"): the names of a halt's place and what stopped a halt at a
+// failure. The engine's own state; it read nothing and computed nothing for it.
+spelling_table!(BindingKind, 2, {Let => "let", Loop => "loop"});
+spelling_table!(BindingState, 4, {
+    Value => "value", Empty => "empty", Missing => "missing", Sensitive => "sensitive",
+});
+spelling_table!(MissingWhy, 2, {Failed => "failed", Errored => "errored"});
+spelling_table!(StopCause, 2, {Failure => "failure", Error => "error"});
+
+/// One name of the halt's place: a `let` or a `for each` variable, the line that names it, and
+/// what it holds now. A known state carries only its own members: `value` a value (with a `let`'s
+/// origin, a computed value's inputs, the "not known" mark), `missing` its `why`, `empty` and
+/// `sensitive` nothing. No value is filled in for a state without one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BindingEntry {
+    pub kind: Known<BindingKind>,
+    /// The name without `$`.
+    pub name: String,
+    /// The line that names it (the plan's form, no `iter:` segment).
+    pub step: StepRef,
+    pub state: Known<BindingState>,
+    /// The value in the record line's spelling (`hbs_wire.md` 4.1).
+    pub value: Option<ArgValue>,
+    /// A `let` value's origin; a loop variable has none (the plan wrote it).
+    pub origin: Option<Known<Origin>>,
+    /// The inputs of a computed value, exactly when its origin is `computed`.
+    pub computed_from: Option<Vec<ComputedInput>>,
+    /// The value is a word its field declares "not known" (written only when true).
+    pub not_known: bool,
+    pub why: Option<Known<MissingWhy>>,
+}
+
+/// What stopped a halt at a failure: its cause, the line that stopped it when the engine knows
+/// it, and copies of the verdict lines that made the stop as the engine wrote them to the record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoppedBy {
+    pub cause: Known<StopCause>,
+    pub step: Option<StepRef>,
+    pub verdicts: Vec<StoppedVerdict>,
+    pub verdicts_omitted: u64,
+}
+
+/// A copy of a record `verdict` line's members of the same names (`hbs_record.md` 4.2, 5.2): what
+/// the engine wrote, nothing recomputed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoppedVerdict {
+    pub step: StepRef,
+    pub mode: Known<ObserverMode>,
+    pub verdict: Known<VerdictKind>,
+    pub reason: Option<String>,
+    pub value: Option<ArgValue>,
+    pub origin: Option<Known<Origin>>,
+    pub evidence: Option<TimeInterval>,
+    pub clock: Option<Known<ClockName>>,
 }

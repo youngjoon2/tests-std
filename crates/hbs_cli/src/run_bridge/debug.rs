@@ -166,7 +166,11 @@ impl RunBridge {
             if s.debug.shown.is_none() {
                 return Ok(());
             }
-            let Some(now) = engine.inspection()?.map(inspected) else {
+            let Some(now) = engine
+                .inspection()?
+                .map(|i| inspected(i, self.values))
+                .transpose()?
+            else {
                 return Ok(());
             };
             if s.debug.shown.as_ref() == Some(&now) {
@@ -198,7 +202,10 @@ impl RunBridge {
             DebugPhase::Ended => D::Ended,
         };
         let inspection = if self.inspect && phase.is_halt() {
-            engine.inspection()?.map(inspected)
+            engine
+                .inspection()?
+                .map(|i| inspected(i, self.values))
+                .transpose()?
         } else {
             None
         };
@@ -229,12 +236,22 @@ impl RunBridge {
         self.inspect = true;
         self
     }
+
+    /// The bridge of a debug start that asked for the names and the stopping verdict of each
+    /// halt as well (`"values":true`, UXR-C4).
+    pub(crate) fn with_values(mut self) -> Self {
+        self.values = true;
+        self
+    }
 }
 
 /// The engine's inspection as the control channel carries it (`hbs_wire.md`, FX-LIVE): each
 /// holding's kind and members, the target's last `state` read as a monitor reading of the run's
-/// source, the observers' modes; the counts past the bound as they are.
-fn inspected(i: hbs_engine::Inspection) -> control::Inspection {
+/// source, the observers' modes; the counts past the bound as they are. With `values` (UXR-C4)
+/// the names of the halt's place and what stopped a halt at a failure, as the engine holds them;
+/// without, neither member (the bytes of before). A value this version cannot spell is the
+/// engine's error, not a value left out.
+fn inspected(i: hbs_engine::Inspection, values: bool) -> Result<control::Inspection, EngineError> {
     use hbs_engine::{HeldBy, HeldWhat};
     let text = |name: &hbs_schema::Name| name.as_str().to_owned();
     let held = i
@@ -304,12 +321,132 @@ fn inspected(i: hbs_engine::Inspection) -> control::Inspection {
             from: o.from,
         })
         .collect();
-    control::Inspection {
+    let (bindings, stopped_by) = if values {
+        let names = i
+            .bindings
+            .entries
+            .iter()
+            .map(binding)
+            .collect::<Result<Vec<_>, _>>()?;
+        let stopped_by = i.stopped_by.as_ref().map(stopped).transpose()?;
+        (Some((names, i.bindings.omitted)), stopped_by)
+    } else {
+        (None, None)
+    };
+    Ok(control::Inspection {
         held,
         held_omitted: i.held.omitted,
         targets,
         targets_omitted: i.targets.omitted,
         observers,
         observers_omitted: i.observers.omitted,
+        bindings,
+        stopped_by,
+    })
+}
+
+/// A value of the engine in the record line's spelling (`hbs_wire.md` 4.1).
+fn spelled(value: &hbs_schema::Value) -> Result<hbs_wire::device::ArgValue, EngineError> {
+    hbs_wire::device::value_to_wire(value).map_err(|error| EngineError::UnexpectedInput {
+        detail: format!("a name's value has no spelling: {error:?}"),
+    })
+}
+
+/// A record line's value as it was written: one this version reads, or a quantity or a unit
+/// value kept as written (`hbs_record.md` 4.5), its number and symbol as they are.
+fn line_spelled(value: &hbs_record::LineValue) -> Result<hbs_wire::device::ArgValue, EngineError> {
+    use hbs_record::LineValue;
+    // The JSON string of the text, with the unit and the kind of the line's value.
+    let text = |text: &str, unit: Option<String>, kind| {
+        let mut held = spelled(&hbs_schema::Value::Text(text.to_owned()))?;
+        held.unit = unit;
+        held.kind = kind;
+        Ok(held)
+    };
+    match value {
+        LineValue::Known(value) => spelled(value),
+        LineValue::UnknownUnit(kept) => {
+            text(&kept.value.to_string(), Some(kept.symbol.clone()), None)
+        }
+        LineValue::UnknownUnitValue { symbol } => text(
+            symbol,
+            None,
+            Some(Known::Known(hbs_wire::device::ValueKind::Unit)),
+        ),
     }
+}
+
+/// One name of the halt's place (UXR-C4): its state's own members and nothing for a state
+/// without a value (a sensitive reading's name has none either).
+fn binding(entry: &hbs_engine::BindingEntry) -> Result<control::BindingEntry, EngineError> {
+    use hbs_engine::{BindingKind, BindingState, MissingWhy};
+    let mut out = control::BindingEntry {
+        kind: Known::Known(match entry.kind {
+            BindingKind::Let => control::BindingKind::Let,
+            BindingKind::Loop => control::BindingKind::Loop,
+        }),
+        name: entry.name.as_str().to_owned(),
+        step: entry.step.clone(),
+        state: Known::Known(control::BindingState::Empty),
+        value: None,
+        origin: None,
+        computed_from: None,
+        not_known: false,
+        why: None,
+    };
+    match &entry.state {
+        BindingState::Value {
+            value,
+            origin,
+            not_known,
+            inputs,
+        } => {
+            out.state = Known::Known(control::BindingState::Value);
+            out.value = Some(spelled(value)?);
+            out.origin = origin.map(Known::Known);
+            out.computed_from.clone_from(inputs);
+            out.not_known = *not_known;
+        }
+        BindingState::Empty => {}
+        BindingState::Missing(why) => {
+            out.state = Known::Known(control::BindingState::Missing);
+            out.why = Some(Known::Known(match why {
+                MissingWhy::Failed => control::MissingWhy::Failed,
+                MissingWhy::Errored => control::MissingWhy::Errored,
+            }));
+        }
+        BindingState::Sensitive => out.state = Known::Known(control::BindingState::Sensitive),
+    }
+    Ok(out)
+}
+
+/// What stopped a halt at a failure (UXR-C4): the verdict lines' members as the engine wrote
+/// them to the record.
+fn stopped(by: &hbs_engine::StoppedBy) -> Result<control::StoppedBy, EngineError> {
+    let verdicts = by
+        .verdicts
+        .entries
+        .iter()
+        .map(|line| {
+            Ok(control::StoppedVerdict {
+                step: line.step.clone(),
+                mode: Known::Known(line.mode),
+                verdict: Known::Known(line.verdict.kind()),
+                reason: line.verdict.reason().map(str::to_owned),
+                value: line.value.as_ref().map(line_spelled).transpose()?,
+                origin: line.origin.map(Known::Known),
+                evidence: line.evidence,
+                clock: line.clock.map(Known::Known),
+            })
+        })
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(control::StoppedBy {
+        cause: Known::Known(match by.cause {
+            hbs_engine::StopCause::Failure => control::StopCause::Failure,
+            hbs_engine::StopCause::Error => control::StopCause::Error,
+        }),
+        step: by.step.clone(),
+        verdicts,
+        verdicts_omitted: by.verdicts.omitted,
+    })
 }

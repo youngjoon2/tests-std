@@ -135,6 +135,9 @@ pub(crate) struct RunBridge {
     debug_config: Option<(Vec<hbs_schema::StepRef>, bool)>,
     /// The debug start asked for the inspection of each halt (`"inspect":true`, FX-LIVE).
     inspect: bool,
+    /// The debug start asked for the names and the stopping verdict of each halt
+    /// (`"values":true`, UXR-C4).
+    values: bool,
     /// The start asked for real speed (FX-START, FR-GAP-14): the session paces the virtual time
     /// of the simulation against the wall clock (`session::Pacer`).
     real_time: bool,

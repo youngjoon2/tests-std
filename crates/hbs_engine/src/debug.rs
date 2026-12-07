@@ -81,6 +81,15 @@ impl Goal {
     }
 }
 
+/// UXR-C4: what stopped a halt at a failure, as the walk knew it when it halted: the cause, the
+/// line that stopped it when the walk knew one, and the verdict lines that noted the stop.
+#[derive(Clone, Debug)]
+pub(crate) struct FailureStop {
+    pub(crate) cause: crate::StopCause,
+    pub(crate) step: Option<StepRef>,
+    pub(crate) lines: Vec<StepRef>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Debugger {
     places: Arc<HashSet<StepRef>>,
@@ -93,6 +102,9 @@ pub(crate) struct Debugger {
     pub(crate) instant: Nanos,
     skip_once: bool,
     pub(crate) before: bool,
+    /// What stopped the halt at a failure the debugger holds now (UXR-C4); `None` at any other
+    /// position.
+    pub(crate) failure: Option<FailureStop>,
 }
 
 fn reject(detail: &str) -> EngineError {
@@ -118,6 +130,7 @@ impl Debugger {
             instant: Nanos(0),
             skip_once: false,
             before: false,
+            failure: None,
         };
         debugger.set_breaks(breaks)?;
         Ok(debugger)
@@ -142,6 +155,9 @@ impl Debugger {
             .ok_or_else(|| unexpected("debug token exhausted"))?;
         self.phase = phase;
         self.instant = now;
+        // A new position: the cause of the halt before it is not its own (the walk sets the cause
+        // of a halt at a failure after this change).
+        self.failure = None;
         Ok(())
     }
     pub(crate) fn visit(

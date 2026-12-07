@@ -1944,3 +1944,23 @@ pub enum StopCause { Failure, Error }                                           
 - 손 계획으로: 중단점에서 채운 `let`과 그 출처, 닿지 않은 `let`의 `Empty`, 반복 변수의 값과 출처 없음, 값을 내지 못한 `let`의 두 까닭, 민감한 `let`의 `Sensitive`(값이 어디에도 없음), 다른 테스트의 슬롯이 없음, 상한을 넘은 목록의 수.
 - 실패에서 멈춘 멈춤의 `cause`와 판정 줄(기록에 쓴 줄과 같은 값), 오류의 멈춤, 중단점과 일시 정지의 `None`, 계속한 뒤의 `None`.
 - 이 꾸러미는 fixture를 두지 않는다. 손 기준은 `hbs_wire.md`의 「UXR-C4」의 표를 구현 꾸러미가 쓴다.
+
+## 꾸러미 UXR-W3J · 멈춤의 이름과 멈춘 까닭 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 J)
+
+위 「UXR-C4」를 구현했다. 그 절의 「상태」(계약만)는 이 절로 끝났다.
+
+- **표면.** `Inspection::bindings: Bounded<BindingEntry>`, `Inspection::stopped_by: Option<StoppedBy>`, `BindingEntry { name, kind, step, state }`, `BindingKind { Let, Loop }`, `BindingState { Value { value, origin, not_known, inputs }, Empty, Missing(MissingWhy), Sensitive }`, `MissingWhy { Failed, Errored }`, `StoppedBy { cause, step, verdicts: Bounded<VerdictEvent> }`, `StopCause { Failure, Error }`. 이름과 모양은 계약의 글 그대로다(판정 줄의 사본은 `hbs_record::VerdictEvent` 그 자체다).
+- **이름(`inspect.rs`, `walk.rs`의 `Walk::names`).** 멈춘 자리가 테스트 안이면 그 테스트의 준비·본문·정리와 그 파일의 파일 준비·정리의 줄이 이름 붙인 슬롯(`let`과 `for each` 변수, 부른 그룹 안 포함), 파일 준비·정리이면 파일 범위의 것만, 실행 묶음의 준비·정리이면 묶음의 것만이다. 계획의 슬롯 차례이고 핸들은 없다. 상태는 슬롯 그대로다: 채워짐 → `Value`, 비어 있음 → `Empty`, 값을 내지 못함 → `Missing(Failed | Errored)`. `PlanSlot::sensitive`인 슬롯은 채워져 있어도 `Sensitive`다(`binding_state`).
+- **멈춘 까닭(`walk.rs`의 `stop_now`, `debug.rs`의 `FailureStop`, `inspect.rs`의 `VerdictLedger`).** 걷기는 부분을 멈추게 한 판정 줄의 단계를 `Section::stop_lines`에 적는다(`note_stop`, 창 줄의 표본, 바깥 판정 줄, 이름 없는 노드의 오류 줄, 슬롯 끝의 판정). 판정 줄이 아닌 것(동작·읽기가 `done`으로 끝나지 않음, 이름에 값이 없어 노드가 돌지 못함)은 그 노드의 줄을 `Section::stop_at`에 적는다. 실패에서 멈출 때 디버거가 까닭(`Failure`: `on fail stop`과 `on fail continue`의 step 멈춤, `Error`: 그 밖, 준비의 멈춤 전부), 줄(`stop_at`, 없으면 첫 판정 줄), 판정 줄의 단계 목록을 쥐고, 위치가 바뀌면(`Debugger::change`) 버린다. 판정 줄의 값은 엔진이 기록에 쓴 줄 그대로다: `Engine`이 그 실행의 통과 아닌 판정 줄 가운데 최근 `VERDICT_LEDGER_MAX`(256, `INSPECTION_ENTRIES_MAX`의 4배) 줄을 쥐고, 들여다보기가 멈추게 한 단계마다 가장 최근 줄을 기록의 차례로 옮긴다. 실행의 시작이 앞의 줄을 잊는다.
+- **확인한 것(「확인 못 함」의 답).**
+  - 멈춘 엔진은 판정 줄의 값·출처·증거 구간을 쥐고 있지 않았다(멈춘 종류와 판정하던 줄의 단계·모드뿐). 그래서 위 판정 줄의 장부를 더했다. 실패에서 멈춘 관찰의 판정 줄은 기록의 그 줄과 같다(시험 `names::a_halt_names_its_test_and_file_names_and_a_failure_its_verdict`, 호스트의 `fx_live::a_failure_halt_carries_the_names_and_the_records_verdict_when_asked`).
+  - 반복의 다음 회차가 시작할 때 앞 회차의 `let` 슬롯은 비지 않고 남는다(`round`는 반복 변수만 채운다). 걷기는 그대로다.
+- **회차의 규칙(수정 회차 1, 주도 세션의 결정).** 멈춤에 싣는 이름의 값은 그 회차에서 그 `let`이 돈 값만이다. 회차가 시작하면(`round`) 그 반복 노드 안의 `let` 슬롯마다 "앞 회차의 것" 표시를 켜고(`Slots::begin_round`), 그 슬롯이 이 회차에서 쓰이면(`Slots::set`: 값, 값을 내지 못함, 복사) 끈다. 표시가 켜진 슬롯은 들여다보기에서 `Empty`(아직 닿지 않음)다: 앞 회차의 값이나 까닭을 싣지 않는다. 걷기가 슬롯을 읽는 방식(16.8절 X3)은 바뀌지 않는다: 표시는 들여다보기만 읽는다. 반복 변수는 그 회차의 값이다.
+  - **안쪽 반복(수정 회차 2).** 회차가 표시를 켜는 슬롯은 그 반복 노드 안의 모든 이름이다: `let`(부른 그룹, 창, `step` 슬롯 포함)과 안쪽 `for each`의 변수. 그래서 바깥 반복의 새 회차에서 안쪽 반복이 아직 그 회차에 시작하지 않았으면 안쪽 반복 변수와 안쪽 `let`은 `Empty`다(바깥 첫 회차의 마지막 안쪽 회차 값을 싣지 않는다). 안쪽 반복의 회차가 그 변수를 채우면 표시가 꺼진다. 자기 반복 변수는 회차 시작에 곧 채워지므로 늘 그 회차의 값이다.
+  - **반복 밖에서 본 반복 안의 이름.** 반복이 끝난 뒤(반복 노드 다음 줄에서의 멈춤) 그 반복 안의 이름은 마지막 회차가 남긴 상태 그대로다: 반복 변수는 마지막 회차의 값, `let`은 마지막 회차에 돈 값(또는 그 까닭)이다. 끝난 반복은 새 회차를 열지 않으므로 표시가 켜지지 않는다. 그 값은 마지막 회차의 것이고 지금 진행 중인 회차의 것이 아니다(그 줄의 `{파일} · {n}줄`이 이름 붙인 줄이다).
+- **정리 부분의 메모(수정 회차 2).** 계속하는 부분(정리)은 멈추지 않으므로 멈춤의 메모(`Section::stop_notes`)를 적지 않는다: 값이 없어 노드가 돌지 못한 경우도 `goes_on`을 먼저 본다(`unfilled`). 메모는 멈추는 부분에서만 쌓이고 그 부분의 `stop_now`가 비운다.
+  - 멈추게 한 줄은 판정 줄의 멈춤과 동작·읽기·이름 없음의 멈춤에서 안다. 그 밖의 길(적힌 줄 없이 멈춤)이 있으면 `step`이 없다.
+  - 이름 붙은 한계(주도 세션 판정): 순서 기대의 멈춤은 그 기대의 머리 줄 단계로 적힌다(`close_events`가 `line.step`으로 `note_stop`한다). 멈춤을 결정한 판정이 머리 줄이 아닌 순서 줄이면 사본에 그 줄이 없다.
+  - 민감한 읽기의 `let`은 엔진이 아직 돌리지 않는다(`fit.rs`의 `NOT_IN_THIS_STAGE`): `Sensitive`는 단위 시험(`a_slot_is_its_names_state_and_a_sensitive_one_gives_no_value`)만 본다.
+- **읽는 일은 실행을 바꾸지 않는다.** 이름과 까닭은 `Engine::inspection`이 쥔 상태에서 짓는다. 호출, 읽기, 기록 줄, 안전 계획을 만들지 않는다. 장부는 효과를 바꾸지 않고 본다.
+- **시험.** `tests/names`(손 계획, 쌍둥이): 둘째 회차의 `let` 앞 중단점에서 그 `let`이 `Empty`이고 반복 변수는 둘째 회차의 값, 그 줄을 넘으면 이번 회차의 값(`a_loop_rounds_let_is_not_reached_until_it_runs_in_that_round`, 수정 회차 1; 실제 엔진은 `hbs_cli`의 `fx_live::a_second_rounds_let_is_not_reached_before_it_runs_in_that_round`). 중단점의 이름(파일 준비의 `let`, 테스트의 `let`, 반복 변수와 그 복사, 닿지 않은 `let`, 다른 테스트의 이름 없음)과 실패의 까닭·판정 줄(기록의 줄과 같음)·계속한 뒤의 없음, 읽기가 실패한 `let`의 `Missing(Errored)`와 판정 줄 없는 `Error`, 상한을 넘은 이름의 수. `inspect.rs`의 단위 시험: 슬롯 상태와 민감, 장부의 차례와 상한.

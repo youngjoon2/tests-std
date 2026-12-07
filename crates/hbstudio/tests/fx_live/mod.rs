@@ -4,8 +4,8 @@
 //! failure or error": the test holds the supply's output, the relay's contact and a capture
 //! handle, keeps a `watch` and fails; held at the failure, the run panel shows what it holds with
 //! the lines that took it, the watch armed, that the run has no target, and the role readings of
-//! the run's monitor with the source `시뮬레이션`. While the run goes on, and once it ended, it
-//! shows none of it.
+//! the run's monitor with the source `시뮬레이션`, and (UXR-W3J) what stopped it and that it
+//! names nothing. While the run goes on, and once it ended, it shows none of it.
 use crate::{
     scenario as editor,
     support::{AppHarness, ScratchApp},
@@ -240,6 +240,23 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
         lines.iter().all(|line| !line.contains("벤치 드라이버")),
         "{lines:#?}"
     );
+    // UXR-W3J: the app's debug start asked for the values too. The tab is headed by what
+    // stopped the halt (the failure at line 14 and the record's verdict line of it, its observed
+    // current with the origin and the source), and the test names nothing.
+    assert_eq!(
+        lines[0],
+        format!("멈춘 까닭 · 실패 · {file} · {FAILED_LINE}줄"),
+        "{lines:#?}"
+    );
+    assert!(
+        lines[1].starts_with("멈춘 까닭 · 실패 · 관측 0.25 A · 측정 · 시뮬레이션 · 가상 · "),
+        "{lines:#?}"
+    );
+    assert!(
+        lines[1].ends_with(&format!(" · {file} · {FAILED_LINE}줄")),
+        "{lines:#?}"
+    );
+    assert!(lines.contains(&"이름 없음".to_owned()), "{lines:#?}");
     // The target line is unavailable with its reason: an icon and words (ux.md 3).
     assert!(
         rows.iter()

@@ -90,6 +90,9 @@ pub struct Engine {
     /// The last `state` read of each debugger target this run made (FX-LIVE): what
     /// [`Engine::inspection`] says of the targets.
     target_reads: crate::inspect::TargetReads,
+    /// The newest verdict lines of this run that are no pass (UXR-C4): what a halt at a failure
+    /// copies of the lines that stopped it.
+    verdicts: crate::inspect::VerdictLedger,
 }
 
 impl Engine {
@@ -180,7 +183,8 @@ impl Engine {
         if !halted || matches!(self.run.stage, crate::run::Stage::Unstarted) {
             return Ok(None);
         }
-        crate::inspect::inspect(&self.context, &self.run, &self.target_reads).map(Some)
+        crate::inspect::inspect(&self.context, &self.run, &self.target_reads, &self.verdicts)
+            .map(Some)
     }
     /// Last actual end-state observation for each channel, including safety after a
     /// recording error. A host can report this evidence even when the disk is unavailable.
@@ -223,6 +227,7 @@ impl Engine {
             verified_bundle: None,
             bench_ends: None,
             target_reads: Default::default(),
+            verdicts: Default::default(),
         })
     }
 
@@ -250,6 +255,7 @@ impl Engine {
             verified_bundle: None,
             bench_ends: Some(Vec::new()),
             target_reads: Default::default(),
+            verdicts: Default::default(),
         })
     }
 
@@ -627,11 +633,13 @@ impl Engine {
             && !matches!(next.stage, crate::run::Stage::Unstarted)
         {
             self.target_reads = Default::default();
+            self.verdicts = Default::default();
         }
         if next.record_failed {
             effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
         }
         self.target_reads.note(&self.context, &effects);
+        self.verdicts.note(&effects);
         self.run = next;
         Ok(effects)
     }

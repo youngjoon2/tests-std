@@ -1421,7 +1421,7 @@ impl Reader<'_> {
 /// weak?}` in the order written, `[]` when the value rests on no input with an origin; `weak` has
 /// the one spelling `not_known` (judgment J132 4). `None` when the line does not hold it. Where
 /// it may stand is the fold's rule 4.
-fn computed_inputs(
+pub(crate) fn computed_inputs(
     fields: &mut Fields<'_, '_>,
     key: &'static str,
 ) -> Result<Option<Vec<ComputedInput>>, WireError> {

@@ -1177,11 +1177,11 @@ fn serving(
                                         (
                                             d.start,
                                             Some((d.breakpoints, d.pause_on_failure)),
-                                            d.inspect == Some(true),
+                                            (d.inspect == Some(true), d.values == Some(true)),
                                         )
                                     })
                                 } else {
-                                    body_in::<c::Start>(&message).map(|s| (s, None, false))
+                                    body_in::<c::Start>(&message).map(|s| (s, None, (false, false)))
                                 };
                                 match start {
                                     // The spelling of a bench method's body fault, and the
@@ -1193,7 +1193,7 @@ fn serving(
                                         Some("invalid_body".to_owned()),
                                         Some(control_words(&why)),
                                     )),
-                                    Ok((start, debug, inspect)) => {
+                                    Ok((start, debug, (inspect, values))) => {
                                         // The inspection of each halt (FX-LIVE), for a debug
                                         // start that asked for it, simulated or bench.
                                         // The client is the run's channel to a person
@@ -1205,6 +1205,11 @@ fn serving(
                                         } else {
                                             bridge
                                         };
+                                        // The names and the stopping verdict of each halt
+                                        // (UXR-C4), asked for with the inspection only (the
+                                        // wire refuses `values` without it).
+                                        let bridge =
+                                            if values { bridge.with_values() } else { bridge };
                                         // The client's subscription to the run's monitor
                                         // (FX-SIMMON); the wire takes it only on a simulated
                                         // start.

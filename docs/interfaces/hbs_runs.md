@@ -420,3 +420,10 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 - `RecordedWalk::index_at_step(step) -> Option<usize>`: 줄 `step`의 경계가 아닌 첫 자리. 반복을 포함한 `StepRef` 전체로 견준다. 테스트의 줄에서는 그 들어감(`ScopeStart`)이고 같은 줄의 나감(경계)이 아니다. 그 줄의 자리가 없으면 `None`이다.
 - 결과 보기의 `여기서 기록 걷기`가 행의 줄로 먼저, 그 판정 사건의 번호로 다음에 찾는다(`hbs_view_results.md`의 「꾸러미 UXR-W3K」). 둘 다 기록을 읽을 뿐이고 이웃한 자리로 답하지 않는다.
 - 시험: `tests/results/uxr_w3k.rs`(손 기록 `MIXED_RECORD`: 판정 사건 5의 자리를 번호와 줄로, 테스트 줄은 들어감, 정지 사건과 없는 줄은 `None`).
+
+## 꾸러미 UXR-W3J: 멈춘 자리의 이름과 멈춘 까닭 (계약 변경 UXR-C4, ADR 0072의 묶음 J)
+
+- `Runs::name_debug_halts()`: 그 뒤의 디버그 시작이 들여다보기와 함께 `values`를 청한다(`inspect_debug_halts`를 함께 부른 때만: 전송은 `inspect` 없는 `values`를 거부한다). 부르지 않으면 시작의 바이트는 앞과 같다. 조립은 실행 패널이 있을 때 둘을 부른다.
+- 다시 내보냄: `BindingEntry`, `BindingKind`, `BindingState`, `MissingWhy`, `StopCause`, `StoppedBy`, `StoppedVerdict`, `INSPECTION_ENTRIES_MAX`, `ArgValue`(`hbs_engine_client::ManualArgument`), `ValueKind`. `fixtures::spelled(&Value)`는 뷰 시험의 손 값을 전송의 꼴로 짓는다.
+- 들여다보기는 지금처럼 `DebugChanged::inspection`과 다시 온 들여다보기가 바꾼다. 모델은 값을 고치거나 채우지 않는다.
+- 시험: `tests/runs/values.rs`(손 대본 `values.transcript`의 재생: 일지의 시작이 `values`를 실음, 중단점과 실패의 이름, 까닭).

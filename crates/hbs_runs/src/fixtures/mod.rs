@@ -623,3 +623,10 @@ pub fn paused_debug(bench: bool) -> RunsSnapshot {
     }));
     from_view(v)
 }
+
+/// A value in the record line's spelling, as a name's or a stopping verdict's value comes in an
+/// inspection (UXR-W3J): the wire's own writer, for hand inspections of the views' tests.
+pub fn spelled(value: &hbs_schema::Value) -> crate::ArgValue {
+    hbs_engine_client::manual_argument(value)
+        .unwrap_or_else(|error| panic!("{value:?} has no spelling: {error:?}"))
+}

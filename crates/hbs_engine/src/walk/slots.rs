@@ -1049,12 +1049,14 @@ fn finish(
     let overran = slot.overrun.is_some();
     let mut stop: Option<Stop> = None;
     let mut failed: Option<StepRef> = None;
+    let mut stopping = Vec::new();
     for (step, mode, mut judged) in decided {
         if overran {
             judged.notes.push(VerdictNote::SlotOverrun);
         }
         if let Some(found) = stop_of(ctx, judged.verdict, false) {
             failed.get_or_insert_with(|| step.clone());
+            stopping.push(step.clone());
             stop = Some(match stop {
                 Some(Stop::Error) => Stop::Error,
                 Some(_) if found == Stop::Error => Stop::Error,
@@ -1089,6 +1091,9 @@ fn finish(
         .ok_or_else(lost_place)?;
     parent.chain = Some(Box::new(chain));
     if let Some(stop) = stop {
+        for step in stopping {
+            section.note_line(step);
+        }
         if ctx.part.needs_pass()
             && let Some(step) = failed
         {

@@ -217,6 +217,8 @@ fn halted() -> hbs_runs::RunsSnapshot {
         targets_omitted: 0,
         observers: vec![],
         observers_omitted: 0,
+        bindings: None,
+        stopped_by: None,
     });
     snapshot
 }
