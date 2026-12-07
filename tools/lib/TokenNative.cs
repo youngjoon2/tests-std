@@ -193,7 +193,7 @@ namespace HbsTokens
     // The token helper of tools\cargo.cmd. It keeps the rules of tools\lib\tokens.ps1 for the cmd.exe
     // side: the same slot files in the same folder (<git common dir>\hbs-build-tokens), the same
     // owner record, the same stale rules, the same job object (BuildJob above), the same messages,
-    // and the same cargo plan (-j 2, refusals, subcommands without a slot). The values below are
+    // and the same cargo plan (-j 4, refusals, subcommands without a slot). The values below are
     // also in tools\lib\tokens.ps1; tools\test-gate.ps1 checks that both hold the same and that a
     // holder of either side sees the other's slots.
     //
@@ -211,7 +211,7 @@ namespace HbsTokens
         public const int Slots = 2;
         public const int MinFreeGB = 30;
         public const int TimeoutMinutes = 60;
-        public const int CargoJobs = 2;
+        public const int CargoJobs = 4;
         public const int PollSeconds = 2;
         public const int ExitNoToken = 0;
         public const int ExitRefused = 2;

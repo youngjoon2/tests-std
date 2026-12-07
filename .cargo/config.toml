@@ -1,7 +1,7 @@
 # Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,
 # "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network
 # (ADR 0055). No build jobs here: a plain cargo build takes cargo's default for the PC. The gate,
-# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.
+# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 4" themselves.
 # The C runtime of an MSVC target is linked statically: no executable imports the DLLs of the
 # VC++ runtime or the UCRT, so the app folder runs without the VC++ Redistributable (REV-CRT).
 [net]

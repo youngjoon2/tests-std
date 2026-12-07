@@ -16,7 +16,7 @@ beside it, names compared without letter case. There they hold as before. In any
 a folder of any name, on any branch, or a source bundle without `.git`) `cargo.ps1` and `cargo.cmd` run
 cargo as given, the hook allows every commit, and `ops\setup.cmd` checks git only in a repository
 (sections "Build tokens", "cmd.exe entries", "Worktrees and hook"; `docs\process\setup.md` section 0).
-The gate and the self-tests need git; they keep their slots and two jobs in any repository.
+The gate and the self-tests need git; they keep their slots and four jobs in any repository.
 
 | File | What it is |
 |---|---|
@@ -30,7 +30,7 @@ The gate and the self-tests need git; they keep their slots and two jobs in any 
 | `..\crates\hbs_gate` | The native gate `hbs-gate.exe`, layer `tool` of the layer policy: the stages of `gate.ps1` move into it one package at a time (E-1 to E-4); since E-1 it runs `inputs`, `toolchain`, `paths` and `format`, and until all have moved it ends with `[gate] INCOMPLETE (...)` (section "Gate stages"). `catch-clauses.ps1` beside its sources is the PowerShell part of the `format` stage that it starts (section "Gate stages", PowerShell catch clauses) |
 | `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release (or, with the argument `dev`, in cargo's dev profile) through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the debugger drivers in their pack templates, the programs of product packs in their packs and the licenses and notices of what the executables carry (section "App folder") |
 | `..\ops\package-app.ps1`, `..\ops\package-app.cmd` | Lay out the app folder of a release build, pack it into `target\dist\hbstudio-<version>.zip` with its SHA-256, and check the ZIP unpacked (section "Portable ZIP") |
-| `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
+| `lib\tokens.ps1` | Build slots, disk check, four jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
 | `lib\links.ps1` | The Markdown link checker of the `links` stage: a Markdown reader in C# 5 (`HbsGate.Markdown`, compiled by `Add-Type` on first use) and the check of each link against the tree (section "Markdown links") |
@@ -176,7 +176,7 @@ two implementations.
   `crates\hbs_gate\src\handoff.rs`, the reader `Read-Handoff` in `gate.ps1`.
 - **What hbs-gate.exe starts** (layer `tool`, section "Layer policy"), by argv, each in the tree:
   `git` (the inputs checks and the tree's files), `cargo --version` (that cargo is on PATH),
-  `rustc -vV`, `cargo fmt --all -- --check` (with `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=0`; it
+  `rustc -vV`, `cargo fmt --all -- --check` (with `CARGO_BUILD_JOBS=4` and `CARGO_INCREMENTAL=0`; it
   needs no build slot), and for the catch clause rule
   `powershell.exe -NoProfile -File <its tree>\crates\hbs_gate\catch-clauses.ps1 <paths>`, with no
   `-ExecutionPolicy`: the PC's policy decides whether the script runs (J123: no way around the
@@ -367,7 +367,7 @@ line says how many reads of files outside their crate it checked and which crate
   self-tests define it from that text.
 - **Policy source.** The policy, `deny.toml` and the scanner come from the repository that holds the
   `gate.ps1` being run; `-Tree` only says which working tree to check.
-- **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and two jobs.
+- **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and four jobs.
 - **Dependencies stage** keeps the old mechanism: cargo-deny 0.20.2 treats every `publish = false`
   package as private, also external ones, so the gate clears `publish` only for non-workspace package
   ids in an in-memory copy of the metadata and passes that copy to `cargo deny check licenses sources`
@@ -862,7 +862,7 @@ no fixture path); for code the executables compile, the build without features (
   cargo's. `cargo.ps1` refuses too when no cargo is on PATH. The why is `this tree has no .git`, `its
   common git folder <folder> is not a folder named .git`, `its main working tree <folder> is not a folder
   named hbstudio` or `no folder hbstudio-wt lies beside its main working tree <folder>`.
-- **The gate** and the self-tests always hold a slot and pass `-j 2` (they need git anyway).
+- **The gate** and the self-tests always hold a slot and pass `-j 4` (they need git anyway).
 
 In the arrangement:
 
@@ -906,8 +906,8 @@ In the arrangement:
   the holders listed.
 - Refuses before taking a slot when the drive that holds the worktree has less than **30 GB** free, and
   prints the free space (`$HbsTokenMinFreeGB` in `lib\tokens.ps1`; tests pass a threshold directly).
-- Two jobs: inserts `-j 2` after building subcommands (`build check test clippy run bench doc rustc
-  rustdoc fix`), refuses any other `-j`/`--jobs` value and `+toolchain`, sets `CARGO_BUILD_JOBS=2` and
+- Four jobs (ADR 0073; two until then): inserts `-j 4` after building subcommands (`build check test clippy run bench doc rustc
+  rustdoc fix`), refuses any other `-j`/`--jobs` value and `+toolchain`, sets `CARGO_BUILD_JOBS=4` and
   `CARGO_INCREMENTAL=0`. `.cargo\config.toml` sets no jobs (until ONB-1 it set `[build] jobs = 2`), so a
   plain `cargo build` takes cargo's default for the PC; on the development PC cargo runs through these
   scripts only.
@@ -923,11 +923,12 @@ In the arrangement:
   repository's path is not ASCII.
 - **Shared with cmd.exe.** `cargo.cmd` takes the same two slots by the same rules (next section): the same
   slot files, owner record, stale rules, wait and messages, the same job object (`lib\TokenNative.cs`), the
-  same plan. A holder of either side counts against the two. The values (two slots, 30 GB, 60 minutes, two
+  same plan. A holder of either side counts against the two. The values (two slots, 30 GB, 60 minutes, four
   jobs, the two subcommand lists) are written in `lib\tokens.ps1` and in class `CargoCmd` of
   `lib\TokenNative.cs`; `test-gate.ps1` checks that they are equal and that both make the same plan for the
-  same arguments. `CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=2` are set in `Invoke-HbsCargo` and in
-  `cargo.cmd`; the self-tests see both values arrive at cargo.
+  same arguments. `CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=4` are set in `Invoke-HbsCargo` and in
+  `cargo.cmd`; the self-tests see both values arrive at cargo from each side. `hbs-gate.exe` sets them for its
+  `cargo fmt` (`crates\hbs_gate\src\format.rs`); the self-tests check that its number of jobs is the same.
 
 ## cmd.exe entries (`cargo.cmd`, `ops\env.cmd`, `ops\setup.cmd`, `ops\build-app.cmd`)
 
@@ -1034,7 +1035,7 @@ package ONB-2).
    `ops\env.cmd`. A failed check stops the script before anything is built.
 2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked` (dev: `build --locked`), with
    `-p <package>` and `--bin <bin>` for each executable, each debugger driver and each pack program: the rules of section
-   "Build tokens" for the tree (in the multi-worktree arrangement one slot, two jobs, the 30 GB disk
+   "Build tokens" for the tree (in the multi-worktree arrangement one slot, four jobs, the 30 GB disk
    check; anywhere else, a source bundle without `.git` among them, cargo as given). No `-j`,
    `+toolchain` or `CARGO_TARGET_DIR` of their own.
 3. Each executable, each debugger driver and each pack program must be in `target\release\` (dev:
@@ -1729,20 +1730,20 @@ rustup naming another toolchain and rustup failing (rustc not started), a wrong 
 failing `rustc -vV`; for `env.cmd` the session as it was after a stop; the real toolchain); the
 cmd.exe entries: the rule that a `.cmd` file names no PowerShell program (powershell.exe, pwsh, the
 word outside rem lines and quoted strings; checked on cases), `tools\cargo.cmd` (spaces, Hangul, an embedded quote and the
-arguments after `--` reach cargo unchanged with `-j 2` after the subcommand and `CARGO_BUILD_JOBS=2`,
+arguments after `--` reach cargo unchanged with `-j 4` after the subcommand and `CARGO_BUILD_JOBS=4`,
 `CARGO_INCREMENTAL=0`; cargo's exit code; `-v build` takes a slot; `fmt`, `metadata` and `clean` without a
-slot and unchanged; the refusals of `-j 4`, `-j4`, `--jobs=3`, `+nightly`, no arguments, `CARGO_TARGET_DIR`
+slot and unchanged; the refusals of `-j 2`, `-j2`, `--jobs=3`, `+nightly`, no arguments, `CARGO_TARGET_DIR`
 and `RUSTUP_TOOLCHAIN` without starting cargo; the helper built again after its source changes, and a
 source that does not compile refused; no slot file left after a normal or a failed build; the real cargo
 running a fixture program with those arguments, its tests, and `cargo clean` removing `target\`), the
 helper's rules (its values and its plan equal `lib\tokens.ps1`'s for every listed subcommand and for flag,
-`-j` and refusal cases; its command-line quoting) and its slots in process (two slots, a third waiting and
+`-j` and refusal cases; the number of jobs in `crates\hbs_gate\src\format.rs` too; its command-line quoting) and its slots in process (two slots, a third waiting and
 timing out with the holder named, release, stale by start time and by an exited process, a slot file
 released while read, owner records that are none, the disk threshold, each side reading the other's owner
 record), sharing (a `.ps1` holder and a `cmd.exe` holder take the two slots; a third `.ps1` holder times out
 naming both, a third `cmd.exe` build waits naming both and does not start until a slot frees; the helper
 killed without its process tree ends its stand-in build before its slot is free; no slot left; `cargo.ps1`
-releasing its slot when cargo fails), `ops\setup.cmd` (a wrong argument, and an empty one (`""`) alone
+giving cargo `-j 4`, `CARGO_BUILD_JOBS=4` and `CARGO_INCREMENTAL=0`, and releasing its slot when cargo fails), `ops\setup.cmd` (a wrong argument, and an empty one (`""`) alone
 and after `apply`, refused with exit 2 before rustup or rustc runs, nothing changed; check only: one line per item in
 order with what to do, nothing changed in the fixture, the hook or rustup, also with the real toolchain and
 on this repository, where the exit code follows the lines, the active toolchain with the real toolchain
@@ -1766,7 +1767,7 @@ arrangement, cargo with the arguments as given, another `-j` among them, no `CAR
 `CARGO_INCREMENTAL`, no slot folder, no helper, cargo's exit code, and the four refusals; in the bundle
 the real toolchain through both env scripts, the real cargo testing and running the fixture program
 through both cargo scripts, and both app folder scripts laying out the folder with `build --release
---locked` and no `-j 2`), the slot folder of a repository whose path is not ASCII named alike by both sides under
+--locked` and no `-j 4`), the slot folder of a repository whose path is not ASCII named alike by both sides under
 the OEM code page, the app folder scripts (the layout read from the code: every anchor once, no
 executable name formed with `with_file_name` outside it; then for each shell, started from a folder
 below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
@@ -1777,10 +1778,10 @@ each program of a product pack in its pack's folder (the bytes of its built file
 it shows, `notices\` holding exactly
 the notices of the repository's policy entry at their paths with the repository's bytes and
 `notices\third-party\` file for file the repository's `third-party\`, one cargo start
-`build -j 2 --release --locked` with the `-p` and `--bin` of each executable, debugger driver and pack program, the
+`build -j 4 --release --locked` with the `-p` and `--bin` of each executable, debugger driver and pack program, the
 OK line and exit 0, the junction removed and the folder outside kept; cmd.exe keeps the caller's
 folder; both shells lay out the same files; with `dev`, the same from `target\debug\` with one cargo
-start `build -j 2 --locked`, `DEV-BUILD.txt` of the expected bytes and the dev OK line, both shells the
+start `build -j 4 --locked`, `DEV-BUILD.txt` of the expected bytes and the dev OK line, both shells the
 same files, and a release build after it the release files without `DEV-BUILD.txt`; a failing build,
 a missing executable, a missing debugger driver of a dev build, a template `pack.toml` the tree lacks,
 a missing pack program of a dev build, the `pack.toml` of its pack the tree lacks, a notice the tree

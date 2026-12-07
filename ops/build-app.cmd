@@ -11,7 +11,7 @@ rem   1. Runs ops\env.cmd in the tree's root folder; it stops when a check fails
 rem   2. tools\cargo.cmd build --release --locked (dev: build --locked), with -p and --bin for each
 rem      executable, each debugger driver and each pack program below, under the rules of
 rem      tools\cargo.cmd for the tree:
-rem      in the multi-worktree arrangement a shared slot, two jobs and the 30 GB disk check; in any
+rem      in the multi-worktree arrangement a shared slot, four jobs and the 30 GB disk check; in any
 rem      other tree (a clone, or a source bundle without .git, which needs no git at all) cargo as
 rem      given.
 rem   3. Checks that the build left each executable, each debugger driver and each pack program in

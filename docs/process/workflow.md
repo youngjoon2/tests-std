@@ -2,7 +2,7 @@
 
 꾸러미 하나가 지시에서 main 병합까지 가는 절차, 꾸러미 파일의 형식, gate의 단계를 정한다. 주도 세션이 고친다.
 
-- 근거는 [설계 12장](../design/12-migration.md)과 [ADR 0017](../adr/0017-single-lead-session.md)이다. 다르면 설계가 맞다.
+- 근거는 [설계 12장](../design/12-migration.md)과 [ADR 0017](../adr/0017-single-lead-session.md)이다. 다르면 설계가 맞다. 꾸러미의 확인을 언제 무엇으로 하는지는 [ADR 0073](../adr/0073-faster-package-checks.md)이 정했다.
 - 도구의 동작은 [tools/README.md](../../tools/README.md)와 스크립트가 원천이다. 이 문서와 다르면 도구가 맞고, 이 문서를 고친다.
 - 에이전트의 규칙은 [AGENTS.md](../../AGENTS.md), 주도 세션의 절차는 [lead.md](lead.md), 이 PC의 배치는 [setup.md](setup.md)에 있다. 용어는 [glossary.md](../spec/glossary.md) 5장에 있다.
 
@@ -12,15 +12,16 @@
 |---|---|---|---|
 | 1 | 주도 세션 | 꾸러미를 쓴다: `brief.md`와 `scope.txt` | 꾸러미 폴더. 상태 `ready` |
 | 2 | 주도 세션 | 꾸러미 worktree를 만들거나 따뜻한 worktree를 돌려쓴다. 구현 에이전트를 띄운다 | 가지 `pkg/<id>`. `running` |
-| 3 | 구현 에이전트 | 범위 안에서 구현한다. 핵심 gate를 통과시킨다. 커밋한다. `report.md`를 쓴다. 마지막 줄로 `REPORT <id> <커밋> gate=PASS\|FAIL`을 낸다 | 커밋과 `report.md`. `reported` |
+| 3 | 구현 에이전트 | 범위 안에서 구현한다. 핵심 gate를 통과시킨다. 커밋한다. `report.md`를 쓴다. 마지막 줄로 `REPORT <id> <커밋> gate=PASS\|FAIL`을 낸다(수정 회차는 핵심 gate 없이 `gate=NOT-RUN`, 7절) | 커밋과 `report.md`. `reported` |
 | 4 | 주도 세션 | 보고를 디스크에서 확인한다(보고서, 커밋, 깨끗한 worktree). 별도 검토가 붙는 꾸러미면 검토 에이전트를 띄운다 | `in_review` |
 | 5 | 검토 에이전트 | 지시, 범위, 보고서, 기준 커밋부터의 차이를 읽는다. `review.md`를 쓴다. 마지막 줄로 `REVIEW <id> <커밋> verdict=<판정>`을 낸다 | `review.md` |
 | 6 | 주도 세션 | 인수 점검을 하고 지적을 판정한다. 받아들인 결함이 있으면 `fix.md`를 써서 한 번 돌려보낸다(7절) | `fix` 또는 `approved` |
-| 7 | 주도 세션 | `--no-ff`로 main에 병합한다. 물결의 병합이 끝나면 전체 gate를 돌리고 push한다 | 병합 커밋. `merged` |
+| 7 | 주도 세션 | `--no-ff`로 main에 병합하고 전체 gate를 돌린다. 기다리지 않고 그 커밋에서 다음 꾸러미를 띄운다. 전체 gate가 PASS면 push한다([lead.md](lead.md) 10절) | 병합 커밋. `merged` |
 
 규칙:
 
-- 별도 검토는 장비 안전과 프로토콜에 닿는 크레이트(`hbs_engine`, `hbs_rpc`, `hbs_wire`, `hbs_cli`, `hbs_simhost`, `hbs_link`, `hbs_adapter`, `hbs_transport`, `hbs_driver_*`, `hbs_machine_store`)와 3단계 안전 관문의 시험에만 붙는다. 그 꾸러미가 main에 들어가는 것은 보고된 커밋의 판정이 `PASS`일 때(`PASS`는 커밋을 명시한다), 또는 수정 회차의 커밋이면 주도 세션이 `fix.md`와 이전 커밋부터의 차이를 읽고 핵심 gate를 다시 돌렸을 때뿐이다(7절). 수정 회차 뒤에는 재검토가 없다. 그 밖의 꾸러미는 검토 에이전트를 띄우지 않고(4번의 뒤 절반과 5번이 없다) 핵심 gate와 인수 점검으로 병합한다. 단계 끝마다 단계 전체를 보는 검토 하나를 둔다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
+- **gate를 바꾼 꾸러미.** gate(네이티브 gate `crates\hbs_gate` 포함)나 그 정책(`tools\policy\`, `deny.toml`), `tools\`, `ops\` 가운데 하나라도 바꾼 꾸러미다. 이 꾸러미는 인수에서 main의 사본으로 핵심 gate를 다시 돌리고, 수정 회차에도 핵심 gate를 돌리고, 자체 시험(8절)을 지닌다. 그 밖의 꾸러미는 main 사본 핵심 gate 없이 병합한 뒤 전체 gate 한 번으로 판정한다([ADR 0073](../adr/0073-faster-package-checks.md)).
+- 별도 검토는 장비 안전과 프로토콜에 닿는 크레이트(`hbs_engine`, `hbs_rpc`, `hbs_wire`, `hbs_cli`, `hbs_simhost`, `hbs_link`, `hbs_adapter`, `hbs_transport`, `hbs_driver_*`, `hbs_machine_store`)와 3단계 안전 관문의 시험에만 붙는다. 그 꾸러미가 main에 들어가는 것은 보고된 커밋의 판정이 `PASS`일 때(`PASS`는 커밋을 명시한다), 또는 수정 회차의 커밋이면 주도 세션이 7절의 확인을 했을 때뿐이다. 수정 회차 뒤에는 재검토가 없다. 그 밖의 꾸러미는 검토 에이전트를 띄우지 않고(4번의 뒤 절반과 5번이 없다) 구현 에이전트의 핵심 gate와 인수 점검으로 병합한다. 단계 끝마다 단계 전체를 보는 검토 하나를 둔다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
 - 구현 에이전트와 검토 에이전트는 서로 다른 에이전트다. 검토 에이전트는 주도 세션의 결론을 받지 않는다.
 - 완료는 에이전트의 마지막 줄이 아니라 디스크에서 읽는다: 보고서, 커밋, gate 출력.
 - 물결 안의 꾸러미는 범위가 겹치지 않는다. 크레이트는 계약 커밋으로만 작업공간에 들어온다. 뿌리 매니페스트, lock 파일, gate의 계층 정책은 계약 꾸러미의 에이전트가 그 커밋에서 고치고(범위 파일이 그 파일들을 `protected`로 정확히 적는다) 주도 세션이 수락해 병합한다. 그런 꾸러미는 한 번에 하나만 돈다([lead.md](lead.md) 4절). `Cargo.lock`을 바꾸는 꾸러미는 같은 꾸러미에서 `.\tools\vendor.ps1`(`vendor\`와 `.cargo\config.toml`을 다시 짓는다), `.\tools\third-party.ps1`(`third-party\`를 다시 쓴다), gate 순서로 돌린다. 그 꾸러미의 범위 파일에는 `path vendor/**`, `protected .cargo/config.toml`, `path third-party/**`를 둔다. 그러지 않으면 gate의 `vendor` 단계나 `layers` 단계가 실패한다(판정 J79, J98, [lead.md](lead.md) 4절, [tools/README.md](../../tools/README.md) 「Vendored sources」, 「Third-party licenses」).
@@ -126,6 +127,7 @@ crate hbs_schema
 - `vendor/`는 폴더 단위로 보호한다(판정 J98). `tools\vendor.ps1`이 그 아래에 파일 수천 개를 한꺼번에 쓰므로 `protected` 줄로 적지 않는다. 그 아래의 변경(대소문자 상관없이)은 범위 파일의 `path vendor/**` 그 자체(또는 `path vendor/`)로만 허락된다. `path **` 같은 넓은 glob은 덮지 못한다. `Cargo.lock`을 바꾸는 꾸러미는 `tools\vendor.ps1`을 돌리고 범위에 `path vendor/**`와 `protected .cargo/config.toml`을 둔다([lead.md](lead.md) 4절).
 - 경로에는 앞의 `/`, 드라이브, `.`이나 `..` 구간, 공백, 대괄호와 중괄호를 쓰지 않는다.
 - gate가 예외로 두는 폴더는 `vendor/` 하나다. 외부 패키지의 소스를 저자의 글 그대로 담으므로 `vendor` 단계만 그 폴더를 읽는다([ADR 0055](../adr/0055-vendored-dependencies.md)). 그 밖의 모든 단계가 트리의 다른 모든 파일을 같은 규칙으로 본다(S7-T).
+- 화면 크레이트를 고치는 꾸러미에는 `crate hbs_cli`를 늘 넣는다. 그 크레이트의 언어 원본 시험이 다른 크레이트의 소스를 읽는데, 핵심 gate는 소스가 바뀌었다고 그 시험을 고르지 않는다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 2).
 - `crate` 항목이 작업공간 크레이트가 아니면 `layers` 단계에서 실패한다.
 - 범위 파일의 오류는 한꺼번에 나열되고 gate는 빌드 전에 `inputs` 단계에서 멈춘다.
 
@@ -136,7 +138,7 @@ crate hbs_schema
 ```markdown
 # <id> 보고
 - rev: <Instruction-Rev> | package: <id> | status: done | blocked
-- branch: pkg/<id> | commit: <전체 해시> | gate: PASS | FAIL
+- branch: pkg/<id> | commit: <전체 해시> | gate: PASS | FAIL | NOT-RUN
 
 ## 변경 요약
 ## 수용 기준별 근거
@@ -152,11 +154,11 @@ crate hbs_schema
 | `rev` | 읽은 `AGENTS.md`의 Instruction-Rev |
 | `status` | `done`: 수용 기준을 다 닫았다. `blocked`: 막혀서 멈췄다. 질문을 "리드에게 요청"에 적는다 |
 | `commit` | worktree의 HEAD. 보고한 뒤에는 다시 쓰지 않는다 |
-| `gate` | 그 커밋에서 마지막으로 돌린 핵심 gate의 결과. 돌리지 못했으면 `FAIL` |
+| `gate` | 그 커밋에서 마지막으로 돌린 핵심 gate의 결과. 돌리지 못했으면 `FAIL`. 핵심 gate를 돌리지 않는 수정 회차(7절)는 `NOT-RUN`이고 `PASS`로 적지 않는다 |
 | 변경 요약 | 무엇을 더하고 바꾸고 지웠는가. 수정 회차에서는 `fix.md`의 결함 번호마다 한 일(고침, 또는 이의와 근거)을 맨 앞에 적는다 |
 | 수용 기준별 근거 | 기준 번호 → 시험 이름이나 관찰 방법. 닫지 못한 기준은 그렇다고 쓴다 |
 | 설계 결정과 이유 | 고른 구조와 버린 안. 검토 에이전트가 목표와 계약에 비추어 본다 |
-| gate 출력 | 원문 그대로. 마지막 요약부(`[gate] START` 줄들과 마지막 줄)와, 실패했으면 실패한 단계의 `[gate]   ...` 줄 |
+| gate 출력 | 원문 그대로. 마지막 요약부(`[gate] START` 줄들과 마지막 줄)와, 실패했으면 실패한 단계의 `[gate]   ...` 줄. `NOT-RUN`이면 돌린 시험, clippy, fmt의 명령과 결과 줄 |
 | 계약과 다른 점, 남은 것 | 계약이나 설계와 맞지 않아 지어내지 않고 남긴 것, 닫지 못한 것, "실장비 미검증"과 "소유자 확인 필요"로 둔 것 |
 | 의존성과 lock 변경 | 매니페스트와 lock의 변경, 가져온 코드의 출처와 라이선스. 새 의존성 요청은 "리드에게 요청"에 적는다 |
 | 리드에게 요청 | 주도 세션에게 묻거나 요청하는 것: 계약 변경, 새 의존성, 범위 밖에서 고쳐야 할 것, 결함에 대한 이의, 질문 |
@@ -224,8 +226,9 @@ F1 [차단|주요|경미] 위치. 어긴 요구.
 | 기각하거나 보류한 것과 이유 | 번호와 이유. 없으면 "없음" |
 | 범위 | 위 결함만 고친다. `scope.txt`를 바꿨으면 무엇을 왜 바꿨는지 적는다 |
 
-- 구현 에이전트는 같은 worktree와 가지에서 커밋을 더한다. 보고한 커밋을 다시 쓰지 않는다. 핵심 gate를 다시 통과시키고 `report.md`를 새로 쓴다.
-- 수정 회차 뒤에는 재검토가 없다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)). 주도 세션이 `fix.md`와 이전 커밋부터의 차이를 읽고, 핵심 gate를 main의 사본으로 다시 돌린 뒤 병합한다. 앞 회차의 파일은 조율 worktree의 git 이력에 있다.
+- 구현 에이전트는 같은 worktree와 가지에서 커밋을 더한다. 보고한 커밋을 다시 쓰지 않는다. `report.md`를 새로 쓴다.
+- 수정 회차에는 핵심 gate를 돌리지 않는다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 4). 구현 에이전트는 바꾼 크레이트와 범위 파일의 `crate` 크레이트의 시험과 clippy, 그리고 `fmt --check`를 토큰 스크립트로 통과시키고(명령은 [AGENTS.md](../../AGENTS.md) 8절), 보고의 gate 칸과 마지막 줄에 `NOT-RUN`을 적는다. gate를 바꾼 꾸러미(1절)는 예외다: 핵심 gate와 자체 시험을 다시 통과시킨다.
+- 수정 회차 뒤에는 재검토가 없다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)). 주도 세션이 `fix.md`와 이전 커밋부터의 차이를 읽고, 기준 커밋부터 바뀐 경로가 모두 범위 파일 안인지 본 뒤 병합한다(핵심 gate의 `paths` 단계가 돌지 않았고 전체 gate에는 그 단계가 없다). 판정은 병합 뒤의 전체 gate가 한다. gate를 바꾼 꾸러미는 핵심 gate를 main의 사본으로 다시 돌린 뒤 병합한다. 앞 회차의 파일은 조율 worktree의 git 이력에 있다.
 - 수정 회차는 한 번뿐이다. 같은 꾸러미가 두 번째로 `수정 필요`를 받으면 지시가 잘못된 것으로 본다. 주도 세션이 꾸러미를 다시 자른다: 새 id, 새 지시, 새 범위. 옛 가지는 지우지 않는다.
 - 구현 에이전트가 결함이 사실이 아니라고 보면 근거를 보고서에 적는다. 주도 세션이 판정한다.
 
@@ -234,13 +237,13 @@ F1 [차단|주요|경미] 위치. 어긴 요구.
 gate는 스크립트 하나다(`tools\gate.ps1`). 새 셸에서는 먼저 검사할 worktree 안에서 `.\ops\env.ps1`을 실행한다.
 
 ```powershell
-# 꾸러미(핵심 gate). 구현 에이전트가 자기 worktree에서 돌린다
+# 꾸러미(핵심 gate). 구현 에이전트가 자기 worktree에서 돌린다(수정 회차는 7절)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope D:\hbstudio-wt\coord\packages\<id>\scope.txt
 
-# 같은 검사를 main의 gate 사본으로 다른 worktree에 한다. 주도 세션이 D:\hbstudio에서 돌린다
+# 같은 검사를 main의 gate 사본으로 다른 worktree에 한다. gate를 바꾼 꾸러미(1절)의 인수에서 주도 세션이 D:\hbstudio에서 돌린다
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope D:\hbstudio-wt\coord\packages\<id>\scope.txt -Tree D:\hbstudio-wt\n1
 
-# 작업공간 전체(전체 gate). 주도 세션이 물결을 병합한 뒤 돌린다. -StageEnd는 단계의 마지막 병합에서 쓴다
+# 작업공간 전체(전체 gate). 주도 세션이 병합한 뒤 돌린다. -StageEnd는 단계의 마지막 병합에서 쓴다
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -StageEnd
 ```
@@ -267,11 +270,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 - **고른 크레이트(핵심).** 바뀐 파일을 가진 작업공간 크레이트와 범위 파일의 `crate` 항목이다. 고른 것이 없으면 clippy와 tests는 "no crate selected"를 찍고 지나간다.
 - **작업공간 전체에 걸친 파일.** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`, `.cargo/`, `vendor/` 아래의 파일이 바뀌면 핵심 gate가 알림을 찍는다. 핵심 gate는 그래도 고른 크레이트만 본다. 나머지는 전체 gate가 본다.
 - **단계 골격 표지.** `scans`는 `.rs` 파일의 `NotInThisStage`를 매번 센다. `-Mode full -StageEnd`는 하나라도 남아 있으면 실패한다.
-- **정책의 출처.** 계층 정책, `deny.toml`, 훑기 도구는 실행한 `gate.ps1`이 든 저장소의 것을 쓴다. `-Tree`는 검사할 작업 트리만 정한다. 그래서 주도 세션은 인수 점검에서 main의 사본으로 다시 돌린다.
+- **정책의 출처.** 계층 정책, `deny.toml`, 훑기 도구는 실행한 `gate.ps1`이 든 저장소의 것을 쓴다. `-Tree`는 검사할 작업 트리만 정한다. 그래서 gate를 바꾼 꾸러미(1절)는 주도 세션이 인수 점검에서 main의 사본으로 다시 돌린다. 그 밖의 꾸러미는 병합 뒤의 전체 gate가 main의 gate로 판정한다.
 - **폴더 예외는 `vendor/` 하나.** `format`, `links`, `layers`의 파일 검사, `scans`, 컴파일된 파일 검사는 `vendor/` 아래를 건너뛰고, 그 폴더는 `vendor` 단계가 본다. 그 밖의 폴더는 어느 단계도 건너뛰지 않는다. 작업공간 크레이트는 훑기가 덮지 않는 파일(저장소 밖, git이 무시하는 것, `target\` 아래, `vendor\` 아래)을 자기 소스로 컴파일하지 못한다(S7-T, [ADR 0055](../adr/0055-vendored-dependencies.md)).
 - **`vendor` 단계가 못 보는 것.** 파일과 그 폴더 `.cargo-checksum.json`의 그 줄을 함께 바꾸면 통과한다. 오프라인으로는 crates.io의 압축본이나 git 커밋과 견줄 수 없다(`tools\README.md`의 "What the check cannot see").
-- **빌드.** gate의 cargo 단계는 모두 빌드 토큰을 거친다: 자리 둘, 작업 수 2, 디스크 여유 확인, `CARGO_INCREMENTAL=0`. 자리가 없으면 기다린다.
-- **gate 자체 시험.** gate, 훑기 도구, 토큰 스크립트, hook, `ops\worktree.ps1`을 고친 꾸러미는 아래도 돌린다. gpui를 빌드하지 않는다. 마지막 줄은 `[test-gate] PASS (...)`이거나 `[test-gate] FAIL (...)`이다.
+- **빌드.** gate의 cargo 단계는 모두 빌드 토큰을 거친다: 자리 둘, 작업 수 4, 디스크 여유 확인, `CARGO_INCREMENTAL=0`. 자리가 없으면 기다린다.
+- **gate 자체 시험.** gate를 바꾼 꾸러미(1절)는 아래도 돌린다. gpui를 빌드하지 않는다. 마지막 줄은 `[test-gate] PASS (...)`이거나 `[test-gate] FAIL (...)`이다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1

@@ -13,7 +13,7 @@
 #   2. tools\cargo.ps1 build --release --locked (dev: build --locked), with -p and --bin for each
 #      executable, each debugger driver and each pack program below, under the rules of
 #      tools\cargo.ps1 for the tree:
-#      in the multi-worktree arrangement a shared slot, two jobs and the 30 GB disk check; in any
+#      in the multi-worktree arrangement a shared slot, four jobs and the 30 GB disk check; in any
 #      other tree (a clone, or a source bundle without .git, which needs no git at all) cargo as
 #      given.
 #   3. Checks that the build left each executable, each debugger driver and each pack program in

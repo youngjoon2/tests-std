@@ -31,13 +31,13 @@ $script:HbsTokenNativeSource = Join-Path $PSScriptRoot 'TokenNative.cs'
 $script:HbsTokenSlots = 2
 $script:HbsTokenMinFreeGB = 30
 $script:HbsTokenTimeoutMinutes = 60
-$script:HbsCargoJobs = 2
+$script:HbsCargoJobs = 4
 $script:HbsCargoExitCode = $null
-# Subcommands that never compile run without a token (they still get CARGO_BUILD_JOBS=2).
+# Subcommands that never compile run without a token (they still get CARGO_BUILD_JOBS=4).
 $script:HbsNoTokenSubcommands = @('fmt', 'metadata', 'tree', 'deny', 'locate-project', 'pkgid',
     'version', 'help', 'verify-project', 'read-manifest', 'generate-lockfile', 'update', 'fetch',
     'clean', 'search', 'config')
-# Subcommands that accept -j; the wrapper inserts "-j 2" when the caller did not pass it.
+# Subcommands that accept -j; the wrapper inserts "-j 4" when the caller did not pass it.
 $script:HbsJobsSubcommands = @('build', 'b', 'check', 'c', 'test', 't', 'clippy', 'run', 'r',
     'bench', 'doc', 'd', 'rustc', 'rustdoc', 'fix')
 

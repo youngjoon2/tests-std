@@ -15,7 +15,7 @@
 #   - takes one of the two build slots shared by all worktrees (waits up to 60 minutes and says who
 #     holds them), refuses when the worktree's drive has less than 30 GB free, releases on exit;
 #     while it holds the slot, ending this process (also without its process tree) ends cargo;
-#   - forces two jobs: inserts "-j 2" for building subcommands and refuses any other -j value;
+#   - forces four jobs: inserts "-j 4" for building subcommands and refuses any other -j value;
 #   - runs with CARGO_INCREMENTAL=0, like the gate, so ad-hoc and gate builds share artifacts;
 #   - subcommands that never compile (fmt, metadata, tree, deny, clean, ...) run without a slot.
 # Anywhere else (a clone in a folder of any name, on any branch, or a source bundle without .git)

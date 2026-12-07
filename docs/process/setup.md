@@ -12,9 +12,9 @@
 
 | 트리 | 알아보는 법 | 걸리는 규칙 |
 |---|---|---|
-| 일반 클론 | `.git`이 있고 아래의 운영 배치가 아니다. 폴더 이름과 가지는 무엇이든 된다 | 툴체인 확인(4절의 `env`)과 git 로컬 설정 넷(3절). 커밋 hook, 빌드 자리, 디스크 문턱, `-j 2`는 걸리지 않는다 |
+| 일반 클론 | `.git`이 있고 아래의 운영 배치가 아니다. 폴더 이름과 가지는 무엇이든 된다 | 툴체인 확인(4절의 `env`)과 git 로컬 설정 넷(3절). 커밋 hook, 빌드 자리, 디스크 문턱, `-j 4`는 걸리지 않는다 |
 | 압축 묶음 | 트리에 `.git`이 없다(압축 파일로 받은 소스) | 툴체인 확인만. git이 없어도 된다 |
-| 이 PC의 운영 배치 | `.git`이 있고, git의 공통 폴더(`git rev-parse --git-common-dir`)가 `.git`이라는 폴더이고, 그것을 가진 폴더(통합 트리)의 이름이 `hbstudio`이고, 그 곁에 `hbstudio-wt` 폴더가 있다. 이름은 대소문자를 가리지 않는다 | 위에 더해 커밋 hook(5절), 빌드 자리 둘과 `-j 2`와 30 GB 문턱(6절), 차선마다의 rustup override(4절, 7절) |
+| 이 PC의 운영 배치 | `.git`이 있고, git의 공통 폴더(`git rev-parse --git-common-dir`)가 `.git`이라는 폴더이고, 그것을 가진 폴더(통합 트리)의 이름이 `hbstudio`이고, 그 곁에 `hbstudio-wt` 폴더가 있다. 이름은 대소문자를 가리지 않는다 | 위에 더해 커밋 hook(5절), 빌드 자리 둘과 `-j 4`와 30 GB 문턱(6절), 차선마다의 rustup override(4절, 7절) |
 
 이 문서의 1절부터는 운영 배치(이 PC)를 적는다. 운영 배치의 규칙은 그대로다.
 
@@ -174,14 +174,14 @@ hook이 막으면 건너뛰지 않는다. 틀린 곳에서 커밋하려던 것�
 
 운영 배치(0절)에서 cargo를 도는 일은 모든 worktree를 합쳐 둘까지다. gate의 cargo 단계와 `tools\cargo.ps1`·`tools\cargo.cmd`가 빌드 자리를 잡고, 끝나면 놓는다. 이 PC의 이 규칙은 그대로다.
 
-- 운영 배치 밖(클론, 압축 묶음)에서 `tools\cargo.ps1`·`tools\cargo.cmd`는 `not the multi-worktree arrangement (<이유>)` 한 줄을 찍고 cargo를 인자 그대로 돌린다. 빌드 자리, 디스크 문턱, `-j 2`, `CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`이 없다. 거부하는 것은 인자 없음, 첫 인자의 `+툴체인`, `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`뿐이다. `cargo.cmd`는 그때 도우미를 짓지 않는다.
-- `.cargo\config.toml`은 작업 수를 정하지 않는다(ONB-1 앞에는 `[build] jobs = 2`였다). 그래서 `cargo build`를 그대로 쓰면 cargo가 PC에 맞는 기본값으로 돈다. 이 PC에서는 cargo를 토큰 스크립트로만 돌리므로 작업 수는 그대로 2다.
-- gate는 어느 트리에서나 빌드 자리를 잡고 `-j 2`로 돈다(git이 필요하다).
+- 운영 배치 밖(클론, 압축 묶음)에서 `tools\cargo.ps1`·`tools\cargo.cmd`는 `not the multi-worktree arrangement (<이유>)` 한 줄을 찍고 cargo를 인자 그대로 돌린다. 빌드 자리, 디스크 문턱, `-j 4`, `CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`이 없다. 거부하는 것은 인자 없음, 첫 인자의 `+툴체인`, `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`뿐이다. `cargo.cmd`는 그때 도우미를 짓지 않는다.
+- `.cargo\config.toml`은 작업 수를 정하지 않는다(ONB-1 앞에는 `[build] jobs = 2`였다). 그래서 `cargo build`를 그대로 쓰면 cargo가 PC에 맞는 기본값으로 돈다. 이 PC에서는 cargo를 토큰 스크립트로만 돌리므로 작업 수는 4다([ADR 0073](../adr/0073-faster-package-checks.md). 그 앞에는 2였다).
+- gate는 어느 트리에서나 빌드 자리를 잡고 `-j 4`로 돈다(git이 필요하다).
 
 | 값 | 지금 | 정해진 곳 |
 |---|---|---|
 | 빌드 자리 | 2 | `tools\lib\tokens.ps1`의 `$HbsTokenSlots` |
-| cargo 작업 수 | 2 | 같은 파일의 `$HbsCargoJobs` |
+| cargo 작업 수 | 4 | 같은 파일의 `$HbsCargoJobs` |
 | 디스크 여유의 문턱 | 30 GB | 같은 파일의 `$HbsTokenMinFreeGB`. worktree가 있는 드라이브를 본다 |
 | 자리를 기다리는 한도 | 60분 | 같은 파일의 `$HbsTokenTimeoutMinutes` |
 | G 차선 worktree의 수 | 2 | `ops\worktree.ps1`의 `$MaxWarmLanes` |
@@ -189,7 +189,7 @@ hook이 막으면 건너뛰지 않는다. 틀린 곳에서 커밋하려던 것�
 - 자리는 `D:\hbstudio\.git\hbs-build-tokens\slot-1.lock`, `slot-2.lock` 파일이다. cargo가 도는 동안만 있고, 주인 프로세스가 어떤 이유로든 끝나면 Windows가 지운다. 주인이 사라진 자리는 다음 cargo가 치운다. 손으로 지우지 않는다.
 - 문턱 아래면 `tools\cargo.ps1`은 `[cargo.ps1] REFUSED: <이유>`를 찍고 종료 코드 2로 끝난다. gate는 `[gate] FAIL [<단계>]: …`로 끝난다. `ops\worktree.ps1`의 `Add`와 `Switch`도 같은 문턱을 본다.
 - `cmd.exe`에서는 `tools\cargo.cmd`가 같은 두 자리를 같은 규칙으로 잡는다. PowerShell 쪽과 섞어 써도 모든 worktree를 합쳐 둘이다. 거부하면 `[cargo.cmd] REFUSED: <이유>`를 찍고 종료 코드 2로 끝난다. 규칙은 cmd.exe에 없는 잡 객체와 닫으면 지워지는 파일이 필요해서 도우미가 지킨다. 도우미는 `tools\lib\TokenNative.cs`를 Windows의 .NET Framework 4 C# 컴파일러로 지은 `target\hbs-tools\hbs-cargo.exe`이고, 원본이 바뀌면 `cargo.cmd`가 다시 짓는다([tools/README.md](../../tools/README.md) "cmd.exe entries").
-- 위 표의 값(자리 2, 작업 수 2, 문턱 30 GB, 기다림 60분)과 짓는 하위 명령·짓지 않는 하위 명령의 목록은 `tools\lib\tokens.ps1`과 `tools\lib\TokenNative.cs`의 `CargoCmd` 두 곳에 있다. 하나를 바꾸면 둘 다 바꾼다. `tools\test-gate.ps1`이 두 값이 같은지, 같은 인자에 같은 계획을 내는지 본다.
+- 위 표의 값(자리 2, 작업 수 4, 문턱 30 GB, 기다림 60분)과 짓는 하위 명령·짓지 않는 하위 명령의 목록은 `tools\lib\tokens.ps1`과 `tools\lib\TokenNative.cs`의 `CargoCmd` 두 곳에 있다. 하나를 바꾸면 둘 다 바꾼다. 작업 수는 `tools\cargo.cmd`와 네이티브 gate의 `crates\hbs_gate\src\format.rs`가 주는 `CARGO_BUILD_JOBS`에도 있다. `tools\test-gate.ps1`이 값이 같은지, 같은 인자에 같은 계획을 내는지 본다.
 - 여유를 만드는 방법은 [lead.md](lead.md) 16절에 있다.
 
 임시로 cargo를 돌릴 때:

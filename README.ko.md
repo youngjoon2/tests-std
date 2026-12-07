@@ -255,7 +255,7 @@ tools\cargo.cmd test -p hbs_text --all-features
 - `env`가 먼저 셸을 확인합니다(현재 폴더가 트리 안인지, 그곳에서 rustup이 고르는 툴체인, Rust 1.98.1 MSVC 호스트). 어긋나면 이유를 보이고 멈춥니다.
 - 빌드에는 네트워크가 필요 없습니다. 외부 패키지의 소스가 저장소의 `vendor\` 폴더에 있고, cargo는 오프라인으로 그 폴더만 읽습니다(`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)). 그 폴더에 없는 패키지는 내려받지 않고 cargo의 오류가 됩니다. 툴체인, MSVC, Windows SDK, git은 저장소에 없습니다. 네트워크 없는 PC는 [`docs/process/setup.md`](docs/process/setup.md#12-네트워크-없는-pc) 12절대로 설치합니다.
 - 클론이나 소스 묶음에서는 `cargo build`를 그대로 써도 되고, 작업 수는 cargo가 PC에 맞게 고릅니다. `tools\cargo.ps1`과 `tools\cargo.cmd`는 여러 worktree 운영 배치가 아니라는 것을 한 줄로 알리고 cargo를 인자 그대로 돌립니다.
-- 개발 PC의 여러 worktree 운영 배치(`hbstudio`와 그 곁의 `hbstudio-wt`)에서는 cargo를 `tools\cargo.ps1`이나 `tools\cargo.cmd`로만 돌립니다. 모든 worktree가 빌드 자리 둘을 나눠 쓰고 작업 수는 2이며, 드라이브 여유가 30 GB 아래면 빌드를 거부합니다([`docs/process/setup.md`](docs/process/setup.md#0-어디서-시작하는가) 0절).
+- 개발 PC의 여러 worktree 운영 배치(`hbstudio`와 그 곁의 `hbstudio-wt`)에서는 cargo를 `tools\cargo.ps1`이나 `tools\cargo.cmd`로만 돌립니다. 모든 worktree가 빌드 자리 둘을 나눠 쓰고 작업 수는 4이며, 드라이브 여유가 30 GB 아래면 빌드를 거부합니다([`docs/process/setup.md`](docs/process/setup.md#0-어디서-시작하는가) 0절).
 - PowerShell 프롬프트에서는 cargo의 구분자를 따옴표로 씁니다: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
 gate는 PowerShell에서만 돕니다. 마지막 줄이 `[gate] PASS (…)`나 `[gate] FAIL [<단계>]: <이유>`입니다:
