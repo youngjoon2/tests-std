@@ -248,13 +248,13 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 
 ## 계약 변경 UXR-C4 · 새 멤버와 허가 요청 (ADR 0072)
 
-전송의 꼴은 `hbs_wire.md`의 「UXR-C4」다. 이 크레이트는 그 몸을 옮기고 규칙을 지킬 뿐이다. 계약만이고 구현은 ADR 0072의 묶음 H, I, J, L, O다(3단계 엔진 꾸러미 뒤).
+전송의 꼴은 `hbs_wire.md`의 「UXR-C4」다. 이 크레이트는 그 몸을 옮기고 규칙을 지킬 뿐이다. 구현됨: 아래 꾸러미 UXR-W3H, UXR-W3I, UXR-W3J, UXR-W3L, UXR-W3O의 절이다.
 
 - **멈춤의 이름과 멈춘 까닭.** `ClientEvent`의 디버그 관찰과 `ClientEvent::Inspection`(「FX-LIVE」)의 `Inspection`이 `bindings`와 `stopped_by`를 지닌다. 토큰의 규칙은 그대로다. 더한 거절: `values`를 청하지 않은 시작의 관찰에 `bindings`나 `stopped_by`가 있으면, 청한 시작의 들여다보기에 `bindings`가 없으면, `at-failure`가 아닌 관찰에 `stopped_by`가 있으면 원문을 가진 프로토콜 끝이다. `at-failure`에 `stopped_by`가 없는 것은 끝이 아니다(엔진이 까닭을 주지 않았다: 모름).
 - **수동 읽기의 값.** 수동 요청의 `values`와 답의 `readings`를 옮긴다. 청하지 않은 답의 `readings`, 동사나 `done`이 아닌 답의 `readings`는 원문을 가진 거절이다. 답을 잃으면 지금처럼 다시 보내지 않는다.
 - **허가.** `manage_permit(&c::PermitAction) -> Reply<c::PermitReport>`. `manage_pack`과 같은 길과 같은 연결이다. `revoke`의 답을 잃으면 다시 보내지 않는다: 모델은 목록을 다시 읽어(`list`) 사실을 안다.
 - **팩.** `manage_pack`이 작업 `template`과 `test`, 답의 `changes`와 `conformance`를 옮긴다. `test`의 답은 엔진이 시험을 끝낸 뒤에 온다.
-  - **확인 못 함(꾸러미 UXR-C4).** 이 크레이트가 요청의 답에 제 기한을 두는지 확인하지 못했다. 둔다면 긴 시험의 답이 그 안에 오지 않을 수 있다. 구현 꾸러미가 그 사실을 확인하고, 기한이 있으면 답을 기다리는 길(기한 없는 요청, 또는 진행 알림을 더하는 계약 변경)을 보고한다. 기한을 넘긴 답을 실패한 시험으로 보이지 않는다: `결과 불명`이다.
+  - **답의 기한.** 이 크레이트는 요청의 답에 제 기한을 두지 않는다(꾸러미 UXR-W3H가 확인했다, 아래 그 절). 긴 시험의 답을 잃는 것은 세션이 끝날 때뿐이고, 그것을 실패한 시험으로 보이지 않는다: `결과 불명`이다.
 - **가림.** 새 멤버에 경로와 주소가 없다. 대화록의 가림은 그대로다.
 - **시험(구현 꾸러미).** `tests/live`(손 기준 `fixtures/s16/control/values.transcript`와 거절하는 꼴), `tests/manual`, 허가와 팩의 재생 상대 시험(`permits.transcript`, `pack-flow.transcript`).
 

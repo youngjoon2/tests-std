@@ -184,6 +184,7 @@ flowchart TD
 | `diagnostic.rs` | 지적의 꼴과 모든 복호기가 쓰는 두 운반 타입. 다른 언어의 문장은 `translation`에 둔다 | `Diagnostic`(`message_in`), `DiagnosticKind`, `DiagnosticData`, `Severity`, `Layer`, `Decoded`, `Spanned` | 9.2, 9.3, [진단의 두 언어](../../interfaces/hbs_schema.md#진단의-두-언어-adr-0037) |
 | `tree.rs` | 범위 있는 TOML 트리. IO 계층이 짓고 순수 크레이트가 복호한다 | `Tree`, `TreeTable`, `TreeEntry`, `TreeValue`, `TreeKind` | 10 |
 | `language.rs` | 화면과 명령줄의 표시 언어, 상태 낱말 표, 두 언어 문구. 출처 축의 낱말 `Origin::word`(꾸러미 CALC-G) | `Language`, `Phrase`, `StatusWord`, `LocalizedText`, `unavailable`, 매크로 `human_text!`, `human_format!` | [화면과 명령줄의 언어](../../interfaces/hbs_schema.md#화면과-명령줄의-언어) |
+| `size_words.rs` | 바이트 크기의 글(`ux.md` 13.2): 수를 그대로, 언어마다 한 꼴 | `byte_size` | |
 | `next_step.rs`, `next_step/tests.rs`, `next_step/cases.txt` | 팩 거부의 다음 할 일의 글(꾸러미 PKG-HINT-G, R-11): `<이유> · 다음 할 일: <할 일>`. 명령줄과 엔진(`hbs_cli`의 `packs/next_step.rs`)과 팩 관리자의 꺼진 단추(`hbs_view_packs`의 `manager.rs`)가 쓰는 한 원천. 경로는 부르는 쪽이 지은 글로 받는다. `cases.txt`는 세 크레이트의 시험이 함께 읽는 손 기준 표 | `next_step::{then, Verb, Pack, Project, outside_places, not_permitted, development_needs_project, interpreter, confirmation, installed, PROJECT_PACKS, INTERPRETER}` | [꾸러미 PKG-HINT-G](../../interfaces/hbs_schema.md#꾸러미-pkg-hint-g-팩-거부의-다음-할-일-next_step-r-11-판정-j172) |
 | `fixtures/`: `mod.rs`, `tree.rs` | 손 fixture(기능 `fixtures`). 값 도우미(가수와 자릿수로 준다)와 손 트리 빌더 | `decimal`, `volts`, `name`, `type_id`, `digest`, `step`, `TreeBuilder`, `TreeItem` | 13.1, 13.2 |
 
@@ -528,6 +529,7 @@ flowchart TD
 | `identity.rs` | 프로필의 `[identify]`를 계획에 대기: 가드가 실행의 신원을 먼저 읽는 호출, 역할의 레벨 읽기에 묶인 조건. 사전 점검과 엔진의 맞춤이 이 둘만 쓴다 | `needs_identity`, `identity_check`, `identity_check_for_type`, `bench_role`, `code_needs_identity`, `IdentityCheck` | 6.2, 6.4 |
 | `closure.rs` | 테스트 파일의 import 닫힘과 `duts` 줄이 이름 대는 프로필. 읽기는 부르는 쪽이 준다 | `close_imports`, `listed_profiles`, `Closure`, `ImportSource`, `RootFile`, `MAX_CLOSURE_FILES` | 7 |
 | `complete.rs` | 테스트 파일의 한 위치에서의 완성. 꾸러미 CALC-G가 `call`의 코드 명령(`CandidateKind::Command`), `call`의 인자와 따르는 차원(`like:<a>`, `quantity`, `unit`)의 값, 값의 `call`(창 밖 `let`·`expect`)과 그 비교 값, 코드 명령의 `let`의 타입을 더했다 | `complete`, `CompletionInput`, `Completion`, `Candidate`, `CandidateKind`, `COMPLETION_ITEMS_MAX` | 8 |
+| `declare.rs` | 테스트 파일의 이름과 그것이 선언된 자리(꾸러미 UXR-NAV): `call`의 그룹, 역할, `$dut.` 값, `import`의 파일. 결합의 찾기를 그대로 쓴다 | `name_uses`, `declared_names`, `NameUse`, `Declared`, `NameKind` | 19 |
 | `form.rs`, `form/keyword.rs` | 명령 줄 하나의 폼 값(레지스트리 선언, DUT 한계로 좁힘). `keyword.rs`는 키워드 줄(`within`, `wait`, `expect`, `ask` 등)의 폼. 값이 `call`의 출력인 `let` 줄은 그 `call`의 폼이다(꾸러미 CALC-G) | `form`, `FormAnswer`, `Form`, `FormCommand`, `FormField`, `FieldLimit`, `FormError` | 18.3, 18.3.1 |
 | `projection.rs` | 테스트 파일 하나의 투영: 화면이 그리는 카드와 타임라인. 반복을 펼치지 않고, 계획이 모르는 길이를 만들지 않는다. 값은 계획의 값이고 측정이 아니다 | `project`, `Projection`, `TestProjection`, `Projected`, `Lane`, `Length`, `LengthUnknown`, `ProjectionError` | 18.4 |
 | `reach.rs` | 입력의 `call` 줄이 닿는 팩 그룹 파일. 명령줄과 앱이 이 함수 하나를 부른다 | `reached_pack_groups`, `ReachedGroups`, `OfferedGroup`, `ReachError` | 18.5 |
@@ -612,7 +614,7 @@ flowchart TD
 | `command.rs` | 엔진 안의 걸린 외부 코드 명령 하나. 어댑터는 형식 역할에 대고, 호스트가 연결의 요청 id를 엔진의 호출에 잇는다. 계산 명령(꾸러미 CALC-N1)은 근원을 지니고 콜백을 거부하며, 출력은 그 호출의 타입으로 대조한다 | `command::Invocation`, `command::Launch`, `command::Callback`, `command::Input`, `command::Effect`, `command::prepare`, `command::place_in_call`, `command::unit_in_call` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_engine.md#5단계-계약-39--코드-명령) |
 | `manual.rs` | 수동 조작: 살아 있는 세션과 같은 일회용 `CheckedCall`을 쓴다 | `manual::Request` | [계약 39의 디버그·수동·코드 명령 제어](../../interfaces/hbs_engine.md#계약-39의-디버그수동코드-명령-제어-판정-80) |
 | `debug.rs` | 실행 중 디버거 결정. 다음 호출을 보낼 실행의 몫이다 | `DebugAction`, `DebugPhase`, `DebugPosition` | [계약 39의 디버그·수동·코드 명령 제어](../../interfaces/hbs_engine.md#계약-39의-디버그수동코드-명령-제어-판정-80) |
-| `inspect.rs` | 디버그 멈춤이 보이는 것: 범위가 쥔 것, 디버거 대상의 상태, 무장한 관찰자. 엔진이 이미 가진 것만이고 호출을 하지 않는다 | `Inspection`, `HeldEntry`, `TargetEntry`, `ObserverEntry`, `Bounded`, `INSPECTION_ENTRIES_MAX` | [FX-LIVE](../../interfaces/hbs_engine.md#fx-live-멈춤의-들여다보기-fr-gap-5-fr-uxb-1-설계-8장-실시간-들여다보기) |
+| `inspect.rs` | 디버그 멈춤이 보이는 것: 범위가 쥔 것, 디버거 대상의 상태, 무장한 관찰자. 멈춘 자리의 이름과 멈춘 까닭의 판정(`VerdictLedger`, 꾸러미 UXR-W3J)도 여기다. 엔진이 이미 가진 것만이고 호출을 하지 않는다 | `Inspection`, `HeldEntry`, `TargetEntry`, `ObserverEntry`, `Bounded`, `INSPECTION_ENTRIES_MAX` | [FX-LIVE](../../interfaces/hbs_engine.md#fx-live-멈춤의-들여다보기-fr-gap-5-fr-uxb-1-설계-8장-실시간-들여다보기) |
 | `safety.rs` | 계약 32a의 주소 없는 값과 상한. IO 쪽이 결과를 이 값으로 바꿔 넣는다. 어느 값도 무장 토큰이나 가드를 건너는 허가가 아니다 | `SafetyInput`, `SafetyEffect`, `SessionDescription`, `SessionPermit`, `ArmRequest`, `ConnectionFailure`, `MAX_CONNECTIONS`, `IDLE_LIMIT_MS` | 17.1, 17.2, 17.8 |
 | `session.rs` | 세션의 비공개 사실과 권한. 주소, IO, 벽시계, 공개 무장 토큰이 없다. 장비 상태와 안전화 예산 | (내부) `Session`, `DeviceState` | 17.2, 17.9 |
 | `session_run.rs` | 시각 찍힌 호스트 사실로 세션 전이를 몬다 | (`Run`의 메서드) | 17.3 |
@@ -806,7 +808,7 @@ flowchart TD
 | 파일 | 하는 일 | 대표 타입·함수 | 계약 절 |
 |---|---|---|---|
 | `lib.rs` | 모듈 선언과 재수출, 코드 철자 열거를 선언하는 매크로 `spelled!`(값의 차례, `ALL`, `as_str`) | | 2 |
-| `breakpoint.rs` | 부르는 쪽이 쥐는 중단점 모음, 계획에 대어 풀기, 문서를 다시 읽은 뒤 다시 붙이기 | `Breakpoints`, `Breakpoint`, `resolve_breakpoints`, `Resolution`, `NotSettable`, `reattach`, `LineMapping`, `DebugDocument`, `BlockHead` | 3 |
+| `breakpoint.rs` | 부르는 쪽이 쥐는 중단점 모음(걸린 `Set`, 꺼 둔 `Off`, 위치를 잃은 것), 계획에 대어 풀기, 문서를 다시 읽은 뒤 다시 붙이기 | `Breakpoints`, `Breakpoint`, `resolve_breakpoints`, `Resolution`, `NotSettable`, `reattach`, `LineMapping`, `DebugDocument`, `BlockHead` | 3 |
 | `position.rs` | 원천 넷의 위치 모델 하나와 신선도를 정하는 바탕 | `Position`, `PositionSource`, `PositionClock`, `Location`, `Freshness`, `Basis`, `BasisChange` | 4 |
 | `operation.rs` | 조작 여섯과 조작을 할 수 없는 이유. 이유는 코드 철자이고 화면 낱말이 아니다 | `Operation`, `Unavailable` | 5.1, 5.2 |
 | `table.rs` | 두 표: 재생 표와 실행 중 조작 표. 표마다 행과 조작의 모든 짝이 한 번씩 있다 | `REPLAY_TABLE`, `LIVE_TABLE`, `replay_cell`, `live_cell`, `ReplayRow`, `LiveState`, `ReplayCell`, `LiveCell`, `Arrival`, `Request` | 5.4, 5.5 |

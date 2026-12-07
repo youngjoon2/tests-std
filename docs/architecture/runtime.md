@@ -1,6 +1,6 @@
 # 실행 구조
 
-main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다. 독립 리뷰 FU3-REVIEW 뒤의 고침 FU3-CONF, FU3-FIX-B, FU3-FIX-C, FU3-FIX-A의 몫은 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄다. 외부 패키지의 소스를 저장소에 담은 꾸러미 VENDOR의 몫(6.3절, 6.4절)은 꾸러미 VENDOR-DOC가 main `6288a539`로 맞췄다. 벤치의 로컬 층을 앱이 보내고 쓰는 꾸러미 LB-G의 몫(4.5절, 5.1절)은 문서 정리 꾸러미 DOC-REV가 main `e69884a4`의 코드로 맞췄다).
+main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다. 독립 리뷰 FU3-REVIEW 뒤의 고침 FU3-CONF, FU3-FIX-B, FU3-FIX-C, FU3-FIX-A의 몫은 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄다. 외부 패키지의 소스를 저장소에 담은 꾸러미 VENDOR의 몫(6.3절, 6.4절)은 꾸러미 VENDOR-DOC가 main `6288a539`로 맞췄다. 벤치의 로컬 층을 앱이 보내고 쓰는 꾸러미 LB-G의 몫(4.5절, 5.1절)은 문서 정리 꾸러미 DOC-REV가 main `e69884a4`의 코드로 맞췄다. UI/UX 리뷰(UXR) 물결 2와 3의 몫은 꾸러미 UXR-DOC2가 main `9531520`의 코드로 맞췄다).
 
 지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 [code-map/pure.md](code-map/pure.md), [code-map/io.md](code-map/io.md), [code-map/app.md](code-map/app.md)이고, 그 색인은 [code-map/README.md](code-map/README.md)다.
 
@@ -73,6 +73,7 @@ flowchart TD
 | 에이전트 → 지식 서버 | stdin EOF에서 끝난다 | 같다 | 에이전트의 몫 |
 | 에이전트 → 조작 서버 | stdin이 끝나면 통로를 닫고 끝난다 | 앱이 대화를 닫으면 파이프를 닫고 표를 지운다. 그 뒤의 `tools/call`은 서버가 짓는 `channel_closed` 결과다([hbs_control_mcp.md 5절](../interfaces/hbs_control_mcp.md#5-차례-턴-취소-끝)) | 에이전트의 몫 |
 
+- **회수가 끝나지 않은 연결.** 자식은 끝났는데 나머지(그 Job의 다른 구성원, 파이프의 끝)를 확인하지 못하면 회수의 결과는 `Reaped::Unsettled`(끝 코드와 함께)다(`hbs_rpc` `src/device.rs`, 꾸러미 SIM-REAP). 남은 구성원이 아직 돌며 연 것을 쥐고 있을 수 있다.
 - **고아 어댑터.** 엔진이 강제로 끝나 남은 `SafeOnEof` 어댑터는 다음에 장비를 잠그기 전에 처리한다: 벤치 연결, 탐침, 연결 없는 안전화, 명령줄 벤치 실행이 `hbs_cli` `src/bench/mod.rs`의 `before_lock`을 지나고, 거기서 `OrphanRecovery`(`src/machine.rs`)가 기록된 신원(PID와 생성 시각)으로 그 프로세스 하나만 `hbs_rpc::end_recorded`로 끝낸다. 이 함수를 `hbs_rpc`와 `hbs_cli` 밖에서 부르지 못하게 gate의 `api` 규칙 `end-recorded-cli-only`가 본다. 엔진(`Cooperative`)의 신원은 주지 않는다.
 - **엔진 모드의 끝 코드.** 세션이 어떻게 끝났는지를 말하고, `hbs_cli` `src/engine_control.rs`의 `serve`가 한 판단(`Ending`)으로 정한다(꾸러미 FU3-ENG, main `5c763369`, 주도 세션 판정 J73·J75·J76, [hbs_cli.md 22.5](../interfaces/hbs_cli.md#225-엔진-제어와-콘솔)).
   - 0(`Closed`): 제어 쪽이 세션을 닫은 끝. 한가할 때 `engine.shutdown`에 답한 끝과, 쥔 것이 없을 때의 제어 EOF다. 쥔 것(`holds`)은 시작을 받아 `run.finished`나 시작 거부를 아직 보내지 않은 실행과, 열기 중을 포함한 열린 벤치 연결이다. 앱의 정상 닫기(`end_session`, 벤치는 `bench.close` 뒤)가 여기에 든다.
@@ -138,7 +139,7 @@ flowchart TD
 | 프로세스 | 스레드 | 하는 일 | 자리 |
 |---|---|---|---|
 | `hbstudio.exe` | gpui 포그라운드(주 스레드) | 모든 entity의 상태 변경과 render. `cx.spawn` 작업: 심장박동 고리(500 ms마다 백그라운드 타이머 뒤 `heartbeat`), 엔진 사건 고리, 대화 사건 고리 | `hbs_station` `src/session.rs`, `hbstudio` `src/assembly_assist.rs` |
-| | gpui 백그라운드 실행기 | 파일 읽기와 쓰기(설정, UI 상태, 문서, 폴더 훑기), 분석, 엔진 띄우기와 사건 하나씩 기다리기, 기록 읽기, ACP 대화 전체(`hbs_assist` `src/peer.rs`의 `serve` future), 조작 통로 구동(`hbs_assist` `src/operate/link.rs`의 `drive`) | `hbs_workspace`, `hbs_station`, `hbs_runs` `src/load.rs`, `hbs_assist` |
+| | gpui 백그라운드 실행기 | 파일 읽기와 쓰기(설정, UI 상태, 문서, 폴더 훑기), 분석, 선언과 쓰는 곳과 프로젝트에서 찾기, 탐색의 마지막 판정, 기록 걷기의 줄 견주기, 엔진 띄우기와 사건 하나씩 기다리기, 기록 읽기, ACP 대화 전체(`hbs_assist` `src/peer.rs`의 `serve` future), 조작 통로 구동(`hbs_assist` `src/operate/link.rs`의 `drive`) | `hbs_workspace`, `hbs_station`, `hbs_runs` `src/load.rs`, `hbs_assist` |
 | | `hbs_assist operation channel` | 파이프에 답을 막아 쓴다 | `hbs_assist` `src/operate/link.rs` |
 | | `hbs_control_mcp channel` | 서버의 연결을 받고 파이프를 읽어 사건 큐(16칸)에 넣는다. 파이프는 `Channel::open`이 부른 쪽의 스레드에서 만든다 | `hbs_control_mcp` `src/host.rs` |
 | | `hbs_rpc` 연결 스레드 | 엔진 연결 하나, 에이전트 연결 하나에 넷씩 | `hbs_rpc` `src/rpc.rs` |
@@ -147,6 +148,7 @@ flowchart TD
 | | `engine stderr` | 유한 큐(16덩이)에서 꺼내 stderr에 쓴다. 막히면 출력 손실로 엔진에 돌아간다 | `hbs_cli` `src/engine_output.rs` |
 | | `hbs-run` | 시뮬레이션 실행 하나(디버그 포함): 엔진 상태 기계를 돌리고 시뮬레이터와 교환하고 기록을 쓴다. 제어 소유자와는 `RunBridge`로만 닿는다 | `hbs_cli` `src/engine_control.rs`의 `launch`, `src/run.rs`, `src/session.rs`, `src/run_bridge.rs` |
 | | `hbs-bench-session` | 벤치 연결 하나의 작업자: 어댑터, 잠금, 무장, 실행을 쥔다 | `hbs_cli` `src/bench/service.rs`의 `Service::start` → `src/bench/interactive.rs` |
+| | `hbs-pack-test` | 앱이 시킨 팩의 적합성 시험 하나(꾸러미 UXR-W3O). 벤치 작업자는 기다리지 않고, 안전 요청은 그것을 지나간다. 엔진은 끝낼 때 이 스레드를 기다리지 않는다 | `hbs_cli` `src/bench/interactive.rs`의 `test_pack` |
 | | `hbs-bench-inputs`, `hbs-bench-result` | 벤치 실행 앞의 입력 다시 읽기와 안전 지문 대조, 끝난 뒤의 기록 접기 | `hbs_cli` `src/bench/interactive.rs` |
 | | `hbs-link-endpoint` | 접속점마다 하나. 칸 우선순위 큐에서 꺼내 RPC에 넣기만 하고 장비 답을 기다리지 않는다. 그 밑에 `hbs_rpc` 연결 스레드 넷 | `hbs_link` `src/worker.rs` |
 | | `hbs-link-safe-reopen` | 안전 전용 재시작 한 번. 기다림마다 10 s(`restart::bound`). `EndpointHost::finish`는 이 스레드의 결과를 기다려 그것이 연 어댑터를 끝낸다(꾸러미 ENG-LATE) | `hbs_link` `src/host.rs` |
@@ -199,7 +201,7 @@ flowchart TD
 
 ### 4.4 시뮬레이션 실행
 
-1. 실행 패널(`hbs_view_run` `src/launch.rs`)의 시작. 실행은 저장된 파일로만 한다(I9). 입력은 `hbs_workspace` `src/run_inputs.rs`가 지금 분석 세대의 저장된 파일로 짓는다: 경로, 파일마다의 `sha256`, 실행 입력 다이제스트, 실행 폴더의 부모(`hbs_files::run_folder_place`, `<프로젝트>\.hbstudio\runs`).
+1. 실행 패널(`hbs_view_run` `src/launch.rs`)의 시작. 들어오는 길은 둘이다. 실행 설정 창(`f4`)과, 창 없이 시작하는 직행(`f5`, `ctrl-f5`, 패널 머리의 단추, 탐색의 테스트 행, 원문 `test` 줄의 표지. `hbstudio` `src/assembly_direct.rs`)이다. 직행은 시뮬레이션에서만 곧바로 시작하고, 대상이 벤치이면 실행 설정 창을 연다. 실행은 저장된 파일로만 한다(I9). 입력은 `hbs_workspace` `src/run_inputs.rs`가 지금 분석 세대의 저장된 파일로 짓는다: 경로, 파일마다의 `sha256`, 실행 입력 다이제스트, 실행 폴더의 부모(`hbs_files::run_folder_place`, `<프로젝트>\.hbstudio\runs`).
 2. 엔진 세션이 준비되지 않았으면 `hbs_station`의 `Station::start_session`이 엔진을 띄우고 악수한다(1.2). 심장박동이 시작된다.
 3. `hbs_view_run` `src/launch.rs`의 `Launch` → `hbs_runs` `src/control.rs`의 `Runs::start_with` → `EngineControl::start` → `run.start`.
 4. 엔진: 제어 소유자가 `hbs-run` 스레드를 띄운다. `hbs_cli` `src/run.rs`의 `run_observed`가 적재기로 같은 파일을 다시 읽고 다이제스트를 견준다(다르면 `NotStarted`의 `digest_mismatch`이고 실행 폴더가 없다). 계획을 짓고(`hbs_plan`), 실행 폴더(`hbs_run_store::create_run`), 입력 사본(`RunStore::store_input`), 기록 머리를 쓴다. 폴더가 생겼으면 `Started`로 답한다. 계획이 사전 점검에서 거부되면(쌍둥이가 없는 역할, `host_only`가 아닌 코드 명령 같은 것) 그 거부를 기록에 적고 시뮬레이터를 띄우지 않으며, 종료 2의 `run.finished`가 온다.
@@ -229,21 +231,21 @@ flowchart TD
 
 ### 4.6 디버그 세션
 
-1. 중단점: `hbs_workspace` `src/documents.rs`의 `Documents`가 문서마다 쥔다(`hbs_debug`의 `Breakpoints`). 엔진 위치로 푸는 것은 `src/breakpoints.rs`다. 실행 패널의 목록은 `hbs_view_run` `src/breakpoints.rs`다.
+1. 중단점: `hbs_workspace` `src/documents.rs`의 `Documents`가 문서마다 쥔다(`hbs_debug`의 `Breakpoints`). 문서를 닫으면 줄 번호, 줄의 글, 켜고 끔을 프로젝트가 지니고(`src/breakpoints/kept.rs`) UI 상태에 남긴다. 다시 열 때 그 줄의 글이 같을 때만 붙이고, 아니면 `중단점 위치 잃음`이다. 엔진 위치로 푸는 것은 `src/breakpoints.rs`다. 실행 패널의 목록은 `hbs_view_run` `src/breakpoints.rs`다.
 2. 시작: `hbs_view_run`의 `Launch` → `hbs_runs` `Runs::start_with`(디버그 인자와 함께) → `EngineControl::start_debug`(`run.debug_start`. 안의 `start`는 `run.start`와 같은 몸) → 엔진의 실행 작업자, 디버그 다리(`hbs_cli` `src/run_bridge/debug.rs`).
-3. 엔진 상태 기계의 디버그 결정(`hbs_engine` `src/debug.rs`): 중단점의 동작을 보내기 전에 멈춘다. 멈출 때마다 `run.debug_changed`(위치, 토큰, 들여다보기)를 보내고, 멈춘 동안 쥔 것이 바뀌면 `run.debug_inspection`을 보낸다.
+3. 엔진 상태 기계의 디버그 결정(`hbs_engine` `src/debug.rs`): 중단점의 동작을 보내기 전에 멈춘다. 멈출 때마다 `run.debug_changed`(위치, 토큰, 들여다보기. 시작이 값을 청했으면 그 자리의 이름과 멈춘 까닭의 판정 줄도, 꾸러미 UXR-W3J)를 보내고, 멈춘 동안 쥔 것이 바뀌면 `run.debug_inspection`을 보낸다.
 4. 조작: Continue, Pause, Step Over, Step In, Step Out, Stop → `run.debug_control`. 토큰을 실어 보내므로 낡은 요청은 동작하지 못한다. 멈춘 동안의 수동 호출도 가드를 지나고 실행에 "수동 개입"이 붙는다(`hbs_engine` `src/manual.rs`).
 5. 위치 보이기: `hbs_runs` `src/debug.rs` → `hbstudio` `src/assembly_live_line.rs`. 실행한 바이트와 같은 저장된 문서에서만 그 줄을 보인다.
 6. 일시 정지 한계는 엔진 상수 `PAUSE_LIMIT_MS`(60,000)이고 DUT 프로필은 줄이기만 한다. 벤치에서 만료되면 안전 순서다. 시뮬레이션의 멈춤 동안에는 가상 시계가 선다.
 
-- 장비 없는 원천이 둘 더 있다. 계획 재생은 엔진을 띄우지 않고 `hbs_debug`의 재생 표로 계획 시간을 걷는다(`hbs_view_run` `src/replay.rs`). 기록 걷기는 결과 보기가 끝난 기록에서 한다.
+- 장비 없는 원천이 둘 더 있다. 계획 재생은 엔진을 띄우지 않고 `hbs_debug`의 재생 표로 계획 시간을 걷는다(`hbs_view_run` `src/replay.rs`). 기록 걷기는 결과 보기가 끝난 기록에서 한다. 걸음마다 조립(`hbstudio` `src/assembly_walk.rs`)이 기록의 줄을 지금 문서와 견줘, 같거나 옮겨진 줄만 원문에서 따라 보인다.
 - 규범: [설계 8장](../design/08-debugging.md), [hbs_debug.md](../interfaces/hbs_debug.md), [hbs_wire.md 「5단계 · 실행 디버그 제어」](../interfaces/hbs_wire.md#5단계--실행-디버그-제어), [hbs_runs.md 「5단계 · 실행 중 위치와 기록 걷기」](../interfaces/hbs_runs.md#5단계--실행-중-위치와-기록-걷기), [hbstudio.md 「5단계 · 디버그와 패널」](../interfaces/hbstudio.md#5단계--디버그와-패널).
 - 검증: ACC-3.12, ACC-5.1 자동 시험으로 확인. 실제 키보드와 화면(ACC-5.6)은 소유자 확인 필요.
 
 ### 4.7 모니터
 
 1. 벤치: 모니터 패널(`hbs_view_monitor`)이 `hbs_station` `src/monitor.rs`의 스냅샷을 그린다. 엔진은 세션이 이미 받은 증거를 모니터 묶음으로 투영해 `bench.monitor`로 보내고(`hbs_cli` `src/monitor.rs`. 스스로 읽기를 예약하지 않는다), 앱은 `bench.monitor_credit`으로 흐름을 조절한다.
-2. 수동 동사(켜기, 설정값 같은 것): `bench.manual` → 엔진의 `src/bench/manual.rs` → 실행과 같은 가드와 무장 규칙(`hbs_engine` `src/manual.rs`). 사람만 하고 AI 조작의 도구가 없다.
+2. 수동 동사(켜기, 설정값 같은 것): `bench.manual` → 엔진의 `src/bench/manual.rs` → 실행과 같은 가드와 무장 규칙(`hbs_engine` `src/manual.rs`). 사람만 하고 AI 조작의 도구가 없다. 끝난 요청의 답(읽기면 그 필드의 값)은 station이 연결마다 지니고 모니터가 새것부터 보인다(`hbs_view_monitor` `src/results.rs`, 꾸러미 UXR-W3L).
 3. 시뮬레이션: 시작이 모니터를 요청했으면 같은 투영이 `run.monitor`로 오고 `run.monitor_credit`으로 돌려준다.
 
 - 장비를 여는 것은 모니터가 아니다. 받기는 장비를 열지 않는다(`hbs_station` `src/monitor.rs`).
@@ -263,13 +265,14 @@ flowchart TD
 
 ### 4.9 팩 설치와 허용과 적합성
 
-1. 앱: 팩 관리자(`hbs_view_packs` `src/manager.rs`)가 검사(`inspect`. 엔진 세션이 없으면 연다), 설치(`install`), 허용(`enable`), 허용 해제(`disable`), 개발 중(`develop`)을 `pack.manage`로 엔진에 시킨다. 사람만 한다. [팩 설치…] 대화상자의 경로는 폴더나 zip이고, [찾아보기…]·[zip 찾아보기…]·인터프리터의 [찾아보기…]는 시스템 경로 창(`prompt_for_paths`)으로 고른다. 「기대 다이제스트」 칸의 값은 요청의 `expected_digest`로 간다(폴더는 선택, zip은 필수. [ADR 0060](../adr/0060-pack-install-ux-and-zip.md)).
-2. 엔진: `hbs_cli` `src/packs/management.rs`. 설치는 고른 폴더의 매니페스트와 나열한 파일을 고정해 읽고 사용자 팩 자리 `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`에 복사한다. 허용은 나열한 파일의 다이제스트에 묶인 신뢰 기록을 `trust.json`에 쓴다(`hbs_machine_store::write`).
+1. 앱: 팩 관리자(`hbs_view_packs` `src/manager.rs`)가 검사(`inspect`. 엔진 세션이 없으면 연다), 설치(`install`), 허용(`enable`), 허용 해제(`disable`), 개발 중(`develop`), 실린 템플릿을 프로젝트에 두기(`template`), 적합성 시험(`test`)을 `pack.manage`로 엔진에 시킨다. 사람만 한다. [팩 설치…] 대화상자의 경로는 폴더나 zip이고, [찾아보기…]·[zip 찾아보기…]·인터프리터의 [찾아보기…]는 시스템 경로 창(`prompt_for_paths`)으로 고른다. 「기대 다이제스트」 칸의 값은 요청의 `expected_digest`로 간다(폴더는 선택, zip은 필수. [ADR 0060](../adr/0060-pack-install-ux-and-zip.md)).
+2. 엔진: `hbs_cli` `src/packs/management.rs`. 설치는 고른 폴더의 매니페스트와 나열한 파일을 고정해 읽고 사용자 팩 자리 `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`에 복사한다. 허용은 나열한 파일의 다이제스트에 묶인 신뢰 기록을 `trust.json`에 쓴다(`hbs_machine_store::write`). 그 항목은 파일마다의 다이제스트(`file_digests`)도 지니고, 검사는 그것으로 허용 뒤 바뀐 파일의 목록을 답한다.
+   - 실린 템플릿: 앱 폴더 `templates\` 바로 아래의 폴더만 받아 프로젝트 팩 자리에 옮긴다(`hbs_files`의 `place_in_project`). 허용하지 않는다. 허용은 사람이 팩 id를 친 뒤의 일이다.
    - 기대 다이제스트: 폴더면 팩 다이제스트와 견준다(`stated`, `mismatch`). 다르면 두 값으로 거부하고 아무것도 쓰지 않는다. 같으면 답의 `digest_match`(`pack`)다.
    - zip(`from_archive`): 기대 다이제스트(파일의 SHA-256)가 필수다. `hbs_files` `src/executable_pack/archive.rs`의 `stage`가 쓰기를 막은 핸들로 바이트를 읽어 다이제스트를 먼저 견주고, zip을 엄격히 읽고(`miniz_oxide`의 `inflate::core`로 선언 크기의 버퍼에 푼다), 모든 항목을 검사한 뒤에야 사용자 팩 자리의 부모 폴더 아래 준비 폴더 `.hbs-archive-<프로세스>-<n>`에 쓴다(그 전에 끝난 프로세스가 남긴 준비 폴더를 지운다). 만든 폴더와 파일은 `discard`까지 잡아 다른 프로세스의 쓰기·지우기·이름 바꾸기를 막는다(`archive/held.rs`). 그 폴더를 폴더 설치의 검사(`Files::for_install`)와 같은 길로 검사·설치하고, 끝나면 성공이든 실패든 준비 폴더를 지운다(`Staged::discard`. 만든 것만 그 정체로). zip은 검사와 설치만 받는다. 답의 `digest_match`는 `archive`다.
 3. 답을 받으면 관리자가 `Registries::reload`를 부른다. 레지스트리 세대가 오르고 분석이 다시 돈다(4.1).
 4. 명령줄: `hbs pack enable <폴더> [--interpreter <절대 경로>]`(`hbs_cli` `src/packs/trust.rs`. 같은 내용을 보이고 팩 id를 입력받는다), `hbs pack dev <프로젝트 팩 폴더> [--interpreter <절대 경로>]`(같은 확인으로 그 폴더의 개발 중 항목을 쓴다. 프로젝트 자리 밖은 거부), `hbs pack disable <팩 id>`(이 PC의 그 팩의 허용과 개발 중을 모두 거둔다, `disable_pack_everywhere`), `hbs pack list [<프로젝트 폴더>]`, `hbs pack digest <폴더 또는 zip>`(보낼 다이제스트 한 줄), `hbs pack install <폴더 또는 zip> --expect <다이제스트>`(`src/packs/install.rs`. 다이제스트를 견준 뒤 위 2의 검사와 설치를 이 프로세스에서 부른다. 불일치는 종료 1이고 쓰지 않는다).
-5. 적합성: `hbs pack test <폴더>`(`hbs_cli` `src/packs/testing.rs`) → `hbs_link`의 `conformance`(`src/conformance/runner.rs`). 드라이버를 `SafeOnEof`로 띄우고, 쌍둥이 쪽으로 `hbs-sim.exe`(`start_twin`)나 기술 파일의 `[sim]` 표로 지은 바이트 상대를 쓴다. 벡터는 저장소의 `conformance/*.vectors`를 컴파일 때 넣은 것이다(`src/conformance/vectors.rs`). 결과는 `conformance.json`에 적고(`record_conformance`), 작업 폴더는 `station\conformance-work\`다. 적합성을 실행하는 길은 이 명령뿐이고, 팩 관리자의 검사는 기록된 결과를 읽는다. 코드 명령 팩은 `src/packs/command_test.rs`가 명령마다 그 팩의 프로그램을 `PackProcess::open`으로 띄워 메모리 형식 벡터를 돌리고, 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 사례마다 한 연결에서 돌린다(꾸러미 CALC-N2, [conformance.md 「손 계산 벡터」](../interfaces/conformance.md#손-계산-벡터-계약-변경-p2-c-adr-0059)). 확인된 제품 팩(calc)은 허용 기록 없이 시험한다.
+5. 적합성: `hbs pack test <폴더>`(`hbs_cli` `src/packs/testing.rs`) → `hbs_link`의 `conformance`(`src/conformance/runner.rs`). 드라이버를 `SafeOnEof`로 띄우고, 쌍둥이 쪽으로 `hbs-sim.exe`(`start_twin`)나 기술 파일의 `[sim]` 표로 지은 바이트 상대를 쓴다. 벡터는 저장소의 `conformance/*.vectors`를 컴파일 때 넣은 것이다(`src/conformance/vectors.rs`). 결과는 `conformance.json`에 적고(`record_conformance`), 작업 폴더는 `station\conformance-work\`다. 앱의 [적합성 시험]은 같은 일을 엔진의 제 스레드(3절의 `hbs-pack-test`)에서 하고, 결과는 엔진의 답으로 온다. 팩 관리자의 검사는 기록된 결과를 읽는다. 어느 쪽이든 실장비 검증이 아니다. 코드 명령 팩은 `src/packs/command_test.rs`가 명령마다 그 팩의 프로그램을 `PackProcess::open`으로 띄워 메모리 형식 벡터를 돌리고, 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 사례마다 한 연결에서 돌린다(꾸러미 CALC-N2, [conformance.md 「손 계산 벡터」](../interfaces/conformance.md#손-계산-벡터-계약-변경-p2-c-adr-0059)). 확인된 제품 팩(calc)은 허용 기록 없이 시험한다.
 6. 실행 때: 어댑터의 허락(`AdapterAdmission`)은 제품 팩의 확인(`hbs_files` `src/product.rs`의 기대 다이제스트)이나 지금 다이제스트의 허용만 받는다.
 
 - 규범: [설계 4장](../design/04-packs.md)의 「수명주기」와 「신뢰와 안전」, [hbs_machine_store.md 5절](../interfaces/hbs_machine_store.md#5-신뢰-기록과-적합성), [conformance.md](../interfaces/conformance.md), [hbs_view_packs.md](../interfaces/hbs_view_packs.md), [hbs_cli.md 22.6](../interfaces/hbs_cli.md#226-팩-명령과-탐침), [hbs_link.md 2절](../interfaces/hbs_link.md#2-띄우기와-허가).
@@ -349,18 +352,19 @@ flowchart TD
   settings.toml                 설정. 키 하나씩 범위 패치로 쓴다
   keymap.toml                   사용자 키 파일(계약 KEY-C). 행 하나씩 범위 패치로 쓴다
 %LOCALAPPDATA%\hbstudio\
-  ui-state.json                 창 배치 글, 최근 폴더, 세션(폴더, 열린 탭, 활성 탭, 선택), 대화의 선택
+  ui-state.json                 판 3. 창 배치 글(판 2), 최근 폴더, 세션(폴더, 열린 탭, 활성 탭, 선택,
+                                캐럿과 스크롤), 트리의 펼침, 열 폭, 폴더마다의 중단점, 대화의 선택
   ui-state.rejected-<n>.json    읽지 못했거나 거절한 UI 상태를 옮겨 둔 것
   reviewed-run-inputs.txt       수락한 줄의 실행 전 확인
   packs\<id>\<version>\         사용자 팩 자리
   station\                      hbs_machine_store의 뿌리
-    trust.json                  신뢰 기록(허용, 인터프리터 경로, 개발 중 폴더)
+    trust.json                  신뢰 기록(허용과 파일마다의 다이제스트, 인터프리터 경로, 개발 중 폴더)
     conformance.json            적합성 결과
     permits.json                무인 실행 허가(장비 신원의 사본 포함)
     locks.json                  장비 잠금
     energize.json               통전 기록부(통전 의도, 버스 열기)
     <파일>.write-lock           파일마다의 쓰기 잠금
-    conformance-work\           hbs pack test의 작업 폴더
+    conformance-work\           적합성 시험의 작업 폴더
   conversations\session-<stamp>-<seq>\
     edits\                      편집 사본. 에이전트의 cwd
     knowledge\snapshot.json     가린 지식 스냅샷
@@ -371,11 +375,11 @@ flowchart TD
 | 상태 | 쓰는 쪽 | 읽는 쪽 |
 |---|---|---|
 | `settings.toml` | `hbs_workspace` `src/settings.rs`의 `Settings`. 키 목록은 `SETTING_KEYS`(설정 11 `agent_operations_without_approval` 포함). 그 밖의 설정은 없다(`quality-rules.md` 2장) | 같은 곳. 시작할 때와 `reload` 때 백그라운드에서 |
-| `keymap.toml` | 계약만(KEY-C, [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)): `hbs_workspace`의 `Keymap`이 키 편집기의 바꿈을 행 하나의 패치로 쓴다(KEY-G2). 사람이 문서로 열어 고칠 수도 있다. 설정이 아니다(`quality-rules.md` ST-9) | `Keymap`. 시작할 때와 `reload` 때 백그라운드에서. 창은 기다리지 않는다(처음 묶음은 기본 표와 잠긴 묶음). 지금 판은 읽지 않는다 |
+| `keymap.toml` | (KEY-C, [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)): `hbs_workspace`의 `Keymap`이 키 편집기의 바꿈을 행 하나의 패치로 쓴다(KEY-G2). 사람이 문서로 열어 고칠 수도 있다. 설정이 아니다(`quality-rules.md` ST-9) | `Keymap`. 시작할 때와 `reload` 때 백그라운드에서. 창은 기다리지 않는다(처음 묶음은 기본 표와 잠긴 묶음). 지금 판은 읽지 않는다 |
 | `ui-state.json` | 끝낼 때 한 번(`hbstudio` `src/assembly_quit.rs` → `UiStateStore::save`) | 시작할 때 한 번(`UiStateStore::load`). 창은 이 읽기 하나만 기다린다 |
 | `reviewed-run-inputs.txt` | `hbs_runs` `src/reviewed_input.rs` | 같은 곳 |
 | 사용자 팩 자리 | 엔진의 팩 설치(`hbs_cli` `src/packs/management.rs`, `hbs pack install`). 설치하는 동안 그 부모 폴더에 게시 스크래치 `.hbs-install-*`와 zip의 준비 폴더 `.hbs-archive-*`가 잠깐 있다(끝나면 지운다. 끝난 프로세스가 남긴 `.hbs-archive-*`는 다음 zip 설치가 지운다) | 앱과 엔진의 레지스트리 적재. 프로젝트가 `hbstudio.toml`의 `[pack]`으로 고정한 것만 |
-| `station\*.json` | `hbs.exe`만: `hbs_machine_store::write`를 부르는 곳은 `hbs_cli`뿐이다(허용, 적합성, 허가 발급, 잠금, 통전 기록부) | 엔진(`before_lock`, 허가, 적합성). 앱은 `hbs_machine_store::read`로 신뢰 기록과 통전 기록부만 읽는다(`hbs_workspace` `src/registry.rs`, `energize_channels`) |
+| `station\*.json` | `hbs.exe`만: `hbs_machine_store::write`를 부르는 곳은 `hbs_cli`뿐이다(허용, 적합성, 허가 발급과 거두기, 잠금, 통전 기록부) | 엔진(`before_lock`, 허가, 적합성). 앱은 `hbs_machine_store::read`로 신뢰 기록과 통전 기록부만 읽고, 허가 목록은 엔진에 묻는다(`permit.manage`. 제어 소유자가 벤치 작업자를 거치지 않고 답한다)(`hbs_workspace` `src/registry.rs`, `energize_channels`) |
 | 대화 폴더 | `hbs_agent`(사본, 스냅샷, 표), 에이전트(`edits\`) | 에이전트, 지식 서버(스냅샷), 조작 서버(표), 턴 끝의 `hbs_agent` |
 
 - 파일 쓰기는 원자적이다. 문서, 설정, UI 상태, PC 단위 저장은 모두 `hbs_files::save_file`(곁의 임시 파일, `sync_all`, 바꿔 놓기)을 지난다. PC 단위 저장은 그 앞에 `<파일>.write-lock`을 잡고, 잡혀 있으면 기다리지 않고 거부한다(`hbs_machine_store` `src/storage.rs`).
@@ -416,7 +420,8 @@ flowchart TD
   packs\std\                    제품 팩 자리(hbs_files::PRODUCT_PACKS). 저장소의 packs\를 옮긴 것
   packs\calc\                   제품 팩 calc(꾸러미 CALC-N2). 저장소의 packs\calc\와
     bin\hbs-cmd-calc.exe        그 팩이 나열하고 띄우는 프로그램(빌드가 짓는다. 6.3절)
-  templates\                    Install::templates가 경로를 짓기만 한다
+  templates\                    실린 드라이버 템플릿. 앱의 마법사와 엔진의 팩 관리자가 읽는다(Install::templates)
+  manual\README.md              앱의 도움말 → 설명서가 연다(MANUAL_IN_APP_FOLDER). 없으면 쓸 수 없음(이유)
 ```
 
 - 경로는 실행 중인 실행 파일의 경로(`std::env::current_exe`)에서 파일 이름만 바꿔 짓는다(`with_file_name`). PATH 탐색, 설정, 옵션, 환경 변수, 다른 폴더는 없다. 짓기만 하고 있는지 보지 않는다. 없는 파일은 그것을 읽거나 띄우는 자리가 원인과 함께 알린다([hbs_cli.md 4절](../interfaces/hbs_cli.md#4-설치-배치-od-7), [hbs_files.md 30절](../interfaces/hbs_files.md#30-앱-자리-app_places-계약-변경-s2-c4), [38절](../interfaces/hbs_files.md#38-엔진과-기록-폴더의-자리-s3-cx-d)).
@@ -424,7 +429,7 @@ flowchart TD
   - 지식 서버가 없으면 대화를 열 수 없다. 조작 서버가 없으면 그 대화의 조작은 쓸 수 없고 대화는 지식 서버만으로 연다.
   - 제품 팩 자리의 팩은 `hbs_files` `src/product.rs`의 기대 id, 판, 다이제스트로 확인한다. 두 실행 파일이 같은 적재기를 쓰므로 같은 상태를 낸다. calc처럼 빌드가 짓는 프로그램을 나열하는 팩은 그 프로그램을 뺀 선언의 다이제스트로 확인하고, 프로그램은 나열한 파일로 있는지만 본다(`PRODUCT_PROGRAM_PACKS`, 꾸러미 CALC-N2, [hbs_files.md 33.1절](../interfaces/hbs_files.md#331-프로그램을-싣는-제품-팩-꾸러미-calc-n2-adr-0059-3)). 프로그램이 없으면 그 팩은 `제품(미검증)`이고 나열한 파일이 없다는 문제가 보인다.
 - `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `Install`이 모른다. 디버거 팩의 매니페스트가 `run = { program = … }`으로 나열하고, 드라이버는 시작할 때 자기 실행 파일이 그 팩의 나열한 드라이버인지 확인한다(`hbs_files` `src/executable_pack.rs`의 `native_driver`). 앱 실행 폴더에서 두 드라이버는 `templates\`의 디버거 팩 템플릿 폴더 안에 있다(6.3절, 꾸러미 ONB-2).
-- `templates\`와 `conformance\`는 실행 중에 읽지 않는다. 적합성 벡터는 `hbs_link`가, 환영 쪽 예제(`templates/welcome/`)는 `hbs_workspace`가 컴파일 때 넣는다. 그 밖의 템플릿 팩을 제품 코드가 스스로 읽는 자리는 없다(시험만 읽는다).
+- `conformance\`는 실행 중에 읽지 않는다. 적합성 벡터는 `hbs_link`가, 환영 쪽 예제(`templates/welcome/`)는 `hbs_workspace`가 컴파일 때 넣는다. `templates\`의 드라이버 템플릿은 벤치 설정 마법사가 타입마다 나열하고(`hbs_workspace` `src/templates.rs`), 사람이 [프로젝트에 두기]를 누르면 엔진이 그 폴더를 프로젝트 팩 자리로 옮긴다(`hbs_cli` `src/packs/management.rs`).
 
 ### 6.3 소스 빌드에서 실행 폴더로
 
@@ -443,6 +448,7 @@ flowchart TD
   templates\                     worktree의 templates\ 사본, 그리고
     rsp_debugger\hbs-driver-gdb.exe   hbs_driver_gdb의 bin. 그 템플릿의 pack.toml이 나열하고 띄우는 파일
     t32_debugger\hbs-driver-t32.exe   hbs_driver_t32의 bin. 같다
+  manual\                        worktree의 docs\manual\ 사본(설명서와 그림)
   notices\                       라이선스와 고지문. 어느 프로그램도 읽지 않는다(아래)
     LICENSE-MIT, LICENSE-APACHE  저장소의 라이선스
     crates\hbs_ui\…, crates\hbs_shell\…
@@ -459,7 +465,7 @@ flowchart TD
 - **제품 팩의 프로그램(꾸러미 CALC-N2, 판정 J138).** 제품 팩이 나열하는 프로그램 가운데 빌드가 짓는 것(`hbs_files`의 `PRODUCT_PROGRAM_PACKS`, 팩마다 `bin/<bin>.exe`)은 두 스크립트가 지어 그 팩 폴더의 `bin\`에 넣는다: 지금은 calc의 `packs\calc\bin\hbs-cmd-calc.exe` 하나다. 팩은 자기가 나열한 프로그램만 자기 폴더에서 띄우므로 `hbs.exe` 곁에 두지 않는다. 그 바이트는 빌드마다 다르므로 제품 확인은 프로그램을 뺀 선언으로 하고(6.2절), 실행된 바이트는 등록부와 기록이 적는 팩 다이제스트에 든다. 목록은 `.ps1`의 `$packPrograms`, `.cmd`의 `_hbs_pack_programs`(`<꾸러미>:<bin>:<팩>`)다. gate의 `layers` 단계가 그 목록을 코드의 표와 견주고(팩의 `pack.toml`이 트리에 있고 프로그램을 적는지, 프로그램 자체는 트리에 없는지도 본다), 그 꾸러미는 `third-party\`의 루트에 든다. 꾸린 `packs\`와 빌드 명령은 자체 시험(`tools\test-gate.ps1`의 `build-app-*`)이 본다. 시험의 설치는 `hbs_cli`의 시험 지원 `calc_pack`이 빌드한 프로그램을 같은 자리에 넣는다.
 - **디버거 팩 템플릿(꾸러미 ONB-2, IMP-003).** 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `hbs.exe` 곁에 두지 않는다. 코드가 그 곁에서 찾지 않고(6.2절의 `native_driver`), 드라이버는 자기를 나열한 디버거 팩의 폴더에서 그 팩의 파일일 때만 돈다. 그래서 두 스크립트는 드라이버를 지어 그것을 나열하고 띄우는 템플릿의 폴더에 넣는다: `templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`. 템플릿 폴더 하나(`pack.toml`, `target.toml`, 드라이버)가 그대로 디버거 팩이고, 사람이 프로젝트 팩 자리에 복사해 타깃을 적고 허용한다([설명서 「디버거 팩」](../manual/README.md#디버거-팩)). 목록은 `.ps1`의 `$debuggerDrivers`, `.cmd`의 `_hbs_debuggers`(`<꾸러미>:<bin>:<템플릿>`)다. 제품 팩(`packs\`)으로 싣지 않는 까닭: 팩 다이제스트가 드라이버 실행 파일의 바이트를 덮고 그 바이트는 빌드마다 달라 제품 팩 표(6.2절)에 적을 수 없으며, 표에 없는 제품 자리의 팩(`제품 자리(미검증)`)의 드라이버는 `hbs_link`가 띄우지 않는다(`AdapterAdmission::ProductUnverified`). 또 타깃 배치(`target.toml`)는 타깃마다 다르고 팩이 나열한 파일이어야 한다. 두 드라이버가 링크하는 외부 패키지는 루트(실행 파일과 팩의 프로그램의 꾸러미)가 링크하는 것 안에 있어 `notices\third-party\`가 덮는다(자체 시험 `build-app-debugger-drivers-link-only-what-the-notices-cover`).
 - **배포 ZIP(꾸러미 ONB-2, IMP-013, 소유자 결정 C의 J112).** `ops\package-app.ps1`과 `ops\package-app.cmd`(인자 없음)는 같은 셸의 `build-app`을 인자 없이 돌려 release 빌드로 `target\app\`을 새로 꾸린 뒤, 판을 읽고 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이다(모든 꾸러미가 `version.workspace = true`이므로 실행 파일의 `CARGO_PKG_VERSION`, 기록에 남는 판과 같다). git에 묻지 않으므로 git 없는 트리에서도 정해지고, 글자는 영문자·숫자·`.`·`+`·`-`만 받는다. ZIP은 `target\app\`의 파일을 `/` 경로로 맨 위 폴더 없이 담는다(`.ps1`은 .NET의 `System.IO.Compression`, `.cmd`는 Windows의 `tar.exe`). `.sha256`은 소문자 16진 64자리, 빈칸 둘, ZIP 이름이고 줄 끝이 없다(`.cmd`는 `certutil.exe`로 잰다). 확인은 `target\dist\check\`를 지우고 그 빈 폴더에 ZIP을 풀어 파일의 경로와 바이트가 `target\app\`과 같은지 견주고(`.cmd`는 `fc.exe /b`), 어느 `.exe`·`.dll`도 VC++ 런타임이나 UCRT의 DLL을 가져오지 않는지 보고(꾸러미 REV-CRT. `.ps1`은 PE 가져오기 표와 지연 로드 표를 읽고, `.cmd`는 `findstr.exe`로 바이트 안의 이름을 찾는다. 실행 파일은 `.cargo\config.toml`의 `+crt-static`으로 C 런타임을 정적으로 링크한다), 그 폴더의 `hbs.exe help`를 경로로 띄워 종료 코드 0을 본다(`.ps1`은 60초 한도, `.cmd`는 한도 없음). 그 폴더는 확인한 사본으로 남는다. 종료 코드는 0, 실패 1(`[package-app] FAILED: …`, `.cmd`가 Windows 프로그램을 못 찾으면 `[package-app] REFUSED: …`), 인자 2다. 설치 프로그램과 서명은 없다.
-- **`templates\`를 넣는 이유.** 코드는 `Install::templates`로 `<설치 폴더>\templates` 경로를 짓기만 하고 읽지 않는다(6.2절). 그러나 [설명서](../manual/README.md)의 「적합성과 템플릿」이 드라이버 템플릿 팩이 설치 폴더의 `templates\`에 있다고 적고, 팩 작성자가 그 폴더를 복사해 쓴다([기능 사양서](../spec/functional-spec.md)). 코드가 짓는 자리와 문서가 말하는 자리가 같으므로 저장소의 `templates\`를 그대로 옮긴다. 환영 쪽 예제 `templates\welcome\`도 함께 옮겨진다(앱은 그것을 컴파일 때 넣었으므로 읽지 않는다).
+- **`templates\`를 넣는 이유.** 벤치 설정 마법사의 드라이버 단계와 [프로젝트에 두기]가 이 폴더의 템플릿을 쓰고(6.2절, 꾸러미 UXR-W3H), [설명서](../manual/README.md)의 「적합성과 템플릿」대로 팩 작성자가 그 폴더를 복사해 쓴다([기능 사양서](../spec/functional-spec.md)). 그래서 저장소의 `templates\`를 그대로 옮긴다. 환영 쪽 예제 `templates\welcome\`도 함께 옮겨진다(앱은 그것을 컴파일 때 넣었으므로 읽지 않는다).
 - **어긋남의 확인.** gate 자체 시험(`tools\test-gate.ps1`의 `build-app-*`)이 두 스크립트를 stand-in cargo로 돌려, 꾸린 폴더의 이름과 자리가 코드가 짓는 것과 같은지 본다. 이름은 그것을 짓는 소스 줄에서 읽는다(`hbs_files` `src/places.rs`의 `engine_path`와 `PRODUCT_PACKS`, `hbs_cli` `src/install.rs`의 `Install::beside`, `hbstudio` `src/inputs.rs`의 `conversation_places`, `hbs_files` `src/product.rs`의 제품 팩 표). 제품 소스가 `with_file_name`으로 짓는 실행 파일 이름은 모두 배치에 있어야 하고, 실행 파일마다 그것을 짓는 bin 대상(`cargo metadata`)이 빌드 명령에 있어야 한다. 두 셸이 같은 파일을 꾸리는지, 실패에서 폴더가 그대로인지도 본다([tools/README.md 「App folder」](../../tools/README.md#app-folder-opsbuild-appps1-opsbuild-appcmd)). 이 확인은 자체 시험에 있으므로 핵심 gate는 돌리지 않는다. 뒤에 바뀜(꾸러미 FU-TOOL, main `e7fef78`): gate의 `layers` 단계도 모든 모드에서(정책 `appFolder`) 코드가 짓는 배치와 두 스크립트의 목록(이름, bin 대상의 패키지, 같은 이름 폴더의 복사, 제품 팩의 `pack.toml`, `with_file_name`의 실행 파일 이름)을 견준다. 그래서 크레이트만 고치는 꾸러미의 핵심 gate도 어긋남에서 실패한다(`[gate] App folder: …` 줄). 자체 시험의 `build-app-*`는 스크립트를 실제로 돌리는 확인으로 남는다. 뒤에 바뀜(꾸러미 FU3-TOOL, main `e9141a23`): 같은 `layers` 단계가 고지문도 본다(`tools/gate.ps1`의 `Get-AppNotices`). 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 그 파일이 모두 트리에 있어야 하며, 모든 `crates/*/NOTICE.md`가 그 목록에 든다. `crates/*/src/`(`src/fixtures/`는 빼고)의 `include_str!`·`include_bytes!`가 읽는 파일은 모두 `assets` 항목의 고지문에 덮이거나 저장소 자신의 자리(`own`)에 있어야 하고, `assets` 항목마다 그것을 읽는 곳이 있어야 한다. 이름을 짓지 못하는 읽기도 실패다. 자체 시험의 `build-app-*`는 꾸린 `notices\`의 이름과 바이트를 본다. 뒤에 바뀜(꾸러미 FU3-LIC, main `7edf2ef9`): 같은 단계가 `cargo tree --locked --offline`으로 루트 패키지 여섯(배치의 실행 파일을 짓는 꾸러미)이 링크하는 외부 패키지를 다시 구해 트리의 `third-party\`와 견준다(`Get-ThirdParty`, `Test-ThirdParty`): 빠지거나 남는 패키지, 판, 라이선스 식, 본문의 바이트, 남는 파일. 라이선스 파일이 없는 패키지는 정책 `appFolder.notices.thirdParty.borrowed`가 선언한 다른 패키지의 본문을 싣는다. 줄 `[gate] Third-party licenses: …`가 그 수를 말한다. 뒤에 바뀜(꾸러미 ONB-2): gate의 `layers` 단계는 디버거 드라이버의 목록과 `DEV-BUILD.txt`를 읽지 않는다(`tools\gate.ps1`은 그대로). 그것은 자체 시험이 본다: 두 스크립트의 디버거 드라이버 목록이 같고 bin 대상이 그 꾸러미의 것이며 템플릿의 `pack.toml`이 그 실행 파일을 나열하고 띄우는지, 워크스페이스의 bin을 띄우는 템플릿이 모두 목록에 있는지(`build-app-debugger-*`), dev 빌드의 배치와 `DEV-BUILD.txt`의 바이트(`build-app-*-dev-*`), 배포 ZIP의 파일과 바이트, `.sha256`, 확인 단계(`package-app-*`).
 - 창 없는 끝에서 끝 시험은 시험마다 스크래치 폴더에 배치를 짓는다: `hbs_cli` `tests/support/mod.rs`(`hbs.exe`, `hbs-sim.exe` 자리에 실제 시뮬레이터나 `hbs-peer.exe`, 저장소의 `packs/`), `hbstudio` `tests/support/engine.rs`(`install_with_packs`: `install\hbs.exe`, `install\hbs-sim.exe`, `install\packs`, 스크래치의 `station`). AI 시험은 `hbs_knowledge_mcp.exe`도 옮긴다.
 

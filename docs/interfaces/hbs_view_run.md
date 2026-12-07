@@ -302,7 +302,7 @@ impl RunPanel {
 }
 ```
 
-- **Output 탭.** 기록 사실과 출력 줄이 탭보다 길면 키트의 세로 막대(`hbs_ui::scrollbar`)가 탭 위 오른쪽에 보인다(`ux.md` 4절, J57). 앞에는 막대 없이 넘겼다. `output_scrollbar()`는 마지막으로 그린 막대이고, 줄이 탭에 들거나 다른 탭이 앞에 있거나 실행 전 확인이 패널을 덮으면 `None`이다. 시험: `tests/run/fx_ui2d.rs`의 `output_taller_than_its_tab_shows_the_kit_bar`.
+- **Output 탭.** 기록 사실과 출력 줄이 탭보다 길면 키트의 세로 막대(`hbs_ui::scrollbar`)가 탭 위 오른쪽에 보인다(`ux.md` 4절, J57). 앞에는 막대 없이 넘겼다. `output_scrollbar()`는 마지막으로 그린 막대이고, 줄이 탭에 들거나 다른 탭이 앞에 있거나 실행 전 확인이 패널을 덮으면 `None`이다. 뒤에 바뀜: 기록 사실은 요약 열로 갔고(꾸러미 UXR-RUN) 출력 줄은 콘솔의 가상 목록이다(꾸러미 UXR-W3L, 아래 그 절). 이 막대를 보던 시험은 없어졌다.
 - **실행 전 확인의 줄 목록.** 높이 180 DIP(UI 크기에 비례)의 상자보다 줄이 많으면 상자 위 오른쪽에 세로 막대가 보인다. 커서 키가 줄을 옮기면 막대도 따른다. `review_scrollbar()`는 확인이 그려진 곳(패널이나 실행 설정)의 막대이고, 확인이 없거나 줄이 상자에 들면 `None`이다. 시험: `tests/run/fx_ui2.rs`의 `accepted_lines_taller_than_their_box_show_the_kit_bar`(줄 30개와 1개).
 - **계획 재생의 행의 키.** Run 구역의 재생 시계 행(`계획 · 계획 시간 · 상대 시계`)의 키 `계획` / `Plan`은 계획의 낱말을 짓는 한 곳(`hbs_plan::words::POSITION`, `hbs_workspace::plan_words`로 닿는다)에서 온다. 글자는 전과 같다. 행에는 선택자 `run-plan-row:<키> · <시계>`가 있다. 시험은 조립의 `tests/fx_replay`(두 언어)가 본다: 그린 행의 키가 `POSITION`의 낱말이다.
 

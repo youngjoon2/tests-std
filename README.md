@@ -51,9 +51,9 @@ hbstudio runs your tests itself. There is one path from text to hardware: a plai
 - **No hardware needed to start.** Every type declares a simulation twin, and `hbs-sim.exe` runs the twins on a virtual clock. The welcome example runs with no device and no bench file, and its results stay labelled as a simulation run.
 - **The engine protects the board.** A call beyond a limit is refused, never clipped. Turning power on needs a person to arm the bench. Every way a run can end goes through the safety plan. Software is not an emergency stop, and the screens say so. While a bench is connected, <kbd>Ctrl+Shift+F12</kbd> asks it to go to its safe state, even with a dialog open or the focus in a text field.
 - **Results say what they know.** Verdicts are words: `Passed`, `Failed`, `Indeterminate (…)`, `Not evaluated (…)`, `Error`, `Skipped (…)`, `Aborted`, `No verdict`. An unknown value stays unknown, and nothing missing turns into 0 or a pass. Every run leaves a record (`run.jsonl`) that exports to JUnit XML, CSV and per-line CSV.
-- **A debugger for tests.** Breakpoints, Step Over, Step In and Step Out, pause with a time limit, plan replay, and a look at the values where a run stopped.
-- **Editing a test.** Open a test or a declared group in the Project panel. Switch between `.hbt`, CSV, Steps and Diagram in the same tab. The source editor offers completion and quick fixes. Steps shows the selected slot’s timeline, and Diagram shows its declared timing alongside the chain. The Problems panel links diagnostics back to source.
-- **Bench tools.** A bench setup wizard, a bench panel with the connection check and arming, a monitor with manual operation, a pack manager, and unattended-run permits that a person issues for command-line bench runs.
+- **A debugger for tests.** <kbd>F5</kbd> debugs and <kbd>Ctrl+F5</kbd> runs the open test on the simulation. Breakpoints that stay with the project, Step Over, Step In and Step Out, pause with a time limit, plan replay, a walk through a finished record, and the names, values and stop cause where a run stopped.
+- **Editing a test.** Open a test or a declared group in the Project panel. Switch between `.hbt`, CSV, Steps and Diagram in the same tab. The source editor offers completion, quick fixes, go to declaration, find references and project search. Steps shows the selected slot’s timeline, and Diagram shows its declared timing alongside the chain. The Problems panel links diagnostics back to source.
+- **Bench tools.** A wizard that sets up a bench or adds a device to one, a bench panel with the connection check and arming, a monitor with manual operation, a pack manager with conformance tests, and unattended-run permits that a person issues, lists and revokes for command-line bench runs.
 - **An AI assistant you review.** Talk to Claude, Codex or Copilot over ACP. The agent works on copies and proposes changes that you accept piece by piece. It can also operate the app through the same commands, availability checks and guards a person uses, with your approval. Confirming arming and each AI-started bench run, accepting changes, installing packs and issuing permits stay with people.
 - **Finding your way around.** File, Edit, View, Run, Debug, Bench and Help share commands and shortcuts with the palette. Use the status bar icons to switch panels. The studio opens in English with One Dark. File → Settings changes the language, light or dark appearance, font sizes and button depth. On the command line, use `hbs.exe --lang ko` for Korean.
 
@@ -88,7 +88,7 @@ flowchart LR
 - Device types are data, and so are their twins, so a type that a pack defines is simulated too.
 - Each driver shows a verification level per capability: declared, matches its own simulation, reads verified on this device, actions and safety verified on this device. This version records only the first two, so `hbs run --require verified` is always refused at preflight.
 - The app hands AI agents two MCP servers: a read-only knowledge server (`hbs_knowledge_mcp`) and the operation server (`hbs_control_mcp`), which reaches the app over the conversation's named pipe. An operation is not a new path: the app runs it as the command a person would run.
-- The code is 53 Rust crates in layers: pure (no IO, clock or threads), IO, windowless executables, models (gpui without drawing), UI, and a dev-only test kit. The gate checks the layer rules.
+- The code is 54 Rust crates in layers: pure (no IO, clock or threads), IO, windowless executables, models (gpui without drawing), UI, a dev-only test kit, and the native gate tool. The gate checks the layer rules.
 
 ## A first test
 
@@ -131,7 +131,7 @@ after = "300 ms"
 emit = { role = "uart", line = "READY" }
 ```
 
-In the app, <kbd>F4</kbd> opens the run setup; choose the test and press **Run**. From the command line, in the example folder (the forms follow the usage lines of `hbs.exe help`):
+In the app, <kbd>Ctrl+F5</kbd> runs the open test on the simulation; <kbd>F4</kbd> opens the run setup instead. From the command line, in the example folder (the forms follow the usage lines of `hbs.exe help`):
 
 ```bat
 hbs.exe check welcome.hbt --dut board.dut.toml
@@ -210,6 +210,7 @@ From the acceptance checklist, [`docs/spec/requirements.md` chapter 4](docs/spec
 | AI conversation and review | Confirmed by automated tests with a scripted ACP peer; real Claude, Codex and Copilot (login, MCP) need owner confirmation | ACC-6.1–6.5 |
 | AI operating the app | Confirmed by automated tests (windowless, replay peers); a round trip with a real agent and the real windows need owner confirmation | ACC-7.8–7.16 |
 | UI languages, writing tests without typing, CSV format, exports, performance R1–R5 | Confirmed by automated tests; the real screens, GPU and IME need owner confirmation | ACC-7.2, ACC-7.5–7.7 |
+| User key file, screen text in both languages, and the UI/UX review (starting runs, navigation, results, workbench, first bench, record walk, breakpoints, review and conversation, pack flow) | Confirmed by automated tests (windowless, replay peers), except the prose of the engine side (ACC-7.29: not checked yet); the real screens need owner confirmation (ACC-7.22, ACC-7.39, ACC-7.51) | ACC-7.17–7.51 |
 | Owner screen checklists for stages 2 to 6 | Owner confirmation needed; stage 6: not checked yet | ACC-2.9, ACC-3.14, ACC-4.5, ACC-5.6, ACC-6.6 |
 
 ## Getting started
@@ -278,7 +279,7 @@ ops\build-app.cmd
 ops\build-app.cmd dev
 ```
 
-Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from; the two debugger pack templates there carry their driver (`templates\rsp_debugger\hbs-driver-gdb.exe` for a GDB server, `templates\t32_debugger\hbs-driver-t32.exe` for TRACE32). `notices\` holds the licenses: the repository's two, the notices of the third-party code, values and files the executables carry (the `NOTICE.md` files with the font, icon, color and GPUI licenses they name, each at its path in the tree), and `notices\third-party\`, a copy of [`third-party/`](third-party/README.md): the list of the external packages the executables link, with their license texts. No program reads that folder; it is for the people who get the folder. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
+Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from; the two debugger pack templates there carry their driver (`templates\rsp_debugger\hbs-driver-gdb.exe` for a GDB server, `templates\t32_debugger\hbs-driver-t32.exe` for TRACE32). `manual\` is a copy of [`docs/manual/`](docs/manual), the manual that Help → Manual opens. `notices\` holds the licenses: the repository's two, the notices of the third-party code, values and files the executables carry (the `NOTICE.md` files with the font, icon, color and GPUI licenses they name, each at its path in the tree), and `notices\third-party\`, a copy of [`third-party/`](third-party/README.md): the list of the external packages the executables link, with their license texts. No program reads that folder; it is for the people who get the folder. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
 
 - The script checks the shell first, as `env` does, and builds through `tools\cargo.ps1` or `tools\cargo.cmd` (`build --release --locked`; in the multi-worktree arrangement, the same build slots). It works in a source bundle without `.git` too.
 - Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, or the tree lacks a notice or `third-party\`, the folder is left as it was; the last line says why, and the exit code is not 0.
@@ -306,7 +307,7 @@ Most documents are written in Korean. [`tools/README.md`](tools/README.md) and t
 ## Repository layout
 
 ```text
-crates/        53 Rust crates (hbs_*): pure, IO, executables, models, UI, and the dev-only testkit
+crates/        54 Rust crates (hbs_*): pure, IO, executables, models, UI, the dev-only testkit, and the gate tool
 packs/std/     the product pack: types supply, relay, debugger, console, can, and the raw endpoint
 templates/     the welcome example and the driver template packs
 conformance/   conformance test vectors per device type

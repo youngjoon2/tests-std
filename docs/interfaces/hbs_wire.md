@@ -1929,8 +1929,8 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-3.md)). 엔진 제어 통로(`hbs_wire::control`)의 더하기뿐이고 장비 쪽 묶음과 기록 줄은 바뀌지 않는다.
 
 - **묶음과 동결.** 닿는 것은 5단계 끝(2026-11-24)에 동결한 제어 통로의 추가분이다(33절: 디버그, 수동 조작과 모니터, 팩 관리. 그 뒤 자라는 규칙으로 더한 「FX-LIVE」와 「기대 다이제스트」 포함). 이 절은 그 위에 자라는 규칙(14절, `architecture/interfaces.md` 5장)으로 선택 멤버, 작업의 철자, 메서드 하나를 더한다. 동결한 요청·답·통지의 바이트는 바뀌지 않는다: 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. `CONTROL_PROTOCOL`과 `PROTOCOL`은 1 그대로이고 `RECORD_VERSION`은 오르지 않는다(기록 줄이 바뀌지 않는다). 앞의 손 기준(`fixtures/s5/control/`, `fixtures/s9/live/`, `fixtures/s10/control/pack-digest.transcript`)은 판과 바이트가 그대로다.
-- **상태.** 계약만이다(꾸러미 UXR-C4는 문서만 고친다). 코덱과 호스트는 ADR 0072의 결과 표의 묶음 H, I, J, L, O가 넣고, 그 꾸러미들은 3단계 엔진 꾸러미(P3-N3이 이 크레이트를, P3-N4가 호스트를 고친다)가 병합된 뒤에 자른다. 이 절의 동결은 그 구현 꾸러미가 손 기준과 소비자를 등록한 뒤에 주도 세션이 정한다.
-- **새 손 기준.** `fixtures/s16/control/`에 둔다(아래 「손 기준」). 이 꾸러미는 fixture를 두지 않는다: 구현 꾸러미가 이 절의 글대로 손으로 쓴다(시험 대상 코드가 만든 바이트를 쓰지 않는다). 판 필드는 줄 파일 `hbs-lines 1 control`, 대화록 `hbs-transcript 1`이다.
+- **상태.** 구현됨: 코덱과 호스트는 꾸러미 UXR-W3H(`template`), UXR-W3I(`permit.manage`), UXR-W3J(이름과 멈춘 까닭), UXR-W3L(수동 읽기의 값), UXR-W3O(바뀐 파일과 적합성)가 넣었다(아래 그 절). 3단계 엔진 꾸러미를 기다리지 않았다(판정 UXR-W의 「UXR-C4」 13): P3-N2~N6은 이 구현이 든 크레이트에서 시작한다. 아직 동결하지 않았다: 이 절의 동결은 그 구현 꾸러미가 손 기준과 소비자를 등록한 뒤에 주도 세션이 정한다.
+- **새 손 기준.** `fixtures/s16/control/`에 둔다(아래 「손 기준」). 구현 꾸러미가 이 절의 글대로 손으로 썼다(시험 대상 코드가 만든 바이트를 쓰지 않는다). 판 필드는 줄 파일 `hbs-lines 1 control`, 대화록 `hbs-transcript 1`이다.
 
 ### 멈춤의 이름과 멈춘 까닭 (「FX-LIVE」를 넓힌다)
 
@@ -1947,7 +1947,7 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 
     | `state` | 뜻 | 지니는 멤버 |
     |---|---|---|
-    | `value` | 그 이름이 값을 쥐고 있다 | `value`(기록 줄의 값 꼴: 양 `{"value","unit"}`이나 낱말 `{"value"}`, 8절), `origin?`(기록의 `origin` 철자. `let`에는 있고 `loop`에는 없다: 반복 변수는 계획이 적은 값이다), `computed_from?`(출처가 `computed`일 때만, 기록 판 5의 `let` 줄과 같은 꼴), `not_known?`(`true`일 때만 쓴다: 그 낱말은 필드가 "모름"으로 선언한 낱말이다) |
+    | `value` | 그 이름이 값을 쥐고 있다 | `value`(기록 줄의 값 꼴: 양 `{"value","unit"}`이나 낱말 `{"value"}`, 8절), `origin?`(기록의 `origin` 철자. `loop`에는 없다: 반복 변수는 계획이 적은 값이다. `let`에는 엔진이 쥔 출처가 있을 때 있다: 장비와 코드 명령이 준 값에는 늘 있고, 반복 변수나 그 복사를 옮겨 적은 `let`에는 없다. 받는 쪽은 출처 없는 값을 계획이 적은 값으로 보인다), `computed_from?`(출처가 `computed`일 때만, 기록 판 5의 `let` 줄과 같은 꼴), `not_known?`(`true`일 때만 쓴다: 그 낱말은 필드가 "모름"으로 선언한 낱말이다) |
     | `empty` | 이 실행이 그 이름의 줄에 아직 닿지 않았다 | 없음 |
     | `missing` | 그 줄이 돌았고 값을 내지 못했다 | `why`: `failed`(판정으로 값이 없다: 실패나 판정 불가) 또는 `errored`(`done`으로 끝나지 않았거나 멈춤이 돌지 않게 했다) |
     | `sensitive` | 민감한 읽기의 `let`이다([ADR 0062](../adr/0062-secrets-and-masking.md)) | 없음. 값은 싣지 않는다 |
@@ -2016,7 +2016,7 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 | `fixtures/s16/control/pack-flow.transcript` | `hbs-transcript 1` | `template`과 그 답, 있는 자리의 거부, `changed`인 팩의 `inspect`와 `changes`, 파일별 다이제스트 없는 허용 기록의 `inspect`, `test`와 통과한 답, 실패 하나를 지닌 답. 다이제스트는 꼴만 맞춘 자리 표시 값이다 |
 
 - 소비자의 시험은 구현 꾸러미가 등록한다: 이 크레이트의 `tests/control`(줄마다 읽고 같은 바이트로 쓰기, 거절하는 꼴), 엔진 쪽 `hbs_cli`, 클라이언트 쪽 `hbs_engine_client`, 모델 쪽 `hbs_runs`·`hbs_station`. 앞 묶음의 손 대화록이 그대로 통과하는 것도 본다.
-- 정책: 새 메서드 이름과 멤버 이름(`permit.manage`, `bindings_omitted`, `stopped_by`, `verdicts_omitted`, `changes_omitted`, `failures_omitted`, `listed_utc`, `permit_unknown`)을 `tools/policy/wire-fields.txt`에, 흔한 낱말(`values`, `bindings`, `readings`, `changes`, `conformance`, `failures`, `notes`, `cause`, `why`, `permits`, `revoked`, `granted`, `current`)을 `wire-keys.txt`에 더하는 것은 구현 꾸러미가 범위 파일의 `protected` 줄로 한다.
+- 정책: 새 메서드 이름과 멤버 이름(`permit.manage`, `bindings_omitted`, `verdicts_omitted`, `changes_omitted`, `failures_omitted`, `listed_utc`, `permit_unknown`)을 `tools/policy/wire-fields.txt`에, 흔한 낱말(`values`, `bindings`, `stopped_by`, `readings`, `changes`, `conformance`, `failures`, `notes`, `cause`, `why`, `permits`, `revoked`, `granted`, `current`)을 `wire-keys.txt`에 더하는 것은 구현 꾸러미가 범위 파일의 `protected` 줄로 한다.
 
 ## 꾸러미 UXR-W3H: `pack.manage`의 작업 `template` (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 H)
 
@@ -2044,7 +2044,7 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 - **동결한 바이트.** 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다: `fixtures/s9/live/`와 `fixtures/s5/control/`의 손 기준이 그대로 읽고 써진다(`tests/control/values.rs`의 `without_the_request_the_bytes_are_those_of_before`, `live.rs`, `debug.rs`).
 - **손 기준.** `fixtures/s16/control/values.transcript`(`hbs-transcript 1 control`): 악수, `"inspect":true,"values":true`의 디버그 시작, 중단점의 관찰(값과 출처를 쥔 `let`, 출처 없는 `loop`, `empty`), 계속, `running`, 실패의 관찰(`stopped_by`: `failure`, 줄, 판정 줄 하나의 값·출처·증거 구간·시계), 정지. `values.lines`(`hbs-lines 1 control`): 받는 꼴 셋(`missing`의 두 까닭, `sensitive`, `not_known`, `computed_from`, 넘친 수 7 / `error`와 빈 `verdicts` / `stopped_by` 없는 `at-failure`)과 거절하는 꼴 다섯(`inspect` 없는 `values`, `bindings` 없는 `bindings_omitted`, `loop`의 `origin`, `empty`의 `value`, `at-breakpoint`의 `stopped_by`). 소비자: 이 크레이트의 `tests/control/values.rs`, `hbs_engine_client`의 `tests/live`, `hbs_runs`의 `tests/runs/values.rs`.
 - **정책.** `wire-fields.txt`에 `bindings_omitted`, `verdicts_omitted`, `wire-keys.txt`에 `bindings`, `stopped_by`, `why`, `verdicts`, `not_known`을 더했다. `stopped_by`는 위 「UXR-C4」의 정책 줄과 달리 `wire-keys.txt`에 두었다: 세션 타입 선언의 TOML 키이기도 해서 `hbs_catalog`가 그 낱말을 글 리터럴로 읽는다(JSON 키로만 거부한다).
-- **출처 없는 `let`(수정 회차 2, 계약과 다른 점).** 위 「UXR-C4」의 표는 `origin?`을 "`let`에는 있고 `loop`에는 없다"로 적는다. 반복 변수(또는 그 복사)를 복사한 `let`(`let copy = $level`)은 엔진이 쥔 출처가 없어 `origin` 없이 온다(기록의 그 `let` 줄도 `from`만 있고 `origin`이 없다). 엔진은 장비·코드 명령이 준 값마다 출처를 주므로 출처 없는 `let` 값은 계획이 적은 값의 복사다. 화면은 반복 변수와 같은 `없음(계획이 적은 값)`을 보인다. 계약 글의 정리는 주도 세션 몫이다.
+- **출처 없는 `let`(수정 회차 2. 위 표의 `origin?`을 이 사실에 맞췄다).** 반복 변수(또는 그 복사)를 복사한 `let`(`let copy = $level`)은 엔진이 쥔 출처가 없어 `origin` 없이 온다(기록의 그 `let` 줄도 `from`만 있고 `origin`이 없다). 엔진은 장비·코드 명령이 준 값마다 출처를 주므로 출처 없는 `let` 값은 계획이 적은 값의 복사다. 화면은 반복 변수와 같은 `없음(계획이 적은 값)`을 보인다.
 - **가림.** 25.4절 그대로다. 새 멤버에 경로와 주소가 없다.
 
 ## 꾸러미 UXR-W3L: 수동 읽기의 값 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 L)
