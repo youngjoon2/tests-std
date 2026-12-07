@@ -111,6 +111,11 @@ pub struct FileChange {
     pub current: Option<String>,
 }
 spelling_table!(ConformanceVerdict,2,{Passed=>"passed",Failed=>"failed"});
+impl ConformanceVerdict {
+    pub fn passed(self) -> bool {
+        self == Self::Passed
+    }
+}
 /// A conformance test's result: held against the pack's own simulation, never real equipment.
 /// The levels it left are the report's `inspection.verification`.
 #[derive(Clone, Debug, PartialEq, Eq)]

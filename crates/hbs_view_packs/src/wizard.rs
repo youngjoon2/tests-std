@@ -17,8 +17,8 @@ pub struct TemplateAnswer {
 }
 impl EventEmitter<TemplateAnswer> for PacksPanel {}
 
-/// The folder of [`PacksPanel::allow_folder`] was inspected: its id field waits for the
-/// person (the assembly gives it the focus).
+/// The folder of [`PacksPanel::allow_folder`], or of an [Allow] that inspected first (package
+/// UXR-W3O), was inspected: its id field waits for the person (the assembly gives it the focus).
 #[derive(Clone, Debug)]
 pub struct AllowReady {
     pub folder: Arc<Path>,
@@ -168,7 +168,11 @@ impl PacksPanel {
             return;
         }
         self.allowing = None;
-        let id = report.pin.id.clone();
+        self.await_identity(folder, &report.pin.id, cx);
+    }
+    /// The inspected pack of `folder` waits for its id: the message says to type it and
+    /// [`AllowReady`] goes out.
+    pub(super) fn await_identity(&mut self, folder: Arc<Path>, id: &str, cx: &mut Context<Self>) {
         self.message = Some(said(|lang| {
             hbs_ui::ui_format!(
                 lang,

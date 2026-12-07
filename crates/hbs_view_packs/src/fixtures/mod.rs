@@ -41,6 +41,20 @@ pub fn message(panel: &PacksPanel, cx: &App) -> Option<SharedString> {
         .message_in(lang)
         .map(|text| SharedString::from(text.to_owned()))
 }
+/// The lines of the detail list, in its order.
+pub fn details(panel: &PacksPanel) -> Vec<SharedString> {
+    panel
+        .detail
+        .borrow()
+        .iter()
+        .map(|line| line.text.clone())
+        .collect()
+}
+/// Why the operation `op` is off, as its button says it; `None` while it is on.
+pub fn reason(panel: &PacksPanel, op: Op) -> Option<SharedString> {
+    let at = manager::OPERATIONS.iter().position(|o| *o == op)?;
+    panel.reasons[at].clone()
+}
 /// The labels of the rows the pack list shows, in its order (package AIC-F fix round 2: a test
 /// holds an AI operation's `list_packs` against them).
 pub fn rows(panel: &PacksPanel) -> Vec<SharedString> {
@@ -55,4 +69,11 @@ pub fn rows(panel: &PacksPanel) -> Vec<SharedString> {
 /// the inputs' place).
 pub fn user_pack_place(panel: &PacksPanel) -> Option<Arc<Path>> {
     panel.user_packs.clone()
+}
+/// Whether the field of the pack id to allow has the keyboard focus.
+pub fn identity_focused(panel: &PacksPanel, w: &Window, cx: &App) -> bool {
+    panel
+        .controls
+        .as_ref()
+        .is_some_and(|c| c.id.focus_handle(cx).is_focused(w))
 }

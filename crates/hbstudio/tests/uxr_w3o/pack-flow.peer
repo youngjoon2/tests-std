@@ -1,0 +1,22 @@
+hbs-transcript 1 control · package UXR-W3O: the pack manager on the exchanges of fixtures/s16/control/pack-flow.transcript (an @EXCHANGE line is one of them, its id this session's) and the reports of pack-flow.lines (an @REPORT word): [Allow] inspects first; the changed files; the conformance test; the allow the person confirmed, and the folder read again
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+@EXCHANGE 8 2
+@EXCHANGE 9 3
+@EXCHANGE 10 4
+@EXCHANGE 11 5
+> {"id":"rpc:6","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":@REPORT_0@}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":@REPORT_1@}
+> {"id":"rpc:8","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:8","jsonrpc":"2.0","result":@REPORT_2@}
+> {"id":"rpc:9","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:9","jsonrpc":"2.0","result":@REPORT_3@}
+> {"id":"rpc:10","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"enable","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project","expected":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"confirmation":"example.scpi_supply"}}
+< {"id":"rpc:10","jsonrpc":"2.0","result":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","place":"project","state":"enabled","inspection":{"license":"MIT","commands":[],"transports":[{"driver":"example.scpi_supply","transport":"tcp"}],"files":[],"digest_exclusions":[],"verification":[],"sandbox":false,"needs_interpreter":false},"grant":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"development":false}}}
+> {"id":"rpc:11","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:11","jsonrpc":"2.0","result":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","place":"project","state":"enabled","inspection":{"license":"MIT","commands":[],"transports":[{"driver":"example.scpi_supply","transport":"tcp"}],"files":[],"digest_exclusions":[],"verification":[],"sandbox":false,"needs_interpreter":false},"grant":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"development":false}}}
+> engine shutdown
+< {"id":"rpc:12","jsonrpc":"2.0","result":{}}

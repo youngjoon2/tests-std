@@ -991,7 +991,10 @@ mod tests {
         let said = failures
             .iter()
             .map(|f| {
-                assert_eq!((f.driver.as_str(), f.capability.as_str()), ("example", "command"));
+                assert_eq!(
+                    (f.driver.as_str(), f.capability.as_str()),
+                    ("example", "command")
+                );
                 assert_eq!(f.detail.text, why());
                 (f.device_type.as_str(), f.vector.as_str(), f.step)
             })

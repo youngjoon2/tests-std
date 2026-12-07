@@ -1223,6 +1223,9 @@ pub(super) fn availability(
     if let Some(available) = super::w3i::availability(id) {
         return available;
     }
+    if let Some(available) = super::w3o::availability(id, fixed, parts, cx) {
+        return available;
+    }
     if let Some(available) = super::nav::availability(id, context, models, fixed, parts, cx) {
         return available;
     }

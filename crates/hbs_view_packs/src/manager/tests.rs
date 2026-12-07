@@ -47,6 +47,8 @@ fn report() -> PackReport {
         }),
         conflict: None,
         digest_match: None,
+        changes: None,
+        conformance: None,
     }
 }
 fn panel_in(cx: &mut TestAppContext) -> (Entity<PacksPanel>, &mut gpui::VisualTestContext) {
@@ -332,7 +334,11 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
     w.run_until_parked();
     w.update(|w, cx| {
         panel.update(cx, |p, cx| {
-            assert!(p.action(Op::Enable, KOREAN, cx).is_err());
+            // Without an inspection [Allow] is that inspection, never an allow.
+            assert_eq!(
+                p.action(Op::Enable, KOREAN, cx).unwrap().operation,
+                Known::Known(Op::Inspect)
+            );
             p.show_report(report(), cx);
             p.controls
                 .as_ref()
@@ -530,10 +536,10 @@ fn each_button_that_is_off_says_its_own_reason(cx: &mut TestAppContext) {
     w.run_until_parked();
     let inspect_first = "쓸 수 없음(선택한 폴더의 검사 결과 필요)";
     let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
-    assert_eq!(reasons[0], None, "[Inspect folder] is on");
-    for reason in &reasons[1..] {
-        assert_eq!(reason.as_deref(), Some(inspect_first));
-    }
+    // An allow, a marking as in development and a conformance test inspect first (package
+    // UXR-W3O): they are on, as [Inspect folder] is.
+    let first = Some(SharedString::from(inspect_first));
+    assert_eq!(reasons, [None, first.clone(), None, first, None, None]);
     w.update(|w, cx| w.draw(cx).clear(cx));
     let selector: &'static str = Box::leak(hbs_ui::text_selector(inspect_first).into_boxed_str());
     assert!(
@@ -547,10 +553,12 @@ fn each_button_that_is_off_says_its_own_reason(cx: &mut TestAppContext) {
     let typed_id = Some(
         "쓸 수 없음(표시한 팩 id 입력 필요 · 다음 할 일: 팩 id를 그대로 입력: example)".into(),
     );
+    // Without an engine session no conformance test runs.
+    let no_engine = Some("쓸 수 없음(엔진 세션 연결 없음)".into());
     assert_eq!(
         reasons,
-        [None, None, typed_id.clone(), None, typed_id],
-        "Inspect, Install, Allow, Revoke, Mark as in development"
+        [None, None, typed_id.clone(), None, typed_id, no_engine],
+        "Inspect, Install, Allow, Revoke, Mark as in development, Conformance test"
     );
 }
 
@@ -772,6 +780,7 @@ fn narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest(cx: &mut TestAppC
             text: detail.clone(),
             icon: None,
             heading: false,
+            button: None,
         }]);
         panel.details.update(cx, |list, cx| list.set_count(1, cx));
         panel
@@ -1042,13 +1051,20 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
         })
     });
     w.run_until_parked();
+    // The same reason for both: on each button, and one line. ([허용] is on without an
+    // inspection, which it asks first: both are off while another request waits.)
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.busy = true;
+            p.refresh_buttons(cx);
+        })
+    });
     w.update(|w, cx| w.draw(cx).clear(cx));
-    // The same reason for both: on each button, and one line.
-    let first = "쓸 수 없음(선택한 폴더의 검사 결과 필요)";
+    let first = "쓸 수 없음(요청 응답 대기 중)";
     for selector in [
-        "pack-enable-unavailable:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
-        "pack-disable-unavailable:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
-        "text:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
+        "pack-enable-unavailable:쓸 수 없음(요청 응답 대기 중)",
+        "pack-disable-unavailable:쓸 수 없음(요청 응답 대기 중)",
+        "text:쓸 수 없음(요청 응답 대기 중)",
     ] {
         assert!(w.debug_bounds(selector).is_some(), "{selector}");
     }
@@ -1067,7 +1083,12 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
     // Different reasons: the pack id is not typed for [허용], there is no grant to revoke.
     let mut ungranted = report();
     ungranted.grant = None;
-    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(ungranted, cx)));
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.busy = false;
+            p.show_report(ungranted, cx)
+        })
+    });
     w.run_until_parked();
     w.update(|w, cx| w.draw(cx).clear(cx));
     for selector in [
@@ -1436,7 +1457,7 @@ fn an_off_reason_with_nothing_to_do_next_has_no_step(cx: &mut TestAppContext) {
 }
 
 /// Package UXR-TEST (`ux.md` 2.1.3 「행의 동작과 문맥 메뉴」, ACC-7.38): a pack row's context menu
-/// holds the detail's [허용] and [허용 해제] and the More menu's two, each off with its button's own
+/// holds the detail's [허용] and [허용 해제] and the More menu's three, each off with its button's own
 /// reason; choosing an item that is off does nothing, and [허용 해제] on asks the same
 /// confirmation as its button. Catches a menu item on while its button is off, a reason other
 /// than the button's, and an item that skips the confirmation.
@@ -1470,6 +1491,7 @@ fn a_pack_rows_menu_holds_the_detail_and_more_actions_with_their_reasons(cx: &mu
             ("허용".into(), typed_id.clone()),
             ("허용 해제".into(), None),
             ("개발 중으로 지정".into(), typed_id),
+            ("적합성 시험".into(), reasons[5].clone()),
             ("새로 고침".into(), None),
         ]
     );
@@ -1595,4 +1617,290 @@ fn the_wizards_allow_entry_waits_for_the_typed_id_and_its_confirmation(cx: &mut 
             );
         })
     });
+}
+
+fn allow_events(
+    panel: &Entity<PacksPanel>,
+    w: &mut gpui::VisualTestContext,
+) -> (
+    Rc<RefCell<Vec<Arc<Path>>>>,
+    Rc<RefCell<Vec<PackConfirmation>>>,
+) {
+    let (ready, asked) = (Rc::<RefCell<_>>::default(), Rc::<RefCell<_>>::default());
+    let (r, a): (Rc<RefCell<Vec<_>>>, Rc<RefCell<Vec<_>>>) = (ready.clone(), asked.clone());
+    w.update(|_, cx| {
+        cx.subscribe(panel, move |_, e: &crate::AllowReady, _| {
+            r.borrow_mut().push(e.folder.clone())
+        })
+        .detach();
+        cx.subscribe(panel, move |_, c: &PackConfirmation, _| {
+            a.borrow_mut().push(c.clone())
+        })
+        .detach();
+    });
+    (ready, asked)
+}
+
+/// Package UXR-W3O (ACC-7.50, `ux.md` 2.4): [Allow] without an inspection asks the inspection
+/// and nothing else. With its answer shown the id field waits ([`AllowReady`], the message);
+/// nothing is confirmed or sent, even with the id typed before, until the person presses [Allow]
+/// and confirms. An inspection that says the pack cannot be allowed ends there with its reason,
+/// and another choice in between ends the flow. Catches an allow that goes on by itself (the
+/// confirmation opened by the answer), an allow request made without the inspection, and a flow
+/// that another folder's answer carries on.
+#[gpui::test]
+fn an_allow_without_an_inspection_inspects_first_and_then_waits_for_the_person(
+    cx: &mut TestAppContext,
+) {
+    let (panel, w) = panel_in(cx);
+    let (ready, asked) = allow_events(&panel, w);
+    type_in(&panel, w, folder_of, FOLDER);
+    type_in(&panel, w, interpreter_of, "C:/example/runtime.exe");
+    type_in(&panel, w, id_of, "example");
+    let press = |w: &mut gpui::VisualTestContext, op: Op| {
+        w.update(|_, cx| panel.update(cx, |p, cx| p.request(op, cx)));
+        w.run_until_parked();
+    };
+    for op in [Op::Enable, Op::Develop] {
+        press(w, op);
+        w.update(|_, cx| {
+            assert_eq!(panel.read(cx).flow, Some(op));
+            assert!(panel.read(cx).confirmation.is_none());
+        });
+        w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+        w.run_until_parked();
+        assert_eq!(ready.borrow().as_slice(), [Arc::from(Path::new(FOLDER))]);
+        assert!(asked.borrow().is_empty(), "{op:?} confirmed by the answer");
+        w.update(|_, cx| {
+            let p = panel.read(cx);
+            assert_eq!(
+                p.message_in(KOREAN),
+                Some("허용하려면 팩 id를 그대로 입력: example")
+            );
+            assert!(p.confirmation.is_none() && p.flow.is_none() && !p.busy);
+        });
+        // The report shown again (a language change) is no second answer.
+        w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+        w.run_until_parked();
+        assert_eq!(ready.borrow_mut().drain(..).count(), 1);
+        w.update(|_, cx| panel.update(cx, |p, cx| p.invalidate(cx)));
+    }
+    // The person's press now opens the confirmation.
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+    press(w, Op::Enable);
+    assert_eq!(asked.borrow_mut().drain(..).count(), 1);
+    // A pack in no place: its reason, and no id to type.
+    w.update(|_, cx| panel.update(cx, |p, cx| p.invalidate(cx)));
+    press(w, Op::Enable);
+    let mut outside = report();
+    outside.place = Known::Known(ReportPlace::Input);
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(outside, cx)));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert!(
+            p.message_in(KOREAN)
+                .is_some_and(|m| m.starts_with("사용자 또는 프로젝트 팩 자리 필요")),
+            "{:?}",
+            p.message_in(KOREAN)
+        );
+    });
+    assert!(ready.borrow().is_empty() && asked.borrow().is_empty());
+    // Another choice in between: the flow is over.
+    w.update(|_, cx| panel.update(cx, |p, cx| p.invalidate(cx)));
+    press(w, Op::Enable);
+    w.update(|_, cx| panel.update(cx, |p, cx| p.invalidate(cx)));
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+    w.run_until_parked();
+    assert!(ready.borrow().is_empty() && asked.borrow().is_empty());
+}
+
+/// Package UXR-W3O (ACC-7.50): a pack changed since it was allowed whose grant holds no digest
+/// per file says both pack digests and that the changed files are unknown, in both languages,
+/// never that none changed; the confirmation says it too, and [Allow again…] is [Allow]: off with
+/// its reason until the id is typed, and then the same confirmation. A pack in another state has
+/// no such group. Catches the missing list drawn as "no file changed" or left out, an [Allow
+/// again…] that skips the typed id, and a confirmation that does not say the pack changed.
+#[gpui::test]
+fn a_changed_pack_without_file_digests_says_unknown_and_is_allowed_again_as_any(
+    cx: &mut TestAppContext,
+) {
+    let (panel, w) = panel_in(cx);
+    let (_, asked) = allow_events(&panel, w);
+    type_in(&panel, w, folder_of, FOLDER);
+    type_in(&panel, w, interpreter_of, "C:/example/runtime.exe");
+    let mut changed = report();
+    changed.state = Known::Known(ReportState::Changed);
+    changed.pin.digest = format!("sha256:{}", "c".repeat(64));
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(changed.clone(), cx)));
+    w.run_until_parked();
+    let (then, now) = ("a".repeat(64), "c".repeat(64));
+    let lines = w.update(|_, cx| crate::fixtures::details(panel.read(cx)));
+    let at = lines.iter().position(|l| l == "허용 뒤 바뀐 것").unwrap();
+    assert_eq!(lines[at - 1], "허용 뒤 바뀜", "right under the state");
+    assert_eq!(
+        lines[at + 1..at + 4],
+        [
+            format!("팩 다이제스트 · 허용 때 sha256:{then} · 지금 sha256:{now}"),
+            "바뀐 파일 · 알 수 없음(이 허용 기록에 파일별 다이제스트 없음)".to_owned(),
+            "다시 허용하려면 팩 id를 그대로 입력: example".to_owned(),
+        ]
+    );
+    let english = report_rows(
+        hbs_ui::UiLanguage::English,
+        &changed,
+        Some(&mut Layout::default()),
+    );
+    for line in [
+        "Changed since allowed".to_owned(),
+        format!("Pack digest · When allowed sha256:{then} · Now sha256:{now}"),
+        "Changed files · Unknown (this grant holds no digest per file)".to_owned(),
+        "To allow again, type the pack id as shown: example".to_owned(),
+    ] {
+        assert!(english.iter().any(|(l, _)| *l == line), "{line}");
+    }
+    // The button of the group's last line is off with [Allow]'s reason.
+    w.simulate_resize(gpui::size(gpui::px(1100.), gpui::px(700.)));
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        w.debug_bounds(
+            "pack-allow-again-unavailable:쓸 수 없음(표시한 팩 id 입력 필요 · 다음 할 일: 팩 id를 그대로 입력: example)"
+        )
+        .is_some()
+    );
+    type_in(&panel, w, id_of, "example");
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let button = w.debug_bounds("pack-allow-again-label").unwrap();
+    w.simulate_click(button.center(), gpui::Modifiers::none());
+    w.run_until_parked();
+    let confirmation = asked.borrow_mut().pop().expect("the confirmation");
+    assert_eq!(
+        confirmation.action.operation,
+        Known::Known(Op::Enable),
+        "the allow's own request"
+    );
+    let text = confirmation.text_in(KOREAN);
+    let line = |words: &str| text.lines().position(|l| l.starts_with(words));
+    assert!(
+        line("바뀐 파일 · 알 수 없음(") < line("라이선스 · "),
+        "{text}"
+    );
+    assert!(line("바뀐 파일 · 알 수 없음(").is_some(), "{text}");
+    w.update(|_, cx| assert!(!panel.read(cx).busy, "nothing sent before the answer"));
+    // A pack still as allowed has no such group and no such line.
+    let same = report_rows(KOREAN, &report(), Some(&mut Layout::default()));
+    assert!(same.iter().all(|(l, _)| !l.contains("허용 뒤 바뀐")));
+    assert!(!confirmation_text(KOREAN, &report(), None).contains("바뀐 파일"));
+}
+
+/// Package UXR-W3O: each reason a conformance test is off, in the panel's words: a waiting
+/// request, a run in progress (also before any inspection), a zip, files that cannot be read, a
+/// declared interpreter without a path (with the next step), and no engine session. A pack that
+/// is not allowed is no reason, nor is the pack id. Catches a test on in one of those states, one
+/// off for want of a permission, and the run that goes unseen without an inspection.
+#[gpui::test]
+fn a_conformance_test_that_is_off_says_why(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let reason = |w: &mut gpui::VisualTestContext| {
+        w.update(|_, cx| {
+            panel.update(cx, |p, cx| p.refresh_buttons(cx));
+            crate::fixtures::reason(panel.read(cx), Op::Test).map(|r| r.to_string())
+        })
+    };
+    let show = |w: &mut gpui::VisualTestContext, r: PackReport| {
+        w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(r, cx)));
+        w.run_until_parked();
+    };
+    type_in(&panel, w, folder_of, FOLDER);
+    assert_eq!(reason(w), None, "the inspection comes first");
+    w.update(|_, cx| panel.update(cx, |p, cx| p.set_run_active(true, cx)));
+    assert_eq!(
+        reason(w).as_deref(),
+        Some("쓸 수 없음(다른 실행이 진행 중임)")
+    );
+    let words = w
+        .update(|_, cx| panel.read(cx).conformance_reason(cx))
+        .unwrap();
+    assert_eq!(words.english, "another run is in progress");
+    show(w, report());
+    assert_eq!(
+        reason(w).as_deref(),
+        Some("쓸 수 없음(다른 실행이 진행 중임)")
+    );
+    w.update(|_, cx| panel.update(cx, |p, cx| p.set_run_active(false, cx)));
+    let mut not_allowed = report();
+    not_allowed.state = Known::Known(ReportState::NotEnabled);
+    not_allowed.grant = None;
+    not_allowed.inspection.as_mut().unwrap().needs_interpreter = false;
+    show(w, not_allowed.clone());
+    assert_eq!(
+        reason(w).as_deref(),
+        Some("쓸 수 없음(엔진 세션 연결 없음)")
+    );
+    let mut no_path = not_allowed.clone();
+    no_path.inspection.as_mut().unwrap().needs_interpreter = true;
+    show(w, no_path);
+    let said = reason(w).unwrap();
+    assert!(
+        said.starts_with("쓸 수 없음(선언한 인터프리터의 경로 없음 · 다음 할 일: 이 팩이 선언한 인터프리터: python."),
+        "{said}"
+    );
+    let mut unreadable = report();
+    unreadable.inspection = None;
+    show(w, unreadable);
+    assert_eq!(
+        reason(w).as_deref(),
+        Some("쓸 수 없음(팩 파일을 읽을 수 없음)")
+    );
+    w.update(|_, cx| panel.update(cx, |p, _| p.busy = true));
+    assert_eq!(reason(w).as_deref(), Some("쓸 수 없음(요청 응답 대기 중)"));
+    w.update(|_, cx| panel.update(cx, |p, _| p.busy = false));
+    type_in(&panel, w, folder_of, ZIP);
+    type_in(
+        &panel,
+        w,
+        expected_of,
+        &format!("sha256:{}", "a".repeat(64)),
+    );
+    let mut zip = not_allowed;
+    zip.folder = ZIP.into();
+    zip.place = Known::Known(ReportPlace::Input);
+    show(w, zip);
+    assert_eq!(
+        reason(w).as_deref(),
+        Some("쓸 수 없음(zip은 설치한 뒤에 시험함)")
+    );
+}
+
+/// Package UXR-W3O: the message of a conformance test that runs stays over another choice in the
+/// panel, and one whose answer was lost is an unknown outcome, never a failed test. Catches a
+/// lost answer worded as a failure, and a running test that a chosen pack hides.
+#[gpui::test]
+fn a_running_conformance_test_stays_said_and_a_lost_answer_is_unknown(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let pin = report().pin;
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.testing = Some(crate::conformance::running(Some(&pin)));
+            p.invalidate(cx);
+            assert_eq!(p.message_in(KOREAN), Some("적합성 시험 중 · example 1.0.0"));
+            assert_eq!(
+                p.message_in(hbs_ui::UiLanguage::English),
+                Some("Conformance test running · example 1.0.0")
+            );
+        })
+    });
+    let lost = crate::conformance::ended(Some(&pin), &Err(hbs_station::ClientError::NotReady));
+    assert!(
+        lost.korean
+            .starts_with("적합성 시험 · example 1.0.0 · 결과 불명 · "),
+        "{}",
+        lost.korean
+    );
+    assert!(
+        lost.english
+            .starts_with("Conformance test · example 1.0.0 · Outcome unknown · "),
+        "{}",
+        lost.english
+    );
 }

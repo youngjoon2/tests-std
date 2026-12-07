@@ -173,6 +173,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(super::w3h::COMMANDS)
         // Package UXR-W3I: this PC's unattended permits.
         .chain(super::w3i::COMMANDS)
+        // Package UXR-W3O: the chosen pack's conformance test.
+        .chain(super::w3o::COMMANDS)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
         .chain(
@@ -265,6 +267,9 @@ impl Assembly {
             return;
         }
         if self.w3i_command(id, cx) {
+            return;
+        }
+        if self.w3o_command(id, cx) {
             return;
         }
         if self.stage5_command(id, context, window, cx) {

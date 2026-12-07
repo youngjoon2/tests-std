@@ -1,4 +1,5 @@
 use super::*;
+use crate::conformance;
 use gpui::{AnyElement, EventEmitter};
 use hbs_schema::language::Language;
 use hbs_schema::next_step::{self, Pack, Verb};
@@ -10,6 +11,8 @@ pub(super) struct Controls {
     /// The digest the person states (ADR 0060): of a folder, optional; of a zip, required.
     pub(super) expected: Entity<TextInput>,
     focus: [FocusHandle; 6],
+    /// [Inspect folder] at the head of the chosen pack's details, before the id field.
+    pub(super) inspect_chosen: FocusHandle,
     /// [Browse…] for the folder, [Browse zip…] and [Browse…] for the interpreter: each in the
     /// tab order right after its field (a tab index tie goes by paint order).
     browse: [FocusHandle; 3],
@@ -67,6 +70,7 @@ impl Controls {
                 "더 보기",
                 [
                     ("Mark as in development", "개발 중으로 지정"),
+                    ("Conformance test", "적합성 시험"),
                     ("Refresh", "새로 고침"),
                 ]
                 .into_iter()
@@ -83,7 +87,8 @@ impl Controls {
             &more,
             |panel, _, event: &MenuSelected, cx| match event.index {
                 0 => panel.request(Op::Develop, cx),
-                1 => {
+                1 => panel.request(Op::Test, cx),
+                2 => {
                     if let Some(reg) = &panel.registries {
                         reg.update(cx, |r, cx| r.reload(cx));
                     }
@@ -99,6 +104,7 @@ impl Controls {
             id,
             expected,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab + 3 + i as isize, cx)),
+            inspect_chosen: hbs_ui::focus_handle(tab + 2, cx),
             browse: [0, 0, 1].map(|i| hbs_ui::focus_handle(tab + i, cx)),
             _subscriptions: subs,
         }
@@ -183,7 +189,7 @@ fn stated_digest(lang: hbs_ui::UiLanguage, text: &str) -> Result<Option<String>,
 }
 /// A path the engine reads as an archive: a `.zip` name (the engine also checks that it is no
 /// folder; the panel does no file system work while it answers a keystroke).
-fn zip_path(path: &str) -> bool {
+pub(super) fn zip_path(path: &str) -> bool {
     Path::new(path)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
@@ -213,13 +219,21 @@ fn reported_icon(value: &Known<ReportState>) -> Icon {
         _ => Icon::Warning,
     }
 }
+/// Where the lines of an inspected folder stand in the detail list: its group headings, the
+/// heading with the conformance test's button and the line with [Allow again…].
+#[derive(Default)]
+struct Layout {
+    headings: Vec<usize>,
+    test: Option<usize>,
+    allow_again: Option<usize>,
+}
 /// The lines of an inspected folder, each with the icon of a state it says (FR-UXB-10): the
 /// pack state, a conflict, `코드 없음`, the verification levels, what the digest leaves out
 /// and `샌드박스 없음`.
 fn report_rows(
     lang: hbs_ui::UiLanguage,
     r: &PackReport,
-    mut headings: Option<&mut Vec<usize>>,
+    mut layout: Option<&mut Layout>,
 ) -> Vec<(String, Option<Icon>)> {
     let mut lines = vec![
         (
@@ -232,9 +246,19 @@ fn report_rows(
             Some(reported_icon(&r.state)),
         ),
     ];
-    if let Some(h) = headings.as_deref_mut() {
-        h.push(0);
+    if let Some(l) = layout.as_deref_mut() {
+        l.headings.push(0);
         lines.insert(0, (lang.label("Pack", "팩").into(), None));
+        // What changed since it was allowed, right under the state (package UXR-W3O), and the
+        // rest of the pack's lines in a group of their own after it.
+        let changed = conformance::changed_rows(lang, r);
+        if !changed.is_empty() {
+            l.headings.push(lines.len());
+            lines.extend(changed);
+            l.allow_again = Some(lines.len() - 1);
+            l.headings.push(lines.len());
+            lines.push((lang.label("Contents", "내용").into(), None));
+        }
     }
     // The stated digest the engine found equal (ADR 0060), and what that does not mean.
     if let Some(m) = &r.digest_match {
@@ -304,8 +328,14 @@ fn report_rows(
             )
         }));
     }
-    if let Some(h) = headings.as_deref_mut() {
-        h.push(lines.len());
+    if let Some(l) = layout.as_deref_mut() {
+        let tested = conformance::result_rows(lang, r);
+        if !tested.is_empty() {
+            l.headings.push(lines.len());
+            lines.extend(tested);
+        }
+        l.headings.push(lines.len());
+        l.test = Some(lines.len());
         lines.push((lang.label("Drivers", "드라이버").into(), None));
     }
     lines.extend(d.transports.iter().map(|t| {
@@ -320,8 +350,8 @@ fn report_rows(
             None,
         )
     }));
-    lines.extend(d.verification.iter().map(|v| {
-        (
+    for v in &d.verification {
+        lines.push((
             format!(
                 "{}.{} · {}",
                 v.driver,
@@ -335,10 +365,14 @@ fn report_rows(
                 })
             ),
             Some(Icon::Info),
-        )
-    }));
-    if let Some(h) = headings {
-        h.push(lines.len());
+        ));
+        // The conformance test's notes of that capability (package UXR-W3O).
+        if layout.is_some() {
+            lines.extend(conformance::note_rows(lang, r, v));
+        }
+    }
+    if let Some(l) = layout {
+        l.headings.push(lines.len());
         lines.push((lang.label("Files", "파일").into(), None));
     }
     lines.extend(d.files.iter().map(|f| {
@@ -424,6 +458,11 @@ fn confirmation_text(
         let line = first.remove(sandbox);
         first.insert(3.min(first.len()), line);
     }
+    // How many files changed since it was allowed, before the lines of what is approved now
+    // (package UXR-W3O); that it is not known is said too.
+    if let Some(line) = conformance::changed_count(lang, r) {
+        first.insert(4.min(first.len()), line);
+    }
     if let Some(path) = interpreter {
         first.push(hbs_ui::ui_format!(
             lang,
@@ -454,7 +493,16 @@ fn confirmation_text(
     }
     first.join("\n")
 }
-fn operations(lang: hbs_ui::UiLanguage) -> [(Op, &'static str, &'static str); 5] {
+/// The operations of the panel's buttons, in the order of their reasons.
+pub(super) const OPERATIONS: [Op; 6] = [
+    Op::Inspect,
+    Op::Install,
+    Op::Enable,
+    Op::Disable,
+    Op::Develop,
+    Op::Test,
+];
+fn operations(lang: hbs_ui::UiLanguage) -> [(Op, &'static str, &'static str); 6] {
     [
         (
             Op::Inspect,
@@ -476,6 +524,11 @@ fn operations(lang: hbs_ui::UiLanguage) -> [(Op, &'static str, &'static str); 5]
             Op::Develop,
             "pack-develop",
             lang.label("Mark as in development", "개발 중으로 지정"),
+        ),
+        (
+            Op::Test,
+            "pack-test",
+            lang.label("Conformance test", "적합성 시험"),
         ),
     ]
 }
@@ -511,7 +564,9 @@ impl PacksPanel {
         self.report = None;
         self.detail.borrow_mut().clone_from(&Arc::from([]));
         self.details.update(cx, |l, cx| l.set_count(0, cx));
-        self.message = None;
+        self.flow = None;
+        // A conformance test that runs goes on whatever is chosen now, and is still said.
+        self.message = self.testing.clone();
         self.refresh_buttons(cx);
         cx.notify();
     }
@@ -524,6 +579,7 @@ impl PacksPanel {
         self.reasons = actions.map(|e| {
             e.map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
         });
+        self.row_reasons.borrow_mut().clone_from(&self.reasons);
     }
     /// The folder an install of the reported version makes in the user pack place,
     /// `<user pack place>\<id>\<version>`, the one the engine's next step names; `None` when the
@@ -553,8 +609,14 @@ impl PacksPanel {
         }
     }
     /// The action of `op` from the fields and the last report, or why it cannot be asked, in
-    /// `lang`.
-    fn action(&self, op: Op, lang: hbs_ui::UiLanguage, cx: &App) -> Result<PackAction, String> {
+    /// `lang`. An allow, a marking as in development and a conformance test without an inspection
+    /// of the folder are that inspection: it comes first (`ux.md` 2.4).
+    pub(super) fn action(
+        &self,
+        op: Op,
+        lang: hbs_ui::UiLanguage,
+        cx: &App,
+    ) -> Result<PackAction, String> {
         // The wizard's template request that waits for the session is a request in flight too.
         if self.busy || self.pending_template.is_some() {
             return Err(lang
@@ -597,15 +659,26 @@ impl PacksPanel {
             revoke: None,
             expected_digest,
         };
+        if op == Op::Test && self.run_active {
+            return Err(lang
+                .label("another run is in progress", "다른 실행이 진행 중임")
+                .into());
+        }
         if op != Op::Inspect {
-            let r = self
-                .report
-                .as_ref()
-                .filter(|r| r.folder == path)
-                .ok_or(lang.label(
-                    "inspect the selected folder first",
-                    "선택한 폴더의 검사 결과 필요",
-                ))?;
+            let r = match self.report.as_ref().filter(|r| r.folder == path) {
+                Some(r) => r,
+                None if matches!(op, Op::Enable | Op::Develop | Op::Test) => {
+                    return self.action(Op::Inspect, lang, cx);
+                }
+                None => {
+                    return Err(lang
+                        .label(
+                            "inspect the selected folder first",
+                            "선택한 폴더의 검사 결과 필요",
+                        )
+                        .into());
+                }
+            };
             if matches!(op, Op::Enable | Op::Develop)
                 && let Some(reason) = &r.conflict
             {
@@ -680,6 +753,9 @@ impl PacksPanel {
                 return Err(lang
                     .label("Cannot read pack files", "팩 파일을 읽을 수 없음")
                     .into());
+            }
+            if op == Op::Test {
+                self.testable(r, pack.as_ref(), &a, lang, cx)?;
             }
             if matches!(op, Op::Enable | Op::Develop) {
                 if id != r.pin.id {
@@ -756,7 +832,14 @@ impl PacksPanel {
                 return;
             }
         };
-        if op == Op::Inspect {
+        if action.operation == Known::Known(Op::Inspect) {
+            // The operation asked goes on from the inspection's answer (`PacksPanel::go_on`).
+            self.flow = (op != Op::Inspect).then_some(op);
+            self.dispatch(action, cx);
+            return;
+        }
+        // A conformance test allows nothing and changes no pack: it asks no confirmation.
+        if op == Op::Test {
             self.dispatch(action, cx);
             return;
         }
@@ -867,6 +950,7 @@ impl PacksPanel {
                     && let Err(e) = s.update(cx, |s, cx| s.start_session(cx))
                 {
                     self.pending_read = None;
+                    self.flow = None;
                     self.message = Some(said(|lang| e.message_in(model_language(lang))));
                 }
             } else {
@@ -882,26 +966,41 @@ impl PacksPanel {
             return;
         };
         if a.operation == Known::Known(Op::Inspect) {
+            let flow = self.flow.take();
             self.invalidate(cx);
+            self.flow = flow;
         }
         self.busy = true;
         self.refresh_buttons(cx);
         let revision = self.revision;
-        self.message = Some(said(|lang| {
-            lang.label("Waiting for response", "응답 대기 중").into()
+        let test = (a.operation == Known::Known(Op::Test)).then(|| a.expected.clone());
+        self.testing = test.as_ref().map(|pin| conformance::running(pin.as_ref()));
+        self.message = Some(self.testing.clone().unwrap_or_else(|| {
+            said(|lang| lang.label("Waiting for response", "응답 대기 중").into())
         }));
         cx.notify();
         let reply = control.borrow().manage_pack(&a);
-        let changed = a.operation != Known::Known(Op::Inspect);
+        let changed = a.operation != Known::Known(Op::Inspect) && test.is_none();
         cx.spawn(async move |panel, cx| {
             let result = reply.await;
             let _ = panel.update(cx, |v, cx| {
                 v.busy = false;
+                v.testing = None;
                 v.refresh_buttons(cx);
                 let current = revision == v.revision
                     && v.station
                         .as_ref()
                         .is_some_and(|s| s.read(cx).snapshot().generation == generation);
+                // A conformance test's end is said whatever is chosen now; its result is shown
+                // while its pack is.
+                if let Some(pin) = test {
+                    v.message = Some(conformance::ended(pin.as_ref(), &result));
+                    if current && let Ok(r) = result {
+                        v.show_report(r, cx);
+                    }
+                    cx.notify();
+                    return;
+                }
                 if let Ok(r) = &result
                     && changed
                 {
@@ -954,17 +1053,25 @@ impl PacksPanel {
         self.report = Some(report.clone());
         self.refresh_buttons(cx);
         self.allow_inspected(cx);
+        self.go_on(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
-            let mut headings = Vec::new();
-            report_rows(lang, &data, Some(&mut headings))
+            let mut layout = Layout::default();
+            report_rows(lang, &data, Some(&mut layout))
                 .into_iter()
                 .enumerate()
                 .map(|(i, (text, icon))| DetailLine {
                     field: None,
                     text: text.into(),
                     icon,
-                    heading: headings.contains(&i),
+                    heading: layout.headings.contains(&i),
+                    button: if layout.test == Some(i) {
+                        Some(RowButton::Test)
+                    } else if layout.allow_again == Some(i) {
+                        Some(RowButton::AllowAgain)
+                    } else {
+                        None
+                    },
                 })
                 .collect::<Arc<[_]>>()
         });
@@ -1310,13 +1417,14 @@ impl PacksPanel {
 mod tests;
 
 /// The items of a pack row's context menu after its operations of the detail column (package
-/// UXR-TEST, `ux.md` 2.1.3 [출발점]): [허용], [허용 해제], then the More menu's two.
-const ROW_MENU_OPS: [usize; 3] = [2, 3, 4];
+/// UXR-TEST, `ux.md` 2.1.3 [출발점]): [허용], [허용 해제], then the More menu's three (the
+/// conformance test is package UXR-W3O's).
+const ROW_MENU_OPS: [usize; 4] = [2, 3, 4, 5];
 
 impl PacksPanel {
     /// The labels of the selected pack row's context menu in the window's language, with the
     /// reason of each item that is off: the detail's [허용] and [허용 해제], the More menu's
-    /// `개발 중으로 지정` (their buttons' reasons) and `새로 고침`.
+    /// `개발 중으로 지정` and `적합성 시험` (their buttons' reasons) and `새로 고침`.
     pub fn row_menu_labels(&self, cx: &App) -> Vec<(SharedString, Option<SharedString>)> {
         let lang = self.look.read(cx).snapshot().language;
         let ops = operations(lang);
