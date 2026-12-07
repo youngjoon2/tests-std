@@ -76,6 +76,9 @@ mod w3n;
 mod w3h;
 #[path = "assembly_w3i.rs"]
 mod w3i;
+// The pack manager's conformance test and allow flow (package UXR-W3O, `ux.md` 2.4).
+#[path = "assembly_w3o.rs"]
+mod w3o;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]

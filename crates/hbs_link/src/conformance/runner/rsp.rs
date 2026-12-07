@@ -6,8 +6,9 @@ use super::super::{
     Parameter, Reading, Selection, declarations::GIVEN, peer_rsp, select_parameters,
 };
 use super::{Run, Subscription, observe};
+use crate::conformance::Said;
 use hbs_engine::CallKind;
-use hbs_schema::{ClockName, Name, Value};
+use hbs_schema::{ClockName, Name, Value, language::Language};
 use hbs_wire::{
     Known,
     device::{self, Method},
@@ -27,7 +28,7 @@ fn given_first(
     given: &[(Name, Value)],
     params: &[Parameter],
     units: &hbs_schema::UnitTable,
-) -> Result<Vec<Selection>, String> {
+) -> Result<Vec<Selection>, Said> {
     if let Some((name, _)) = given
         .iter()
         .find(|(name, _)| !params.iter().any(|param| &param.name == name))
@@ -56,19 +57,26 @@ fn given_first(
 }
 
 /// A given value is a value of its parameter's type, as a selected one is.
-fn checked(value: &Value, param: &Parameter, units: &hbs_schema::UnitTable) -> Result<(), String> {
-    let lang = crate::text::language();
-    let given = |why: String| human!("given {}: {}", "{}에 준 값: {}", param.name.as_str(), why);
-    let wire = device::value_to_wire(value).map_err(|error| given(error.message_in(lang)))?;
+fn checked(value: &Value, param: &Parameter, units: &hbs_schema::UnitTable) -> Result<(), Said> {
+    let given = |why: &dyn Fn(Language) -> String| {
+        human!(
+            |lang| "given {}: {}",
+            "{}에 준 값: {}",
+            param.name.as_str(),
+            why(lang)
+        )
+    };
+    let wire =
+        device::value_to_wire(value).map_err(|error| given(&|lang| error.message_in(lang)))?;
     device::arg_from_wire(&wire, &param.value_type, units)
-        .map_err(|error| given(crate::words::value_fault_in(&error, lang)))?;
+        .map_err(|error| given(&|lang| crate::words::value_fault_in(&error, lang)))?;
     Ok(())
 }
 
 impl Run<'_> {
     /// The open settings and target keys: the given values first for an RSP virtual target,
     /// the selection rule for the rest (`conformance.md`, "how the required set is covered").
-    pub(super) fn open_inputs(&self) -> Result<(Vec<Selection>, Vec<Selection>), String> {
+    pub(super) fn open_inputs(&self) -> Result<(Vec<Selection>, Vec<Selection>), Said> {
         let declarations = &self.request.declarations;
         let units = &declarations.units;
         match self.rsp() {
@@ -93,7 +101,7 @@ impl Run<'_> {
     }
 
     /// The declared verbs of `[order].declarations`, in that order.
-    pub(super) fn ordered_verbs(&self) -> Result<Option<Vec<super::super::Verb>>, String> {
+    pub(super) fn ordered_verbs(&self) -> Result<Option<Vec<super::super::Verb>>, Said> {
         let Some(rsp) = self.rsp() else {
             return Ok(None);
         };
@@ -121,7 +129,7 @@ impl Run<'_> {
 
     /// The verbs of `[order].prime.<position>` for the safe position at `position`; `None`
     /// for a descriptor peer. An RSP order without the position is a refusal.
-    pub(super) fn prime_verbs(&self, position: usize) -> Result<Option<Vec<Name>>, String> {
+    pub(super) fn prime_verbs(&self, position: usize) -> Result<Option<Vec<Name>>, Said> {
         let Some(rsp) = self.rsp() else {
             return Ok(None);
         };
@@ -154,7 +162,7 @@ impl Run<'_> {
 
     /// The bytes the driver must write for the saved plan on the virtual target as it is now,
     /// by the RSP rules; with `answered` each reply packet of the target is acknowledged.
-    pub(super) fn rsp_safe_bytes(&mut self, answered: bool) -> Result<Vec<u8>, String> {
+    pub(super) fn rsp_safe_bytes(&mut self, answered: bool) -> Result<Vec<u8>, Said> {
         let mut bytes = Vec::new();
         for item in self.plan.clone() {
             bytes.extend(self.driver.rsp()?.safe_bytes(&item.target, answered)?);
@@ -163,7 +171,7 @@ impl Run<'_> {
     }
 
     /// The written frames from `start` are exactly `expected` (the RSP safety bytes).
-    pub(super) fn check_rsp_safe_bytes(&self, start: usize, expected: &[u8]) -> Result<(), String> {
+    pub(super) fn check_rsp_safe_bytes(&self, start: usize, expected: &[u8]) -> Result<(), Said> {
         let written = self.driver.writes[start..]
             .iter()
             .flat_map(|frame| frame.bytes.clone())
@@ -185,7 +193,7 @@ impl Run<'_> {
 
     /// The model observation (no bytes, outside the journal): the virtual target's run state
     /// compared, by the declared correspondence, with the independent twin's `state`.
-    pub(super) fn observe_run_state(&mut self) -> Result<(), String> {
+    pub(super) fn observe_run_state(&mut self) -> Result<(), Said> {
         let state = Name::new(STATE).ok_or_else(|| {
             human!(
                 "invalid product reading name",
@@ -219,14 +227,14 @@ impl Run<'_> {
         let run = self.driver.rsp()?.run_state();
         let agrees = matches!(&expected, Some(Value::Word(word)) if word.as_str() == run.word());
         if !agrees {
-            let word = match &expected {
-                Some(value) => Self::shown(value),
+            let word = |lang| match &expected {
+                Some(value) => Self::shown(value, lang),
                 None => String::new(),
             };
             return Err(human!(
-                "EOF state differs from independent twin at state: expected {}, virtual target {}",
+                |lang| "EOF state differs from independent twin at state: expected {}, virtual target {}",
                 "state에서 EOF 뒤 상태가 독립 쌍둥이와 다르다: 기대 {}, 가상 타깃 {}",
-                word,
+                word(lang),
                 run.as_str()
             ));
         }
@@ -248,7 +256,7 @@ impl Run<'_> {
         member: &Name,
         channel: usize,
         reading: Reading,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let channel = self
             .channels
             .get(channel)
@@ -299,7 +307,7 @@ impl Run<'_> {
     /// is left by its prime, its verb is called while the target withholds the stop reply, and
     /// neither the call nor the next confirming reading may confirm the stop. The twin, given
     /// the same verb, says what the confirmation would read.
-    pub(super) fn no_stop_reply(&mut self) -> Result<(), String> {
+    pub(super) fn no_stop_reply(&mut self) -> Result<(), Said> {
         let Some((index, verb)) = self
             .kind
             .safe
@@ -362,7 +370,7 @@ impl Run<'_> {
                 read.raw()
             ));
         }
-        self.note(crate::text::language().label(
+        self.note(human!(
             "RSP halt without a stop reply: not confirmed",
             "정지 답 없는 RSP 정지: 확인하지 않았다",
         ));
@@ -394,7 +402,7 @@ impl Run<'_> {
         fault: &str,
         start: usize,
         pending: &mut super::super::connection::Pending,
-    ) -> Result<hbs_rpc::Message, String> {
+    ) -> Result<hbs_rpc::Message, Said> {
         loop {
             let seen = self.driver.writes.len();
             if let Some(reply) = self.driver.until_answer_or_write(pending, seen)? {
@@ -428,7 +436,7 @@ impl Run<'_> {
         start: usize,
         reply: &hbs_rpc::Message,
         wrong: Option<&[u8]>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let (written, request) = self.written_since(start);
         let after = &written[request..];
         let unknown = observe::error(reply) == Ok(device::ErrorKind::OutcomeUnknown);
@@ -464,13 +472,13 @@ impl Run<'_> {
             ));
         }
         if fault == "malformed" {
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Truncated RSP reply: outcome_unknown with its raw bytes; the request was not written again",
                 "잘린 RSP 답: 원문과 함께 outcome_unknown이고 요청을 다시 쓰지 않았다",
             ));
         }
         if fault == "bad_checksum" {
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "RSP reply with a wrong checksum: outcome_unknown with its raw bytes, no acknowledgment",
                 "합계가 틀린 RSP 답: 원문과 함께 outcome_unknown이고 확인 응답이 없다",
             ));
@@ -484,7 +492,7 @@ impl Run<'_> {
     /// before EOF on the same stdin is no proof that the adapter started it (it ends serving
     /// at EOF before a request still queued): the target sends one console output packet and
     /// the driver's acknowledgment of it, its only write, shows the call reading the tunnel.
-    pub(super) fn rsp_blocked_call(&mut self) -> Result<super::super::connection::Pending, String> {
+    pub(super) fn rsp_blocked_call(&mut self) -> Result<super::super::connection::Pending, Said> {
         let verb = self
             .rsp()
             .and_then(|rsp| rsp.blocking.clone())
@@ -537,7 +545,7 @@ impl Run<'_> {
 /// A wrong answer made from the held answer of a blocked exchange alone, never from the
 /// driver's bytes: one byte short (`malformed`), or the last checksum digit changed
 /// (`bad_checksum`).
-pub(super) fn wrong_answer(fault: &str, mut bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+pub(super) fn wrong_answer(fault: &str, mut bytes: Vec<u8>) -> Result<Vec<u8>, Said> {
     match fault {
         "malformed" => {
             bytes.pop();

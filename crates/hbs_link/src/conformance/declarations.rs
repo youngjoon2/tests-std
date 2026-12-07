@@ -1,7 +1,11 @@
 //! Host projections of already checked declarations. These are schemas, not actual device
 //! settings or addresses. The runner chooses and records its own in-memory test inputs.
 use crate::ReadingDeclaration;
-use hbs_schema::{Digest, Name, TypeId, UnitTable, Value, ValueType, language::Phrase};
+use crate::conformance::Said;
+use hbs_schema::{
+    Digest, Name, TypeId, UnitTable, Value, ValueType,
+    language::{Language, Phrase},
+};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,7 +117,7 @@ pub struct Selection {
 }
 
 // The sources of a selected input (contract 34c 7): [`Selection::source`] is the product's
-// English spelling, and a note shows it in the console language ([`source_words`]).
+// English spelling, and a note shows it in each language ([`source_words`]).
 const DEFAULT: Phrase = Phrase::new("declared default", "선언한 기본값");
 const RANGE: Phrase = Phrase::new(
     "declared inclusive range lower end",
@@ -135,20 +139,17 @@ pub(super) const LITERAL: Phrase = Phrase::new("vector literal", "벡터에 쓴 
 pub(super) const GIVEN: Phrase = Phrase::new("pack conformance input", "팩이 선언한 적합성 입력");
 const SOURCES: [Phrase; 7] = [DEFAULT, RANGE, ENUM, BOOL, STIMULUS, LITERAL, GIVEN];
 
-/// The words of a selection source in the console language the host selected. A spelling
-/// that is not one of the sources above is shown as it is.
-pub(super) fn source_words(source: &'static str) -> &'static str {
+/// The words of a selection source in `lang`. A spelling that is not one of the sources above is
+/// shown as it is.
+pub(super) fn source_words(source: &'static str, lang: Language) -> &'static str {
     SOURCES
         .iter()
         .find(|phrase| phrase.english == source)
-        .map_or(source, |phrase| crate::text::language().text(*phrase))
+        .map_or(source, |phrase| lang.text(*phrase))
 }
 
 /// A test input is selected from declarations; missing device readings never use this path.
-pub fn select_parameters(
-    params: &[Parameter],
-    units: &UnitTable,
-) -> Result<Vec<Selection>, String> {
+pub fn select_parameters(params: &[Parameter], units: &UnitTable) -> Result<Vec<Selection>, Said> {
     let mut chosen = Vec::new();
     for (index, param) in params.iter().enumerate() {
         if params[..index]
@@ -192,19 +193,18 @@ pub fn select_parameters(
         };
         // This also rejects a host projection whose selected value contradicts its type. The
         // fault is said by its words, not its `Debug` form (FU3-ENG E4).
-        let selected = |why: String| {
+        let selected = |why: &dyn Fn(Language) -> String| {
             human!(
-                "selected {}: {}",
+                |lang| "selected {}: {}",
                 "{}에 고른 값: {}",
                 param.name.as_str(),
-                why
+                why(lang)
             )
         };
-        let lang = crate::text::language();
         let wire = hbs_wire::device::value_to_wire(&value)
-            .map_err(|error| selected(error.message_in(lang)))?;
+            .map_err(|error| selected(&|lang| error.message_in(lang)))?;
         hbs_wire::device::arg_from_wire(&wire, &param.value_type, units)
-            .map_err(|error| selected(crate::words::value_fault_in(&error, lang)))?;
+            .map_err(|error| selected(&|lang| crate::words::value_fault_in(&error, lang)))?;
         chosen.push(Selection {
             name: param.name.clone(),
             value,

@@ -177,6 +177,7 @@ fn every_refusal_names_its_cause_in(language: Language) {
     for row in rows(PEER, "hbs-conformance-modbus-peer 1").filter(|row| row[0] == "refused") {
         let mut peer = session();
         let refused = peer.receive(&bytes(row[1])).unwrap_err();
+        let refused = refused.text(language);
         assert!(
             refused.contains(cause(row[2], language)),
             "{row:?}: {refused}"
@@ -250,6 +251,7 @@ fn mbap_frames_agree_with_the_hand_frames_of_fx_fmt_for_the_vector_unit() {
             assert!(
                 frame::unpack(&bytes(wire), &tcp)
                     .unwrap_err()
+                    .korean
                     .contains("벡터가 명시한 유닛 1과 다르다"),
                 "{row:?}"
             );
@@ -308,7 +310,8 @@ fn the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes() {
                 let value = Quantity::parse(value, &units).unwrap();
                 let refused = register::count(&value, &unit, &reg)
                     .and_then(|count| register::bytes(count, &reg.layout))
-                    .unwrap_err();
+                    .unwrap_err()
+                    .korean;
                 let expected = match cause {
                     "range" => "레지스터의 범위",
                     "step" => "레지스터 배율의 정수배가 아니다",
@@ -328,6 +331,7 @@ fn the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes() {
                 assert!(
                     register::integer(&bytes(wire), &reg.layout)
                         .unwrap_err()
+                        .korean
                         .contains("다른 폭이다")
                 );
                 assert!(
@@ -390,6 +394,7 @@ fn the_peers_integer_registers_are_the_hand_integers() {
                 assert!(
                     register::bytes(value.parse().unwrap(), &layout)
                         .unwrap_err()
+                        .korean
                         .contains("레지스터의 범위")
                 );
                 counts[1] += 1;

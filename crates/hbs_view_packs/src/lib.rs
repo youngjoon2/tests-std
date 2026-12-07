@@ -1,6 +1,8 @@
 //! Installed packs and explicitly chosen folders. The resident engine owns writes.
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
+// Package UXR-W3O: what changed since a pack was allowed, and the conformance test.
+mod conformance;
 mod manager;
 mod problems;
 // Package UXR-W3H: the bench setup wizard's template request and allow entry.
@@ -46,6 +48,24 @@ struct DetailLine {
     text: SharedString,
     icon: Option<Icon>,
     heading: bool,
+    /// The button at the line's end (package UXR-W3O).
+    button: Option<RowButton>,
+}
+/// A button in the detail list: the conformance test at the head of the drivers and their
+/// levels, and the allowing again at the end of what changed since the pack was allowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowButton {
+    Test,
+    AllowAgain,
+}
+impl RowButton {
+    /// The operation it asks, through the same request as that operation's other buttons.
+    fn op(self) -> Op {
+        match self {
+            Self::Test => Op::Test,
+            Self::AllowAgain => Op::Enable,
+        }
+    }
 }
 /// The icon of a pack state: a pack that runs as permitted is information, every other state
 /// is a warning (ux.md 3: the state words are not alone; a pack not permitted must not look
@@ -108,6 +128,15 @@ fn key_column(i: usize, style: hbs_ui::UiStyle, content: gpui::AnyElement) -> gp
         )
         .into_any_element()
 }
+/// A button at the end of a section's header, in the plain weight of the other buttons.
+fn header_end(button: impl IntoElement) -> gpui::Div {
+    div()
+        .flex_1()
+        .flex()
+        .justify_end()
+        .font_weight(gpui::FontWeight::NORMAL)
+        .child(button)
+}
 /// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
 /// words of `list_packs`' `state`).
 pub fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
@@ -158,9 +187,24 @@ pub struct PacksPanel {
     details: Entity<VirtualList>,
     detail: Rc<RefCell<Arc<[DetailLine]>>>,
     busy: bool,
-    disabled: [bool; 5],
+    disabled: [bool; 6],
     /// Why each operation's button is off, beside that button (FR-UXB-23, FR-ALL-21).
-    reasons: [Option<SharedString>; 5],
+    reasons: [Option<SharedString>; 6],
+    /// The same reasons for the buttons in the detail list, which its rows read while drawn.
+    row_reasons: Rc<RefCell<[Option<SharedString>; 6]>>,
+    /// The folder of the pack chosen in the list: what the details and their operations are
+    /// about, whatever the install dialog's field holds (package UXR-W3O fix round 1, F1). A
+    /// folder of that dialog that is inspected ends the choice.
+    chosen: Option<String>,
+    /// Why [Inspect folder] at the head of the details is off.
+    header_reason: Option<SharedString>,
+    /// The operation that waits for the inspection it asked first (package UXR-W3O): an allow
+    /// then waits for the typed pack id, a conformance test goes on.
+    flow: Option<Op>,
+    /// The message of the conformance test that runs, kept over another choice in the panel.
+    testing: Option<LocalizedText>,
+    /// A run is in progress (the assembly says it): a conformance test is off then.
+    run_active: bool,
     next_prompt: u64,
     revision: u64,
     /// The message line in both languages, made at its event (review I9): drawn in the
@@ -271,6 +315,11 @@ impl PacksPanel {
         let detail = Rc::new(RefCell::new(Arc::<[DetailLine]>::default()));
         let lines = detail.clone();
         let copied = detail.clone();
+        let row_reasons = Rc::<RefCell<[Option<SharedString>; 6]>>::default();
+        let button_reasons = row_reasons.clone();
+        let button_focus: [FocusHandle; 2] =
+            std::array::from_fn(|_| hbs_ui::focus_handle(tab + 12, cx));
+        let button_owner = cx.weak_entity();
         let details = cx.new(|cx| {
             let row_look = look.clone();
             let mut list = VirtualList::new(
@@ -282,12 +331,40 @@ impl PacksPanel {
                     // Each heading opens a closed group of the rows under it (review L5): the
                     // group's side lines run down its rows and its last row closes it.
                     let lines = lines.borrow();
+                    let button = lines.get(i).and_then(|line| line.button).map(|which| {
+                        let (at, key, label) = match which {
+                            RowButton::Test => (
+                                0,
+                                "pack-test",
+                                style.language.label("Conformance test", "적합성 시험"),
+                            ),
+                            RowButton::AllowAgain => (
+                                1,
+                                "pack-allow-again",
+                                style.language.label("Allow again…", "다시 허용…"),
+                            ),
+                        };
+                        let owner = button_owner.clone();
+                        let reason = manager::OPERATIONS
+                            .iter()
+                            .position(|op| *op == which.op())
+                            .and_then(|op| button_reasons.borrow()[op].clone());
+                        div().flex_shrink_0().child(
+                            Button::new(key, label, &button_focus[at], row_look.clone())
+                                .compact_padding()
+                                .disabled_reason(reason)
+                                .on_activate(move |_, cx| {
+                                    let _ = owner.update(cx, |p, cx| p.request(which.op(), cx));
+                                }),
+                        )
+                    });
                     let first = lines.get(i).is_some_and(|line| line.heading);
                     let last = lines.get(i + 1).is_none_or(|line| line.heading);
                     let row = match lines.get(i) {
                         Some(line) if line.heading => style
                             .section_header(line.text.clone(), None)
                             .flex_1()
+                            .children(button.map(header_end))
                             .into_any_element(),
                         Some(DetailLine {
                             field: Some((key, value)),
@@ -345,13 +422,20 @@ impl PacksPanel {
                         Some(line) => key_column(
                             i,
                             style,
-                            icon_row(
-                                ("pack-detail-label", i),
-                                line.text.clone(),
-                                line.icon,
-                                style,
-                                &row_look,
-                            ),
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .child(icon_row(
+                                    ("pack-detail-label", i),
+                                    line.text.clone(),
+                                    line.icon,
+                                    style,
+                                    &row_look,
+                                ))
+                                .children(button)
+                                .into_any_element(),
                         ),
                         None => div().into_any_element(),
                     };
@@ -419,8 +503,14 @@ impl PacksPanel {
             details,
             detail,
             busy: false,
-            disabled: [true; 5],
+            disabled: [true; 6],
             reasons: Default::default(),
+            row_reasons,
+            chosen: None,
+            header_reason: None,
+            flow: None,
+            testing: None,
+            run_active: false,
             next_prompt: 0,
             revision: 0,
             message: None,
@@ -485,6 +575,7 @@ impl PacksPanel {
                     let pack = v.registry.as_ref()?.registry.packs().get(i)?;
                     v.registries.as_ref()?.read(cx).pack_folder(pack, place)
                 });
+                v.chosen = path.as_deref().and_then(Path::to_str).map(str::to_owned);
                 v.invalidate(cx);
                 if let (Some(path), Some(c)) = (path, &v.controls) {
                     let Some(path) = path.to_str() else {
@@ -557,6 +648,7 @@ impl PacksPanel {
                 }
             }
             other => {
+                self.chosen = None;
                 self.invalidate(cx);
                 self.registry = None;
                 self.project = None;
@@ -578,6 +670,7 @@ impl PacksPanel {
         if self.registry.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reg)) {
             return;
         }
+        self.chosen = None;
         self.invalidate(cx);
         self.list.update(cx, |l, cx| {
             l.clear_selection(cx);
@@ -862,6 +955,7 @@ fn entry_lines(
             },
             icon,
             heading: i == 0 || i == driver_heading || i == types_heading,
+            button: None,
         })
         .collect()
 }
@@ -994,7 +1088,11 @@ impl Render for PacksPanel {
                             .border_color(style.theme.color(hbs_ui::theme::Token::Border))
                             .flex()
                             .flex_col()
-                            .child(style.section_header(heading, None))
+                            .child(
+                                style
+                                    .section_header(heading, None)
+                                    .children(self.inspect_chosen_button(cx).map(header_end)),
+                            )
                             .children(self.permissions(cx))
                             .child(div().min_h_0().flex_1().child(self.details.clone())),
                     ),

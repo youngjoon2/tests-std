@@ -224,9 +224,6 @@ fn excerpt(line: &str) -> String {
 
 /// The message of a TOML file that is not TOML (`hbs_cli.md` 8.2): the file at `path` whose
 /// bytes are `bytes`. Also the words of a pack file that is not TOML or not UTF-8 (20.9).
-pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> String {
-    toml_message_in(crate::presentation::language(), path, bytes, error)
-}
 pub(crate) fn toml_message_in(
     lang: hbs_schema::language::Language,
     path: &Path,

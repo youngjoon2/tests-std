@@ -183,6 +183,7 @@ fn a_hand_case_the_program_does_not_answer_fails_with_the_reason() {
                 digest: digest_of(&pack),
                 interpreter: None,
                 development_folder: None,
+                listed_files: None,
             }],
         },
     )

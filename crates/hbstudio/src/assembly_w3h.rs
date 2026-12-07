@@ -448,7 +448,7 @@ impl Assembly {
     }
 
     /// The pack manager on screen.
-    fn show_packs(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn show_packs(&mut self, cx: &mut Context<Self>) {
         let shown = self.in_main_window(cx, |shell, w, cx| {
             shell.update(cx, |s, cx| {
                 s.activate_panel(super::stage5::PACKS, true, w, cx)
@@ -459,9 +459,10 @@ impl Assembly {
         }
     }
 
-    /// The pack manager's allow flow reached its id field: the focus goes there.
+    /// The pack manager's allow flow reached its id field: the focus goes there, when the pack
+    /// manager is what the center shows.
     pub(super) fn allow_ready(&mut self, cx: &mut Context<Self>) {
-        let Some(panel) = self.packs_panel() else {
+        let Some(panel) = self.packs_panel().filter(|_| self.packs_shown(cx)) else {
             return;
         };
         self.in_main_window(cx, |_, w, cx| {

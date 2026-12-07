@@ -709,6 +709,61 @@ fn development_spelling_is_optional_in_existing_records_and_cannot_escape_the_pr
     fs::remove_dir_all(temp).unwrap();
 }
 
+/// Package UXR-W3O: a grant keeps the digest of each listed file by its path, and a grant written
+/// before that member (or without it) reads as having none and is saved without one. Catches the
+/// member dropped on a save, digests made up for a grant that has none (an empty list would read
+/// as "no file then"), a repeated path or a value that is no digest taken, and the revision
+/// raised (an old record would no longer read).
+#[test]
+fn a_grant_keeps_its_file_digests_and_one_without_them_stays_without() {
+    let (temp, root) = scratch();
+    put_hand(&root);
+    let file = root.as_path().join(FileKind::Trust.filename());
+    let hand = include_str!("../../../../fixtures/s16/store/trust-files.json");
+    fs::write(&file, hand).unwrap();
+    let trust = || {
+        TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap()
+    };
+    let read = trust();
+    let files = read.entries[0].listed_files.as_ref().unwrap();
+    assert_eq!(
+        files
+            .iter()
+            .map(|(path, digest)| (path.as_str(), digest.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "driver/device.py",
+                hbs_schema::fixtures::digest('b').as_str()
+            ),
+            ("pack.toml", hbs_schema::fixtures::digest('c').as_str()),
+        ]
+    );
+    assert_eq!(read.entries[1].listed_files, None);
+    // Each entry saved again: the same values, and the old one still without the member.
+    for entry in &read.entries {
+        writer(&root).enable_pack(entry.clone()).unwrap();
+    }
+    assert_eq!(trust(), read);
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        serde_json::from_str::<serde_json::Value>(hand).unwrap()
+    );
+    let twice = hand.replace("\"driver/device.py\"", "\"pack.toml\"");
+    let no_digest = hand.replace(&"b".repeat(64), "b");
+    for bad in [&twice, &no_digest] {
+        assert_ne!(bad, hand);
+        fs::write(&file, bad).unwrap();
+        assert!(TrustReader::open(root.clone()).is_err(), "{bad}");
+        assert_eq!(fs::read(&file).unwrap(), bad.as_bytes());
+    }
+    fs::remove_dir_all(temp).unwrap();
+}
+
 #[test]
 fn two_development_folders_and_the_ordinary_content_grant_can_be_revoked_independently() {
     use hbs_machine_store::read::pack_states_in_project;

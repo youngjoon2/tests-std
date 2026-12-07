@@ -23,6 +23,7 @@ pub fn trust_record() -> TrustRecord {
             place: PackPlace::Project,
             digest: digest('a'),
             development_folder: None,
+            listed_files: None,
             interpreter: None,
         }],
     }
@@ -41,6 +42,7 @@ pub fn trust_demo_v2() -> TrustRecord {
             place: PackPlace::Project,
             digest: hbs_catalog::fixtures::digest_demo_pack_v2(),
             development_folder: None,
+            listed_files: None,
             interpreter: None,
         }],
     }

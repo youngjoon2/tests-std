@@ -1,5 +1,6 @@
 use super::{Selection, peer_text};
-use crate::{ReadingDeclaration, text::language};
+use crate::ReadingDeclaration;
+use crate::conformance::Said;
 use hbs_bench::{
     descriptor::SettingAtom,
     template::{Template, TemplatePart, ValueFormat},
@@ -12,7 +13,7 @@ use hbs_wire::{
 };
 use std::cmp::Ordering;
 
-pub(super) fn result<T: Body>(message: &Message) -> Result<T, String> {
+pub(super) fn result<T: Body>(message: &Message) -> Result<T, Said> {
     if !matches!(
         message.kind,
         MessageKind::Response {
@@ -30,8 +31,9 @@ pub(super) fn result<T: Body>(message: &Message) -> Result<T, String> {
         .field("result")
         .ok_or_else(|| human!("response lacks result", "응답에 result가 없다"))?;
     // The codec's words of the fault (`WireError::message_in`), not its `Debug` form (FU3-ENG E4).
-    let value = T::decode(raw)
-        .map_err(|error| format!("{}: {}", error.message_in(language()), raw.get()))?;
+    let value = T::decode(raw).map_err(|error| {
+        Said::render(|lang| format!("{}: {}", error.message_in(lang), raw.get()))
+    })?;
     if !value.unknown_fields.is_empty() {
         return Err(human!(
             "unrecognized response fields ({}): {}",
@@ -43,7 +45,7 @@ pub(super) fn result<T: Body>(message: &Message) -> Result<T, String> {
     Ok(value.value)
 }
 
-pub(super) fn error(message: &Message) -> Result<ErrorKind, String> {
+pub(super) fn error(message: &Message) -> Result<ErrorKind, Said> {
     if !matches!(message.kind, MessageKind::Response { is_error: true, .. }) {
         return Err(human!(
             "expected error response: {}",
@@ -54,8 +56,9 @@ pub(super) fn error(message: &Message) -> Result<ErrorKind, String> {
     let raw = message
         .field("error")
         .ok_or_else(|| human!("response lacks error", "응답에 error가 없다"))?;
-    let value = ErrorObject::decode(raw)
-        .map_err(|error| format!("{}: {}", error.message_in(language()), raw.get()))?;
+    let value = ErrorObject::decode(raw).map_err(|error| {
+        Said::render(|lang| format!("{}: {}", error.message_in(lang), raw.get()))
+    })?;
     if !value.unknown_fields.is_empty() {
         return Err(human!(
             "unrecognized error fields",
@@ -92,7 +95,7 @@ pub(super) fn values(
     declaration: &ReadingDeclaration,
     clock: ClockName,
     units: &UnitTable,
-) -> Result<Vec<(Name, Value)>, String> {
+) -> Result<Vec<(Name, Value)>, Said> {
     let body: Invoked = result(message)?;
     // A device's explicit refusal (a Modbus exception reply, an SLCAN BEL) is named apart.
     if body.outcome == Known::Known(Outcome::Rejected) {
@@ -133,11 +136,13 @@ pub(super) fn values(
             ));
         }
         let value = device::value_from_wire(raw, &field.value_type, units).map_err(|error| {
-            format!(
-                "{}: {}",
-                crate::words::value_fault_in(&error, language()),
-                message.raw()
-            )
+            Said::render(|lang| {
+                format!(
+                    "{}: {}",
+                    crate::words::value_fault_in(&error, lang),
+                    message.raw()
+                )
+            })
         })?;
         values.push((field.name.clone(), value));
     }
@@ -159,7 +164,7 @@ pub(super) fn equal(left: &[(Name, Value)], right: &[(Name, Value)]) -> bool {
         })
 }
 
-pub(super) fn settings(values: &[Selection]) -> Result<RawJson, String> {
+pub(super) fn settings(values: &[Selection]) -> Result<RawJson, Said> {
     let values = values
         .iter()
         .map(|selection| {
@@ -182,9 +187,9 @@ pub(super) fn settings(values: &[Selection]) -> Result<RawJson, String> {
             };
             Ok((selection.name.as_str().to_owned(), value))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, Said>>()?;
     device::settings_to_wire(&values)
-        .map_err(|error| human!("settings: {}", "설정: {}", error.message_in(language())))
+        .map_err(|error| human!(|lang| "settings: {}", "설정: {}", error.message_in(lang)))
 }
 
 /// An independent expected query/body spelling used after EOF, when no driver reply is
@@ -193,7 +198,7 @@ pub(super) fn template(
     template: &Template,
     values: &[(Name, Value)],
     binary: bool,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     let mut output = String::new();
     for part in &template.parts {
         let mut one = template.clone();
@@ -228,9 +233,9 @@ pub(super) fn template(
                         .convert(unit)
                         .map_err(|error| {
                             human!(
-                                "expected quantity: {}",
+                                |lang| "expected quantity: {}",
                                 "기대한 양: {}",
-                                crate::words::quantity_fault_in(&error, language())
+                                crate::words::quantity_fault_in(&error, lang)
                             )
                         })?
                         .value

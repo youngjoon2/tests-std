@@ -648,6 +648,14 @@ impl Assembly {
             );
         }
         if let Some(panel) = self.packs_panel() {
+            // Package UXR-W3O: a conformance test is off while a run is in progress.
+            subs.push(
+                cx.subscribe(&self.models.runs, |v, _, e: &hbs_runs::RunsEvent, cx| {
+                    if let hbs_runs::RunsEvent::Changed(_) = e {
+                        v.packs_run(cx)
+                    }
+                }),
+            );
             // Package UXR-W3H: the wizard's template answers and the allow flow's id field.
             subs.push(
                 cx.subscribe(&panel, |v, _, e: &hbs_view_packs::TemplateAnswer, cx| {

@@ -3,6 +3,7 @@ use super::super::{
     peer_frame as frame, peer_text, select_parameters,
 };
 use super::{Channel, Run, observe};
+use crate::conformance::Said;
 use hbs_bench::descriptor::{FramingKind, IdentifyDecl};
 use hbs_rpc::{Environment, LaunchSpec, Termination};
 use hbs_wire::{
@@ -12,7 +13,7 @@ use hbs_wire::{
 use std::{ffi::OsString, time::Duration};
 
 impl Run<'_> {
-    pub(super) fn handshake(&mut self, protocol: u32) -> Result<(), String> {
+    pub(super) fn handshake(&mut self, protocol: u32) -> Result<(), Said> {
         let writes = self.driver.writes.len();
         let reads = self.driver.reads.len();
         let reply = self.exchange(
@@ -43,7 +44,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn start_twin(&mut self) -> Result<(), String> {
+    fn start_twin(&mut self) -> Result<(), Said> {
         if self.twin.is_some() {
             return Ok(());
         }
@@ -97,7 +98,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn open(&mut self) -> Result<(), String> {
+    pub(super) fn open(&mut self) -> Result<(), Said> {
         if self.opened.is_some() {
             return Err(human!(
                 "vector opens an already open device",
@@ -107,11 +108,11 @@ impl Run<'_> {
         let (settings, target) = self.open_inputs()?;
         for value in settings.iter().chain(&target) {
             self.note(human!(
-                "open input {}: {} ({})",
+                |lang| "open input {}: {} ({})",
                 "열기 입력 {}: {} ({})",
                 value.name.as_str(),
-                super::super::declarations::source_words(value.source),
-                Self::shown(&value.value)
+                super::super::declarations::source_words(value.source, lang),
+                Self::shown(&value.value, lang)
             ));
         }
         // The bench device's unit of an RTU address or an MBAP unit identifier: the vector's
@@ -265,7 +266,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn check_open(&mut self) -> Result<(), String> {
+    pub(super) fn check_open(&mut self) -> Result<(), Said> {
         let opened = self
             .opened
             .as_ref()
@@ -361,13 +362,7 @@ impl Run<'_> {
                             "신원 질의의 응답에 알린 신원이 없다"
                         )
                     })?)
-                    .map_err(|e| {
-                        human!(
-                            "identity: {}",
-                            "신원: {}",
-                            e.message_in(crate::text::language())
-                        )
-                    })?;
+                    .map_err(|e| human!(|lang| "identity: {}", "신원: {}", e.message_in(lang)))?;
                 if reported
                     != captures
                         .into_iter()
@@ -394,7 +389,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn close(&mut self) -> Result<(), String> {
+    pub(super) fn close(&mut self) -> Result<(), Said> {
         self.close_driver()?;
         for channel in self.twins.clone() {
             let reply = self.twin_exchange(
@@ -412,7 +407,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn close_driver(&mut self) -> Result<(), String> {
+    pub(super) fn close_driver(&mut self) -> Result<(), Said> {
         if self.eof {
             return Err(human!("close after EOF", "EOF 뒤에 닫는다"));
         }

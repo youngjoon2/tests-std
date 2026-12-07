@@ -50,6 +50,7 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
             .unwrap()
             .receive(b"relay on 1\r\n")
             .unwrap_err()
+            .korean
             .contains("상대: 요청이 여러 규칙에 맞는다")
     );
     let mut unmapped = descriptor;
@@ -59,6 +60,7 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
             .unwrap()
             .receive(b"relay read 1\r\n")
             .unwrap_err()
+            .korean
             .contains("상대: map에 그 낱말이 없다")
     );
 }
@@ -106,6 +108,7 @@ fn captures_and_reply_cases_are_explicit_atomic_and_preserve_the_token() {
             .unwrap()
             .receive(b"SPEED?\n")
             .unwrap_err()
+            .korean
             .contains("상대: 정확히 맞는 답 갈래가 없다")
     );
 }
@@ -173,6 +176,7 @@ fn request_captures_refuse_partial_ambiguous_and_inexact_decimal_forms() {
     assert!(
         peer_text::capture(&template("{left}:{right}"), "a:b:c", false)
             .unwrap_err()
+            .korean
             .contains("상대: 요청 전체를 둘 이상으로 읽을 수 있다")
     );
     assert!(

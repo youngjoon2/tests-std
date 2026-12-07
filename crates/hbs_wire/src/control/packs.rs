@@ -1,8 +1,10 @@
 use crate::Known;
+use hbs_schema::language::LocalizedText;
 // `template` (contract change UXR-C4, package UXR-W3H): a shipped template placed in the
 // project's pack place; `folder` is the template folder and `project` is required.
-spelling_table!(PackOperation,6,{
-    Inspect=>"inspect",Install=>"install",Enable=>"enable",Disable=>"disable",Develop=>"develop",Template=>"template"
+// `test` (package UXR-W3O): the conformance test of the folder's pack, as `hbs pack test` runs it.
+spelling_table!(PackOperation,7,{
+    Inspect=>"inspect",Install=>"install",Enable=>"enable",Disable=>"disable",Develop=>"develop",Template=>"template",Test=>"test"
 });
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackPin {
@@ -86,4 +88,66 @@ pub struct PackReport {
     /// Present when the request stated a digest and the bytes were equal to it. A difference is
     /// a refused request, never a report.
     pub digest_match: Option<DigestMatch>,
+    /// The listed files that differ from those the grant was given for, and how many more differ
+    /// than the [`FILE_CHANGES_MAX`] here (package UXR-W3O). Only with the state `changed`, and
+    /// only when the grant holds the files' digests: `None` with that state is not known, never
+    /// "no file changed".
+    pub changes: Option<(Vec<FileChange>, u64)>,
+    /// What the conformance test found: in the answer of `test` only.
+    pub conformance: Option<ConformanceResult>,
+}
+/// How many changed files a report lists at most.
+pub const FILE_CHANGES_MAX: usize = 256;
+/// How many failures of a conformance test a report lists at most.
+pub const CONFORMANCE_FAILURES_MAX: usize = 64;
+spelling_table!(FileChangeKind,3,{Modified=>"modified",Added=>"added",Removed=>"removed"});
+/// A listed file that differs from the grant's: its digest then (none of an added one) and its
+/// digest now (none of a removed one).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: String,
+    pub change: Known<FileChangeKind>,
+    pub granted: Option<String>,
+    pub current: Option<String>,
+}
+spelling_table!(ConformanceVerdict,2,{Passed=>"passed",Failed=>"failed"});
+impl ConformanceVerdict {
+    pub fn passed(self) -> bool {
+        self == Self::Passed
+    }
+}
+/// A conformance test's result: held against the pack's own simulation, never real equipment.
+/// The levels it left are the report's `inspection.verification`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConformanceResult {
+    pub verdict: Known<ConformanceVerdict>,
+    pub failures: Vec<ConformanceFailure>,
+    /// How many more failures there are than the listed.
+    pub failures_omitted: u64,
+    pub notes: Vec<ConformanceNote>,
+}
+/// Why a vector's step failed: the runner's spelling and its words in both languages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConformanceDetail {
+    pub kind: String,
+    pub text: LocalizedText,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConformanceFailure {
+    pub driver: String,
+    pub device_type: String,
+    pub capability: String,
+    pub vector: String,
+    /// Counted from 0.
+    pub step: u64,
+    pub detail: ConformanceDetail,
+    /// The step's bytes as written and read, `None` when there were none.
+    pub sent: Option<Vec<u8>>,
+    pub received: Option<Vec<u8>>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConformanceNote {
+    pub driver: String,
+    pub capability: String,
+    pub text: LocalizedText,
 }

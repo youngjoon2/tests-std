@@ -13,7 +13,7 @@ fn bad(line: usize, detail: impl std::fmt::Display) -> LinkError {
     LinkError {
         kind: LinkErrorKind::InvalidVector,
         loss: None,
-        detail: human!(
+        detail: here!(
             "vector line {line}: {detail}",
             "벡터 자료 {line}번 줄: {detail}"
         ),
@@ -24,7 +24,7 @@ fn name(text: &str, line: usize) -> Result<Name, LinkError> {
     Name::new(text).ok_or_else(|| {
         bad(
             line,
-            human!("invalid name {text}", "이름이 올바르지 않다: {text}"),
+            here!("invalid name {text}", "이름이 올바르지 않다: {text}"),
         )
     })
 }
@@ -33,18 +33,18 @@ fn number(text: &str, line: usize) -> Result<u64, LinkError> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(bad(
             line,
-            human!("expected unsigned decimal", "부호 없는 십진수여야 한다"),
+            here!("expected unsigned decimal", "부호 없는 십진수여야 한다"),
         ));
     }
     text.parse()
-        .map_err(|_| bad(line, human!("integer overflow", "정수가 넘쳤다")))
+        .map_err(|_| bad(line, here!("integer overflow", "정수가 넘쳤다")))
 }
 
 fn bytes(text: &str, line: usize) -> Result<Vec<u8>, LinkError> {
     if text.is_empty() {
         return Err(bad(
             line,
-            human!("empty byte expectation", "바이트 기대가 비었다"),
+            here!("empty byte expectation", "바이트 기대가 비었다"),
         ));
     }
     text.split(' ')
@@ -52,7 +52,7 @@ fn bytes(text: &str, line: usize) -> Result<Vec<u8>, LinkError> {
             if byte.len() != 2 || !byte.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(bad(
                     line,
-                    human!(
+                    here!(
                         "expected pairs of hex digits separated by one space",
                         "공백 하나로 나눈 16진 두 자리여야 한다"
                     ),
@@ -61,7 +61,7 @@ fn bytes(text: &str, line: usize) -> Result<Vec<u8>, LinkError> {
             u8::from_str_radix(byte, 16).map_err(|_| {
                 bad(
                     line,
-                    human!("invalid hex byte", "16진 바이트가 올바르지 않다"),
+                    here!("invalid hex byte", "16진 바이트가 올바르지 않다"),
                 )
             })
         })
@@ -76,11 +76,11 @@ fn value(kind: &str, text: &str, line: usize) -> Result<Value, LinkError> {
         "int" => text
             .parse()
             .map(Value::Int)
-            .map_err(|_| bad(line, human!("invalid int", "int 값이 올바르지 않다"))),
+            .map_err(|_| bad(line, here!("invalid int", "int 값이 올바르지 않다"))),
         "bool" => match text {
             "true" => Ok(Value::Bool(true)),
             "false" => Ok(Value::Bool(false)),
-            _ => Err(bad(line, human!("invalid bool", "bool 값이 올바르지 않다"))),
+            _ => Err(bad(line, here!("invalid bool", "bool 값이 올바르지 않다"))),
         },
         "word" => name(text, line).map(Value::Word),
         "text" => Ok(Value::Text(text.into())),
@@ -88,7 +88,7 @@ fn value(kind: &str, text: &str, line: usize) -> Result<Value, LinkError> {
         "address" => number(text, line).map(Value::Address),
         _ => Err(bad(
             line,
-            human!(
+            here!(
                 "unsupported value type {kind}",
                 "지원하지 않는 값 타입: {kind}"
             ),
@@ -101,7 +101,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
     if text.len() > MAX_VECTOR_BYTES || text.contains('\r') || !text.ends_with('\n') {
         return Err(bad(
             1,
-            human!(
+            here!(
                 "requires bounded LF text ending with LF",
                 "상한 안의 LF 글이고 LF로 끝나야 한다"
             ),
@@ -111,7 +111,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
     if lines.next() != Some("hbs-vectors 1") {
         return Err(bad(
             1,
-            human!(
+            here!(
                 "unsupported or missing version",
                 "판이 없거나 지원하지 않는 판이다"
             ),
@@ -129,7 +129,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
             if current.is_some() || result.len() == MAX_VECTORS {
                 return Err(bad(
                     line_no,
-                    human!(
+                    here!(
                         "nested vector or vector bound",
                         "벡터 안에서 벡터를 열었거나 벡터 수가 상한이다"
                     ),
@@ -137,25 +137,19 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
             }
             let id = name(id, line_no)?;
             if result.iter().any(|vector| vector.id == id) {
-                return Err(bad(line_no, human!("duplicate vector", "벡터가 겹쳤다")));
+                return Err(bad(line_no, here!("duplicate vector", "벡터가 겹쳤다")));
             }
             current = Some(Vector {
                 id,
                 kind: TypeId::parse(kind).ok_or_else(|| {
-                    bad(
-                        line_no,
-                        human!("invalid type id", "타입 id가 올바르지 않다"),
-                    )
+                    bad(line_no, here!("invalid type id", "타입 id가 올바르지 않다"))
                 })?,
                 capability: match *capability {
                     "base" => Capability::Base,
                     "safety_eof" => Capability::SafetyEof,
                     other => Capability::Group(name(
                         other.strip_prefix("group:").ok_or_else(|| {
-                            bad(
-                                line_no,
-                                human!("invalid capability", "능력이 올바르지 않다"),
-                            )
+                            bad(line_no, here!("invalid capability", "능력이 올바르지 않다"))
                         })?,
                         line_no,
                     )?),
@@ -166,7 +160,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
                     Some(TypeName::new(template).ok_or_else(|| {
                         bad(
                             line_no,
-                            human!("invalid template driver", "템플릿 드라이버가 올바르지 않다"),
+                            here!("invalid template driver", "템플릿 드라이버가 올바르지 않다"),
                         )
                     })?)
                 },
@@ -177,26 +171,26 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
         if fields == ["end"] {
             let vector = current
                 .take()
-                .ok_or_else(|| bad(line_no, human!("end outside vector", "벡터 밖의 end다")))?;
+                .ok_or_else(|| bad(line_no, here!("end outside vector", "벡터 밖의 end다")))?;
             if vector.steps.is_empty() {
-                return Err(bad(line_no, human!("empty vector", "빈 벡터다")));
+                return Err(bad(line_no, here!("empty vector", "빈 벡터다")));
             }
             result.push(vector);
             continue;
         }
         let vector = current
             .as_mut()
-            .ok_or_else(|| bad(line_no, human!("step outside vector", "벡터 밖의 단계다")))?;
+            .ok_or_else(|| bad(line_no, here!("step outside vector", "벡터 밖의 단계다")))?;
         if let ["arg", key, kind, text] = fields.as_slice() {
             let Some(VectorStep::Invoke { args, .. }) = vector.steps.last_mut() else {
                 return Err(bad(
                     line_no,
-                    human!("argument must follow invoke", "arg는 invoke 뒤에 와야 한다"),
+                    here!("argument must follow invoke", "arg는 invoke 뒤에 와야 한다"),
                 ));
             };
             let key = name(key, line_no)?;
             if args.iter().any(|(held, _)| held == &key) {
-                return Err(bad(line_no, human!("duplicate argument", "인자가 겹쳤다")));
+                return Err(bad(line_no, here!("duplicate argument", "인자가 겹쳤다")));
             }
             args.push((key, value(kind, text, line_no)?));
             continue;
@@ -205,7 +199,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
             let Some(VectorStep::StoreSafePlan { entries, .. }) = vector.steps.last_mut() else {
                 return Err(bad(
                     line_no,
-                    human!(
+                    here!(
                         "entry must follow safe-plan",
                         "entry는 safe-plan 뒤에 와야 한다"
                     ),
@@ -214,7 +208,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
             if channel.is_empty() || entries.iter().any(|held| held.channel == *channel) {
                 return Err(bad(
                     line_no,
-                    human!("empty or duplicate channel", "채널이 비었거나 겹쳤다"),
+                    here!("empty or duplicate channel", "채널이 비었거나 겹쳤다"),
                 ));
             }
             entries.push(SafePlanLine {
@@ -226,13 +220,13 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
             continue;
         }
         if vector.steps.len() == MAX_VECTOR_STEPS {
-            return Err(bad(line_no, human!("step bound", "단계 수가 상한이다")));
+            return Err(bad(line_no, here!("step bound", "단계 수가 상한이다")));
         }
         let step = match fields.as_slice() {
             ["declarations"] => VectorStep::Declarations,
             ["handshake", version] => {
                 VectorStep::Handshake(u32::try_from(number(version, line_no)?).map_err(|_| {
-                    bad(line_no, human!("protocol overflow", "protocol 판이 넘쳤다"))
+                    bad(line_no, here!("protocol overflow", "protocol 판이 넘쳤다"))
                 })?)
             }
             ["open"] => VectorStep::Open,
@@ -244,7 +238,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
                     _ => {
                         return Err(bad(
                             line_no,
-                            human!("invalid call kind", "호출 종류가 올바르지 않다"),
+                            here!("invalid call kind", "호출 종류가 올바르지 않다"),
                         ));
                     }
                 },
@@ -292,7 +286,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
             _ => {
                 return Err(bad(
                     line_no,
-                    human!("unknown record: {line}", "모르는 줄: {line}"),
+                    here!("unknown record: {line}", "모르는 줄: {line}"),
                 ));
             }
         };
@@ -301,7 +295,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
     if current.is_some() || result.is_empty() {
         return Err(bad(
             text.lines().count(),
-            human!("unfinished or absent vector", "끝나지 않았거나 없는 벡터다"),
+            here!("unfinished or absent vector", "끝나지 않았거나 없는 벡터다"),
         ));
     }
     Ok(result)

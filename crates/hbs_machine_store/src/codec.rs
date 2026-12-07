@@ -280,6 +280,11 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, LocalizedText> {
             .map(parse::<String>)
             .transpose()?
             .map(PathBuf::from),
+        listed_files: object
+            .0
+            .remove("file_digests")
+            .map(file_digests)
+            .transpose()?,
         interpreter: object
             .get::<Option<String>>("interpreter_path")?
             .map(PathBuf::from),
@@ -309,6 +314,20 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, LocalizedText> {
     }
     object.finish()?;
     Ok(entry)
+}
+
+/// The digests of an admission's listed files (package UXR-W3O): an object whose member names are
+/// the files' paths, each once.
+fn file_digests(raw: &RawValue) -> Result<BTreeMap<String, Digest>, LocalizedText> {
+    let mut object = Object::read(raw)?;
+    let paths = object.0.keys().cloned().collect::<Vec<_>>();
+    paths
+        .into_iter()
+        .map(|path| {
+            let digest = object.digest(&path)?;
+            Ok((path, digest))
+        })
+        .collect()
 }
 
 fn conformance(raw: &RawValue) -> Result<ConformanceResult, LocalizedText> {
@@ -796,6 +815,13 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, LocalizedText> {
                 let mut value=json!({"pack_name":entry.pack.as_str(),"pack_version":version_text(entry.version),"pack_place":place_text(entry.place),"listed_digest":entry.digest.as_str(),"interpreter_path":interpreter});
                 if let Some(path)=&entry.development_folder{
                     value["development_folder"]=json!(path.to_str().ok_or_else(|| human_text!("development folder is not UTF-8", "개발 폴더가 UTF-8이 아니다"))?);
+                }
+                if let Some(files) = &entry.listed_files {
+                    value["file_digests"] = files
+                        .iter()
+                        .map(|(path, digest)| (path.clone(), json!(digest.as_str())))
+                        .collect::<serde_json::Map<_, _>>()
+                        .into();
                 }
                 Ok(value)
             }).collect();

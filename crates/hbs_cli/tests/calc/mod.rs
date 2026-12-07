@@ -95,6 +95,7 @@ impl Case {
                     digest: digest.clone(),
                     interpreter: None,
                     development_folder: None,
+                    listed_files: None,
                 }],
             },
         )

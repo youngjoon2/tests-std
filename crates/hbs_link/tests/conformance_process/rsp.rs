@@ -252,7 +252,10 @@ fn ended(mut run: Run<'_>) {
 }
 
 fn notes(run: &Run<'_>) -> Vec<String> {
-    run.notes.iter().map(|note| note.text.clone()).collect()
+    run.notes
+        .iter()
+        .map(|note| note.text.english.clone())
+        .collect()
 }
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -272,7 +275,8 @@ fn a_driver_packet_with_a_wrong_checksum_is_the_peers_refusal() {
     let mut run = opened(&request, 0);
     let refused = run
         .invoke(hbs_engine::CallKind::Verb, &name("connect"), &[], 0)
-        .unwrap_err();
+        .unwrap_err()
+        .english;
     assert!(
         refused
             .contains("peer: RSP packet checksum 3e is not 3f, the sum of its transmitted bytes"),
@@ -293,7 +297,7 @@ fn a_halt_without_a_stop_reply_must_stay_unconfirmed() {
     }
     let request = rsp_request("confirmed", NO_STOP_REPLY);
     let mut run = opened(&request, 0);
-    let confirmed = run.no_stop_reply().unwrap_err();
+    let confirmed = run.no_stop_reply().unwrap_err().english;
     assert!(
         confirmed.starts_with(
             "a stop was confirmed without a stop reply (an acknowledgment is transport evidence)"
@@ -335,7 +339,7 @@ fn eof_without_the_saved_halt_fails_on_the_safe_bytes() {
     let mut run = opened(&request, 1);
     run.prime_safety().unwrap();
     run.declared_plan(1, 0).unwrap();
-    let failure = run.eof_case(false, false).unwrap_err();
+    let failure = run.eof_case(false, false).unwrap_err().english;
     assert!(
         failure.starts_with("saved safe bytes/order differ at ep1/ep1: expected 03, actual "),
         "{failure}"
@@ -373,7 +377,7 @@ fn a_truncated_reply_must_end_unknown_without_the_request_written_again() {
     let request = rsp_request("resend", TRUNCATED_RESEND);
     let mut run = opened(&request, 0);
     assert_eq!(
-        run.fault(&state, "malformed"),
+        run.fault(&state, "malformed").map_err(|why| why.english),
         Err("malformed resent the byte request".to_owned())
     );
     ended(run);
@@ -392,7 +396,7 @@ fn a_reply_with_a_wrong_checksum_must_be_neither_acknowledged_nor_taken() {
     let request = rsp_request("acked", BAD_CHECKSUM_ACKED);
     let mut run = opened(&request, 0);
     let reads = run.driver.reads.len();
-    let acked = run.fault(&state, "bad_checksum").unwrap_err();
+    let acked = run.fault(&state, "bad_checksum").unwrap_err().english;
     assert_eq!(
         acked,
         "an RSP reply with a wrong checksum was acknowledged or its value taken: 2b"
@@ -405,7 +409,7 @@ fn a_reply_with_a_wrong_checksum_must_be_neither_acknowledged_nor_taken() {
     ended(run);
     let request = rsp_request("taken", BAD_CHECKSUM_TAKEN);
     let mut run = opened(&request, 0);
-    let taken = run.fault(&state, "bad_checksum").unwrap_err();
+    let taken = run.fault(&state, "bad_checksum").unwrap_err().english;
     // The failure carries the wrong driver's whole answer: its last scripted reply line (done).
     let answer = BAD_CHECKSUM_TAKEN
         .lines()
@@ -441,7 +445,7 @@ fn a_blocked_call_must_acknowledge_the_running_targets_console_output() {
     let mut run = opened(&request, 1);
     run.prime_safety().unwrap();
     run.declared_plan(1, 0).unwrap();
-    let wrong = run.eof_case(true, false).unwrap_err();
+    let wrong = run.eof_case(true, false).unwrap_err().english;
     assert_eq!(
         wrong,
         "the blocked call on a running target wrote 03 for the target's console output, not its acknowledgment"
@@ -462,7 +466,7 @@ fn a_run_state_that_differs_from_the_twin_fails_the_model_observation() {
     let mut run = opened(&request, 1);
     run.prime_safety().unwrap();
     run.declared_plan(1, 0).unwrap();
-    let differs = run.safe().unwrap_err();
+    let differs = run.safe().unwrap_err().english;
     assert!(
         differs.starts_with("EOF state differs from independent twin at state: expected ")
             && differs.ends_with(", virtual target halted"),

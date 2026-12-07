@@ -2057,3 +2057,15 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 - **시험.** `tests/control/manual_values.rs`의 `a_manual_read_asks_for_its_values_and_its_answer_holds_them`, `a_verb_asks_for_no_values_and_only_a_done_answer_holds_them`.
 - **정책.** `values`와 `readings`는 이미 `tools/policy/wire-keys.txt`에 있다. 두 정책 파일은 바뀌지 않았다.
 - **가림.** 25.4절 그대로다. 새 멤버에 경로와 주소가 없다.
+
+## 꾸러미 UXR-W3O: 바뀐 파일과 적합성 시험 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 O)
+
+- **구현됨.** 위 「UXR-C4」의 「팩 관리」의 나머지다: `PackOperation::Test`(철자 `test`, 표의 수 7), `PackReport::changes: Option<(Vec<FileChange>, u64)>`, `PackReport::conformance: Option<ConformanceResult>`, `control::{FileChange, FileChangeKind, ConformanceResult, ConformanceVerdict, ConformanceFailure, ConformanceDetail, ConformanceNote}`. 상한은 상수 `FILE_CHANGES_MAX`(256)와 `CONFORMANCE_FAILURES_MAX`(64)다. 실패의 `type`은 Rust에서 `device_type`, 두 언어의 글은 `hbs_schema::language::LocalizedText`다. 이름이 타입 이름인 값을 쥐지 못하는 크레이트(뷰)를 위해 `ConformanceVerdict::passed`가 있다.
+- **거절.** 읽기와 쓰기가 같다: `changes`나 `changes_omitted` 하나만, `state`가 `changed`가 아닌 답의 `changes`, 상한 넘은 `changes`와 `failures`(쓰기와 읽기), 자기 종류의 다이제스트가 아닌 파일(`modified`는 둘 다, `added`는 `current`만, `removed`는 `granted`만. 모르는 종류는 무엇이든), 다이제스트의 꼴이 아닌 값, 실패가 있는 `passed`, 16진이 아니거나 빈 `sent`·`received`(바이트가 없으면 멤버가 없다). `conformance`가 `test`의 답에만 있다는 것은 몸만으로 모르므로 코덱이 보지 않는다.
+- **동결한 바이트.** 새 멤버를 쓰지 않는 요청과 답은 앞과 같은 바이트다: `fixtures/s5/control/pack-management.transcript`, `fixtures/s10/control/pack-digest.transcript`와 `pack-flow.transcript`의 앞 네 줄이 그대로 읽고 써진다.
+- **손 기준.** `fixtures/s16/control/pack-flow.transcript`에 네 교환을 더했다: 바뀐 팩의 `inspect`(바뀜·더해짐·없어짐 하나씩), 파일별 다이제스트 없는 허용 기록의 같은 `inspect`, `test`와 통과한 답(노트 하나), 실패 하나를 지닌 답. `fixtures/s16/control/pack-flow.lines`(`hbs-lines 1 control`)는 그 밖의 꼴이다: 받는 꼴 넷(모르는 종류와 넘친 수, 넘친 수만, 바이트 없는 실패와 넘친 수, 모르는 판정)과 거절하는 꼴 열. 소비자: `tests/control/pack_flow.rs`와 `hbstudio`의 `tests/uxr_w3o`(그 교환을 재생 상대의 대본으로).
+- **코드 명령의 실패와 노트(계약과 다른 점).** 위 「UXR-C4」의 실패 원소는 드라이버의 것이고, `hbs pack test`가 함께 시험하는 코드 명령에는 드라이버·타입·능력이 없다. 호스트는 그것을 `driver` 팩 id, `type` 명령 id, `capability` `command`, `vector` `memory`(메모리 적합성) 또는 `hand_case`(손 계산 벡터, `step`이 사례의 자리이고 0부터)로 싣는다(`hbs_cli.md`의 「꾸러미 UXR-W3O」).
+- **정책.** `wire-fields.txt`에 `changes_omitted`, `failures_omitted`, `wire-keys.txt`에 `changes`, `change`, `granted`, `current`, `conformance`, `failures`, `vector`. 나머지 멤버는 이미 목록에 있다.
+- **AI 조작.** 표는 서른다섯 그대로다. `tests/operate/tools.rs`의 `no_tool_runs_a_conformance_test_or_allows_a_pack`가 본다.
+- **가림.** 새 멤버에 주소가 없다. `path`는 팩 안의 나열 경로다. `MASKED_TRANSCRIPT_FIELDS`는 그대로다.
+- **시험.** `tests/control/pack_flow.rs`의 `the_files_changed_since_the_grant_cross_with_their_bytes`, `the_conformance_test_crosses_with_its_bytes`, `a_pack_report_keeps_its_rules`.

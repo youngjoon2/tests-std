@@ -79,7 +79,7 @@ use KeyPolicy::{ConfirmationFollows as Confirm, Free, NoKey};
 /// palette rows show when it has none of its own. The policy is the contract's word for the
 /// command, never read from its name. A command registered without a row here, or a row whose
 /// command is not registered, is a defect the tests catch.
-pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 140] = [
+pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 141] = [
     // Confirmation follows: the command opens a person's window first.
     ("shell.run.start", Confirm, None),
     ("hbstudio.run.bench_setup", Confirm, None),
@@ -174,6 +174,9 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 140] = [
     // list; it revokes nothing (a revoke is the list's button behind a person's confirmation,
     // no command, so no key reaches it).
     (super::w3i::PERMITS, Free, None),
+    // Package UXR-W3O (`hbs_keymap.md` 12.10): the conformance test of the chosen pack; held against
+    // its own simulation, it opens no device and allows nothing.
+    (super::w3o::TEST, Free, None),
     // Free: files, documents, the project.
     ("hbstudio.project.open_folder", Free, None),
     ("hbstudio.project.rescan", Free, None),

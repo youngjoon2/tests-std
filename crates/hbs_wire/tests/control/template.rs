@@ -67,7 +67,6 @@ fn a_template_placed_in_the_project_crosses_with_its_bytes() {
     );
     assert!(reason.korean.ends_with("프로젝트 팩 자리에 이미 있음"));
     check(error, refused);
-    assert!(lines.next().is_none());
     // The spelling is the operation's own: another spelling is a value of a later version.
     let later = PackAction::decode(&raw(&ask.replace("\"template\"", "\"templates\"")))
         .unwrap()

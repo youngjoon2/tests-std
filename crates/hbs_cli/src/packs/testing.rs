@@ -3,7 +3,14 @@ use crate::{CliError, Install, PackTestCode, PackTestRequest};
 use hbs_catalog::{Registry, RegistryProblem};
 use hbs_link::conformance as c;
 use hbs_machine_store::{read::StoreRoot, write as machine};
-use hbs_schema::{Digest, Name, TypeId, UnitTable};
+use hbs_schema::{Digest, Name, TypeId, UnitTable, language::LocalizedText};
+use hbs_wire::{
+    Known,
+    control::{
+        CONFORMANCE_FAILURES_MAX, ConformanceDetail, ConformanceFailure, ConformanceNote,
+        ConformanceResult, ConformanceVerdict,
+    },
+};
 use std::{
     fs,
     io::Write,
@@ -112,19 +119,165 @@ pub(crate) fn test(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<PackTestCode, CliError> {
-    let result = run(request, install, root, out);
+    let result = run(request, install, root, &mut |found| print(found, out));
     if let Err(error) = &result {
         report(error, err);
     }
-    result
+    result.map(|passed| {
+        if passed {
+            PackTestCode::Passed
+        } else {
+            PackTestCode::Failed
+        }
+    })
 }
 
+/// What one part of a pack's conformance test found, given as soon as that part ended.
+enum Found<'a> {
+    Driver(&'a c::ConformanceReport),
+    Command(&'a super::command_test::CommandFound),
+}
+
+/// The app's conformance test (`pack.manage` `test`, package UXR-W3O): the function `hbs pack
+/// test` runs, with the same vectors, bounds and records in the PC store, and what it found as
+/// the control answer's values in both languages instead of console lines. A refusal before
+/// anything ran is the error, its words in both languages.
+pub(super) fn collected(
+    folder: &Path,
+    install: &Install,
+    root: &StoreRoot,
+) -> Result<ConformanceResult, CliError> {
+    let request = PackTestRequest {
+        folder: folder.to_path_buf(),
+    };
+    let (mut failures, mut notes) = (Vec::new(), Vec::new());
+    let passed = run(&request, install, root, &mut |found| {
+        match found {
+            Found::Driver(report) => {
+                let driver = report.key.driver.as_str();
+                for failure in &report.failures {
+                    failures.push(ConformanceFailure {
+                        driver: driver.into(),
+                        device_type: failure.kind.to_string(),
+                        capability: capability_name(&failure.capability)?.as_str().into(),
+                        vector: failure.vector.as_str().into(),
+                        step: failure.step as u64,
+                        detail: ConformanceDetail {
+                            kind: failure.detail.kind.clone(),
+                            text: failure.detail.text.clone(),
+                        },
+                        sent: some_bytes(&failure.sent),
+                        received: some_bytes(&failure.received),
+                    });
+                }
+                for note in &report.notes {
+                    notes.push(ConformanceNote {
+                        driver: driver.into(),
+                        capability: capability_name(&note.capability)?.as_str().into(),
+                        text: note.text.clone(),
+                    });
+                }
+            }
+            Found::Command(found) => found.collect(&mut failures, &mut notes),
+        }
+        Ok(())
+    })
+    .map_err(|error| match error {
+        // The link's refusal of the preparation is one text (`hbs_link`'s named limit).
+        CliError::Link(error) => bad(
+            folder,
+            hbs_schema::human_text!(
+                |lang| "conformance test: {}",
+                "적합성 시험: {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, &error.detail)
+            ),
+        ),
+        other => other,
+    })?;
+    let omitted = failures.len().saturating_sub(CONFORMANCE_FAILURES_MAX);
+    failures.truncate(CONFORMANCE_FAILURES_MAX);
+    Ok(ConformanceResult {
+        verdict: Known::Known(if passed {
+            ConformanceVerdict::Passed
+        } else {
+            ConformanceVerdict::Failed
+        }),
+        failures,
+        failures_omitted: omitted as u64,
+        notes,
+    })
+}
+
+fn some_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    (!bytes.is_empty()).then(|| bytes.to_vec())
+}
+
+/// The console lines of what a part found (`hbs_cli.md` 22.6.1), the runner's words in the
+/// console's language.
+fn print(found: Found<'_>, out: &mut dyn Write) -> Result<(), CliError> {
+    let result = match found {
+        Found::Driver(report) => report,
+        Found::Command(found) => return found.print(out),
+    };
+    let lang = hbs_link::text::language();
+    line(
+        out,
+        format!(
+            "{} {} {}",
+            result.key.driver.as_str(),
+            result.key.pack_digest.as_str(),
+            result.verdict.as_str()
+        ),
+    )?;
+    for capability in &result.capabilities {
+        line(
+            out,
+            format!(
+                "{}: {}",
+                capability_name(&capability.capability)?.as_str(),
+                c::level_text(capability.level)
+            ),
+        )?;
+    }
+    for note in &result.notes {
+        line(
+            out,
+            format!(
+                "{} {} step {}: {}",
+                note.kind,
+                note.vector.as_str(),
+                note.step,
+                note.text.text(lang)
+            ),
+        )?;
+    }
+    for failure in &result.failures {
+        line(
+            out,
+            format!(
+                "{} {} {} step {}: {} ({}); sent={}; received={}",
+                failure.kind,
+                capability_name(&failure.capability)?.as_str(),
+                failure.vector.as_str(),
+                failure.step,
+                failure.detail.kind,
+                failure.detail.text.text(lang),
+                hex(&failure.sent),
+                hex(&failure.received)
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// The conformance test of the pack in `request.folder`, part by part: what each part found
+/// goes to `sink` as it ends, and the levels reached to the PC store. Whether every part passed.
 fn run(
     request: &PackTestRequest,
     install: &Install,
     root: &StoreRoot,
-    out: &mut dyn Write,
-) -> Result<PackTestCode, CliError> {
+    sink: &mut dyn FnMut(Found<'_>) -> Result<(), CliError>,
+) -> Result<bool, CliError> {
     let (found, manifest) = read_manifest(&request.folder)?;
     if let Some(driver) = manifest
         .drivers
@@ -167,34 +320,37 @@ fn run(
     if !problems.is_empty() {
         // Each problem in the words `hbs check` gives it (FR-FNB-16).
         let folder_of = |_: hbs_catalog::PackPlace, folder: &str| request.folder.join(folder);
-        let lines = problems
-            .iter()
-            .map(
-                |problem| match crate::load_text::registry_problem(problem, &folder_of) {
-                    crate::load_text::ProblemLines::Line(text) => text,
-                    crate::load_text::ProblemLines::Diagnostics {
-                        path,
-                        text,
-                        diagnostics,
-                    } => format!(
-                        "{}: {}",
-                        path.display(),
-                        super::findings(text.as_bytes(), diagnostics)
-                            .text(crate::presentation::language())
-                    ),
-                },
-            )
-            .collect::<Vec<_>>()
-            .join("; ");
+        let lines = LocalizedText::render(|lang| {
+            problems
+                .iter()
+                .map(|problem| {
+                    match crate::load_text::registry_problem_in(lang, problem, &folder_of) {
+                        crate::load_text::ProblemLines::Line(text) => text,
+                        crate::load_text::ProblemLines::Diagnostics {
+                            path,
+                            text,
+                            diagnostics,
+                        } => format!(
+                            "{}: {}",
+                            path.display(),
+                            super::findings(text.as_bytes(), diagnostics).text(lang)
+                        ),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        });
         return Err(bad(
             &request.folder,
-            hbs_schema::human_text!("Static check: {lines}", "정적 검사: {lines}"),
+            hbs_schema::human_text!(|lang| "Static check: {}", "정적 검사: {}", lines.text(lang)),
         ));
     }
     let store = machine::MachineStore::open_writer(root.clone())
         .map_err(|error| CliError::Machine(Box::new(error)))?;
     let mut passed = if has_code {
-        super::command_test::run(&pack, install, root, &registry, out)?
+        super::command_test::run(&pack, install, root, &registry, &mut |found| {
+            sink(Found::Command(found))
+        })?
     } else {
         true
     };
@@ -362,64 +518,9 @@ fn run(
                 capabilities,
             })
             .map_err(|error| CliError::Machine(Box::new(error)))?;
-        line(
-            out,
-            format!(
-                "{} {} {}",
-                result.key.driver.as_str(),
-                result.key.pack_digest.as_str(),
-                result.verdict.as_str()
-            ),
-        )?;
-        for capability in &result.capabilities {
-            line(
-                out,
-                format!(
-                    "{}: {}",
-                    capability_name(&capability.capability)?.as_str(),
-                    c::level_text(capability.level)
-                ),
-            )?;
-        }
-        for note in &result.notes {
-            line(
-                out,
-                format!(
-                    "{} {} step {}: {}",
-                    note.kind,
-                    note.vector.as_str(),
-                    note.step,
-                    note.text
-                ),
-            )?;
-        }
-        for failure in &result.failures {
-            line(
-                out,
-                format!(
-                    "{} {} {} step {}: {}{}; sent={}; received={}",
-                    failure.kind,
-                    capability_name(&failure.capability)?.as_str(),
-                    failure.vector.as_str(),
-                    failure.step,
-                    failure.detail.kind,
-                    failure
-                        .detail
-                        .text
-                        .as_deref()
-                        .map(|text| format!(" ({text})"))
-                        .unwrap_or_default(),
-                    hex(&failure.sent),
-                    hex(&failure.received)
-                ),
-            )?;
-        }
+        sink(Found::Driver(&result))?;
     }
-    Ok(if passed {
-        PackTestCode::Passed
-    } else {
-        PackTestCode::Failed
-    })
+    Ok(passed)
 }
 
 fn hex(bytes: &[u8]) -> String {

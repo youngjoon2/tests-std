@@ -319,7 +319,11 @@ fn wrong_state_failure() -> String {
         .unwrap();
     run.invoke(hbs_engine::CallKind::Reading, &name("state"), &[], 0)
         .unwrap();
-    let failure = run.compare_twin().unwrap_err();
+    let failure = run
+        .compare_twin()
+        .unwrap_err()
+        .text(crate::text::language())
+        .to_owned();
     assert_eq!(
         run.failure_bytes(
             &VectorStep::ExpectTwin,
@@ -354,6 +358,7 @@ fn clean_eof_without_saved_safety_bytes_is_a_failure() {
     assert!(
         run.eof_case(false, false)
             .unwrap_err()
+            .english
             .contains("saved safe bytes/order differ")
     );
     run.driver.cleanup().unwrap();
@@ -386,6 +391,7 @@ fn driver_clock_is_checked_before_an_independent_value_can_be_compared() {
     assert!(
         run.invoke(hbs_engine::CallKind::Reading, &name("state"), &[], 0)
             .unwrap_err()
+            .english
             .contains("origin, clock or interval")
     );
     run.driver.cleanup().unwrap();
@@ -441,7 +447,7 @@ fn tcp_fault(
     label: &str,
     driver: &str,
     fault: &str,
-) -> (Result<(), String>, Vec<String>, Vec<Vec<u8>>) {
+) -> (Result<(), LocalizedText>, Vec<String>, Vec<Vec<u8>>) {
     let folder = std::env::current_dir().unwrap().join(label);
     fs::create_dir_all(&folder).unwrap();
     let request = tcp_request(&folder, driver, TCP_TWIN);
@@ -451,7 +457,11 @@ fn tcp_fault(
     run.open().unwrap();
     let reads = run.driver.reads.len();
     let verdict = run.fault(&kind.readings[0], fault);
-    let notes = run.notes.iter().map(|note| note.text.clone()).collect();
+    let notes = run
+        .notes
+        .iter()
+        .map(|note| note.text.english.clone())
+        .collect();
     let input = run.driver.reads[reads..].to_vec();
     run.driver.cleanup().unwrap();
     run.twin.as_mut().unwrap().cleanup().unwrap();
@@ -481,7 +491,7 @@ fn the_answer_to_another_transaction_must_lose_the_association() {
         "{notes:?}"
     );
     let (verdict, notes, _) = tcp_fault("kept", TCP_ANOTHER_KEPT, "another_transaction");
-    let kept = verdict.unwrap_err();
+    let kept = verdict.unwrap_err().english;
     // The failure carries the wrong driver's whole answer: its last scripted reply line.
     let answer = TCP_ANOTHER_KEPT
         .lines()
@@ -523,14 +533,14 @@ fn an_exception_reply_must_be_the_devices_refusal_and_keep_the_association() {
         "{notes:?}"
     );
     let (verdict, _, _) = tcp_fault("unknown", TCP_EXCEPTION_UNKNOWN, "exception");
-    let unknown = verdict.unwrap_err();
+    let unknown = verdict.unwrap_err().english;
     assert!(
         unknown.contains("a Modbus TCP exception reply is not the device's refusal")
             && unknown.contains("outcome_unknown"),
         "{unknown}"
     );
     let (verdict, notes, _) = tcp_fault("lost", TCP_EXCEPTION_LOST, "exception");
-    let lost = verdict.unwrap_err();
+    let lost = verdict.unwrap_err().english;
     assert!(
         lost.contains(
             "the exchange after a Modbus TCP exception reply did not read its own answer"

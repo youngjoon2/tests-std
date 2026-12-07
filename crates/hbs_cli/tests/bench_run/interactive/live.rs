@@ -38,6 +38,7 @@ fn target_pack(case: &Case) -> PathBuf {
         place: hbs_catalog::PackPlace::Project,
         digest,
         development_folder: None,
+        listed_files: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();

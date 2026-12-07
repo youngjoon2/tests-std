@@ -1,5 +1,6 @@
 //! Independent byte-peer interpretation of HID envelope declarations.
 use super::Selection;
+use crate::conformance::Said;
 use hbs_bench::descriptor::{Descriptor, SettingAtom};
 use hbs_schema::Value;
 
@@ -13,14 +14,14 @@ pub(super) struct Report {
     id: u8,
     len: usize,
 }
-fn not_integer(key: &str) -> String {
+fn not_integer(key: &str) -> Said {
     human!(
         "peer: {key} must be an integer",
         "상대: {key}는 정수여야 한다"
     )
 }
 impl Layouts {
-    pub(super) fn read(desc: &Descriptor, settings: &[Selection]) -> Result<Self, String> {
+    pub(super) fn read(desc: &Descriptor, settings: &[Selection]) -> Result<Self, Said> {
         let Some(transport) = desc
             .transport
             .as_ref()
@@ -28,7 +29,7 @@ impl Layouts {
         else {
             return Ok(Self::default());
         };
-        let number = |key: &str| -> Result<i128, String> {
+        let number = |key: &str| -> Result<i128, Said> {
             let declared = transport
                 .values
                 .iter()
@@ -49,7 +50,7 @@ impl Layouts {
                 )),
             }
         };
-        let report = |id, size| -> Result<Option<Report>, String> {
+        let report = |id, size| -> Result<Option<Report>, Said> {
             let id = u8::try_from(number(id)?).map_err(|_| {
                 human!(
                     "peer: HID identifier out of range",
@@ -76,7 +77,7 @@ impl Layouts {
         })
     }
 }
-pub(super) fn envelope(layout: Option<Report>, mut payload: Vec<u8>) -> Result<Vec<u8>, String> {
+pub(super) fn envelope(layout: Option<Report>, mut payload: Vec<u8>) -> Result<Vec<u8>, Said> {
     if let Some(report) = layout {
         if payload.len() + 1 != report.len {
             return Err(human!(
@@ -88,7 +89,7 @@ pub(super) fn envelope(layout: Option<Report>, mut payload: Vec<u8>) -> Result<V
     }
     Ok(payload)
 }
-pub(super) fn payload(layout: Option<Report>, bytes: &[u8]) -> Result<&[u8], String> {
+pub(super) fn payload(layout: Option<Report>, bytes: &[u8]) -> Result<&[u8], Said> {
     match layout {
         None => Ok(bytes),
         Some(report) if bytes.len() == report.len && bytes.first() == Some(&report.id) => {

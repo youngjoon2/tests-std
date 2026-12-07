@@ -31,7 +31,7 @@ fn only_ordered_complete_command_evidence_accepts_eof_with_exit_zero() {
         [A, B, END.trim_end()].concat(),
     ] {
         let detail = eof_trace(wrong.as_bytes(), "d", &plan).expect_err("bad trace was accepted");
-        assert!(detail.contains(&wrong));
+        assert!(detail.english.contains(&wrong) && detail.korean.contains(&wrong));
     }
     assert!(
         eof_trace(

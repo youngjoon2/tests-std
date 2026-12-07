@@ -378,6 +378,9 @@ vocabulary! {
     // holds (contract change UXR-C2, ADR 0071; `ux.md` 2.1.3, package UXR-TEST). No verdict and
     // no pass: it stands alone in the verdict's place. Also a reason: `쓸 수 없음(기록 없음)`.
     NoRecord => ("No record", "기록 없음"),
+    // A conformance test of the app, whatever its result (contract change UXR-C4, ADR 0072
+    // decision 4; `ux.md` 2.4, package UXR-W3O): it was held against the independent simulator.
+    NotVerifiedOnRealEquipment => ("Not verified on real equipment", "실장비 검증 아님"),
 }
 
 /// Who sent a text from outside the product that a product text shows unchanged (`ux.md` 13.1,

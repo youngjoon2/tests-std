@@ -1,5 +1,6 @@
 use super::super::{peer_frame as frame, select_parameters};
 use super::{Run, Subscription, observe};
+use crate::conformance::Said;
 use hbs_rpc::MessageKind;
 use hbs_schema::{ClockName, Name};
 use hbs_wire::{
@@ -8,7 +9,7 @@ use hbs_wire::{
 };
 
 impl Run<'_> {
-    pub(super) fn subscribe(&mut self, member: &Name, channel: usize) -> Result<(), String> {
+    pub(super) fn subscribe(&mut self, member: &Name, channel: usize) -> Result<(), Said> {
         if self.subscription.is_some() {
             return Err(human!(
                 "conformance tests one stream before closing it",
@@ -180,7 +181,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn observe_stream(&mut self) -> Result<(), String> {
+    pub(super) fn observe_stream(&mut self) -> Result<(), Said> {
         let Some(subscription) = self.subscription.as_mut() else {
             return Ok(());
         };
@@ -194,9 +195,9 @@ impl Run<'_> {
             })?;
             let event = device::Event::decode(raw).map_err(|error| {
                 human!(
-                    "stream event: {}; {}",
+                    |lang| "stream event: {}; {}",
                     "스트림 사건: {}. {}",
-                    error.message_in(crate::text::language()),
+                    error.message_in(lang),
                     raw.get()
                 )
             })?;
@@ -252,9 +253,9 @@ impl Run<'_> {
                     )
                     .map_err(|error| {
                         human!(
-                            "stream field: {}",
+                            |lang| "stream field: {}",
                             "스트림 필드: {}",
-                            crate::words::value_fault_in(&error, crate::text::language())
+                            crate::words::value_fault_in(&error, lang)
                         )
                     })?;
                 }
@@ -265,7 +266,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn mark(&mut self) -> Result<(), String> {
+    pub(super) fn mark(&mut self) -> Result<(), Said> {
         let id = self
             .subscription
             .as_ref()
@@ -297,7 +298,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn credit(&mut self) -> Result<(), String> {
+    pub(super) fn credit(&mut self) -> Result<(), Said> {
         let stream = self
             .subscription
             .as_ref()

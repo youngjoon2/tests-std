@@ -306,3 +306,9 @@ permit_unknown
 # type's declaration (hbs_catalog).
 bindings_omitted
 verdicts_omitted
+
+# Contract change UXR-C4, package UXR-W3O (ADR 0072 decision 4; hbs_wire.md, section UXR-C4): the
+# count of a pack report's changed files past the bound and the count of its conformance failures
+# past the bound. Their other members are common keys (wire-keys.txt).
+changes_omitted
+failures_omitted

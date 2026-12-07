@@ -28,8 +28,45 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// A pack's conformance test (`pack.manage` `test`, package UXR-W3O) on a thread of its own: it
+/// takes as long as its vectors do, and nothing of a person's safing may wait for it. Its request
+/// stays the normal one in progress until its answer, so any other normal request is `busy`,
+/// while the urgent ones go past it. The thread is not joined: a session whose control ended ends
+/// at once and takes the test with it (fix round 1, L1), or the app could open no new session,
+/// and so make nothing safe, until the test was through.
+fn test_pack(
+    id: Id,
+    action: Box<c::PackAction>,
+    mail: &Arc<Mailbox>,
+    install: &Install,
+    root: &StoreRoot,
+) {
+    let (asked, port) = (id.clone(), mail.clone());
+    let (install, root) = (install.clone(), root.clone());
+    let started = std::thread::Builder::new()
+        .name("hbs-pack-test".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::packs::management::apply(&action, &install, &root)
+            }))
+            .unwrap_or_else(|_| {
+                Err(error(hbs_schema::human_text!(
+                    "The conformance test worker ended",
+                    "적합성 시험 작업자 종료"
+                )))
+            });
+            match result {
+                Ok(report) => port.reply(id, Response::Pack(Box::new(report))),
+                Err(e) => port.reject(id, e),
+            }
+        });
+    if let Err(e) = started {
+        mail.reject(asked, super::no_worker(&e));
+    }
+}
+
 pub(super) fn serve(
-    mail: &Mailbox,
+    mail: &Arc<Mailbox>,
     install: &Install,
     root: &StoreRoot,
     version: &str,
@@ -43,6 +80,12 @@ pub(super) fn serve(
         };
         let Request { id, command } = *req;
         let result = match command {
+            Command::ManagePack(action)
+                if action.operation == Known::Known(c::PackOperation::Test) =>
+            {
+                test_pack(id, action, mail, install, root);
+                continue;
+            }
             Command::ManagePack(action) => crate::packs::management::apply(&action, install, root)
                 .map(|report| Response::Pack(Box::new(report))),
             Command::Discover(query) => {

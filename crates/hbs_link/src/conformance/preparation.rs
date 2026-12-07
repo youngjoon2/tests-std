@@ -2,6 +2,7 @@ use super::{
     ConformanceRequest, RspTarget, TestPeer, TwinInputKind, TypeCase, peer::Peer, required_vectors,
     select_parameters,
 };
+use crate::conformance::Said;
 use crate::{LinkError, LinkErrorKind};
 
 /// The RSP virtual target answers `debugger@1` alone (`conformance.md`).
@@ -11,7 +12,7 @@ const DEBUGGER: &str = "debugger@1";
 /// (`hbs_bench.md` 36.3, `hbs_link.md`): one `debugger@1` type case, an order of its provided
 /// verbs that names each of them, a prime for each safe position with a verb and no other,
 /// given open inputs of declared keys. A refusal of the run's preparation, not of a vector.
-fn rsp(target: &RspTarget, request: &ConformanceRequest) -> Result<(), String> {
+fn rsp(target: &RspTarget, request: &ConformanceRequest) -> Result<(), Said> {
     let [kind] = request.declarations.types.as_slice() else {
         return Err(human!(
             "an RSP virtual target answers one debugger@1 type case",
@@ -104,11 +105,12 @@ fn rsp(target: &RspTarget, request: &ConformanceRequest) -> Result<(), String> {
 
 pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
     super::judgment::validate_required(&request.key, &request.vectors)?;
-    let bad = |detail: String| LinkError {
-        kind: LinkErrorKind::InvalidVector,
+    let refused = |kind, detail: Said| LinkError {
+        kind,
         loss: None,
-        detail,
+        detail: detail.text(crate::text::language()).to_owned(),
     };
+    let bad = |detail| refused(LinkErrorKind::InvalidVector, detail);
     let expected = required_vectors(&request.declarations.types, &request.key.driver)?;
     if expected
         .iter()
@@ -158,11 +160,7 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
             descriptor.channels.as_ref()
         }
         TestPeer::Rsp(target) => {
-            rsp(target, request).map_err(|detail| LinkError {
-                kind: LinkErrorKind::NotAllowed,
-                loss: None,
-                detail,
-            })?;
+            rsp(target, request).map_err(|detail| refused(LinkErrorKind::NotAllowed, detail))?;
             None
         }
     };

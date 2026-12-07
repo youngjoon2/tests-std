@@ -637,3 +637,36 @@ fn no_tool_lists_or_revokes_a_permit() {
         assert_eq!((fault.code, fault.message), (-32602, "unknown_tool"));
     }
 }
+
+/// Package UXR-W3O (ADR 0072 decision 4, ACC-7.50): a pack's conformance test starts driver
+/// processes and changes this PC's verification levels, and it is a person's: the operation
+/// table has no tool for it (nor one that allows a pack), and a call of one is `unknown_tool`
+/// before its arguments are read. Catches such a tool added to the AI's table.
+#[test]
+fn no_tool_runs_a_conformance_test_or_allows_a_pack() {
+    assert_eq!(hbs_wire::operate::OPERATIONS.len(), TOOL_COUNT);
+    for spec in hbs_wire::operate::OPERATIONS {
+        for word in ["conformance", "test_pack", "pack_test", "enable", "allow"] {
+            assert!(!spec.name.contains(word), "{}", spec.name);
+        }
+    }
+    for (name, call) in [
+        (
+            "test_pack",
+            r#"{"name":"test_pack","arguments":{"pack":3}}"#,
+        ),
+        (
+            "manage_pack",
+            r#"{"name":"manage_pack","arguments":{"operation":"test"}}"#,
+        ),
+        (
+            "conformance_test",
+            r#"{"name":"conformance_test","arguments":{}}"#,
+        ),
+    ] {
+        let refused = operation_of_tool_call(call);
+        assert_eq!(refused, Err(OperateError::UnknownTool(name.to_owned())));
+        let fault = tool_call_fault(&refused.unwrap_err());
+        assert_eq!((fault.code, fault.message), (-32602, "unknown_tool"));
+    }
+}

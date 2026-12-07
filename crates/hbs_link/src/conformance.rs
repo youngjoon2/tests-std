@@ -16,16 +16,27 @@ use hbs_bench::{
 };
 use hbs_engine::CallKind;
 pub use hbs_record::{Capability, CapabilityVerification, VerificationLevel as CapabilityLevel};
-use hbs_schema::{Detail, Digest, Name, TypeId, TypeName, Value};
+use hbs_schema::{Digest, Name, TypeId, TypeName, Value, language::LocalizedText};
 
 use crate::LinkError;
 
-/// A text of conformance for a person (a step failure, a note, the byte peer's refusal, a
-/// refused request) in the console language the host selected ([`crate::text::language`]),
-/// as the notes have been: the product's two templates through [`hbs_schema::human_format!`],
-/// with pack, device and wire values put in unchanged. Machine words (`conformance_failed`,
-/// outcome and error kinds) stay as they are.
+/// A text of conformance for a person in both languages.
+pub(crate) type Said = LocalizedText;
+
+/// A text of conformance for a person (a step failure, a note, the byte peer's refusal) in both
+/// languages ([`Said`]): the console shows the half of the language the host selected, the
+/// engine's control reply carries both (package UXR-W3O). The product's two templates through
+/// [`hbs_schema::human_text!`], with pack, device and wire values put in unchanged. Machine words
+/// (`conformance_failed`, outcome and error kinds) stay as they are.
 macro_rules! human {
+    ($($text:tt)*) => {
+        hbs_schema::human_text!($($text)*)
+    };
+}
+
+/// A refusal of the run's preparation, the vector data or the judgment ([`crate::LinkError`],
+/// one text) in the console language the host selected ([`crate::text::language`]).
+macro_rules! here {
     ($english:literal, $korean:literal $(, $arg:expr)* $(,)?) => {
         hbs_schema::human_format!(crate::text::language(), $english, $korean $(, $arg)*)
     };
@@ -150,13 +161,21 @@ pub struct ConformanceKey {
     pub driver: TypeName,
 }
 
+/// Why a step failed: the kind's spelling (`conformance_failed`, `not_executed`) and its words
+/// in both languages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailureDetail {
+    pub kind: String,
+    pub text: LocalizedText,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepFailure {
     pub vector: Name,
     pub kind: TypeId,
     pub capability: Capability,
     pub step: usize,
-    pub detail: Detail,
+    pub detail: FailureDetail,
     pub sent: Vec<u8>,
     pub received: Vec<u8>,
 }
@@ -174,8 +193,10 @@ pub struct ConformanceReport {
 pub struct StepNote {
     pub vector: Name,
     pub kind: TypeId,
+    /// The capability of its vector.
+    pub capability: Capability,
     pub step: usize,
-    pub text: String,
+    pub text: LocalizedText,
 }
 
 /// Exact vector bytes/steps and the executed prefix. An absent or partial result never
