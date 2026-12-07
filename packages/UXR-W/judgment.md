@@ -176,3 +176,8 @@
 - main 6c3e99fc(UXR-W3J 병합) 전체 gate 첫 실행이 `hbs_cli` `fx_live::a_halt_carries_the_hand_transcripts_inspection_and_reads_nothing_for_it`에서 실패(`lease.rs:38` `transport ended`, 1.47 s). 혼자 통과. UXR-FIN gate에서도 같은 꼴로 한 번 실패했다(둘째). 흔들리는 시험 후보(LOAD 무리): `hbs_testkit` `unread`, `fx_simmon`, 이것. 다시 돌린다.
 
 - main 6c3e99fc 전체 gate 둘째 실행 PASS(12분 54초: 시험 실행 536 s, 그 가운데 `hbs_cli` 205 s·`hbstudio` 142 s). push함.
+
+## gate 빠르게 (소유자 2026-12-07 「셋다 진행」)
+
+- (1) 수정 회차는 핵심 gate 없이 바꾼 크레이트(와 범위의 `crate`)의 시험·clippy·fmt. 보고의 gate는 NOT-RUN. 주도 세션이 차이와 범위를 보고 병합, 전체 gate로 판정. gate·정책·tools·ops를 바꾼 꾸러미는 예외. (2) GATE-JOBS. (3) GATE-DIAG.
+- UXR-W3L: 지시에 별도 검토가 빠져 있었다(`hbs_engine`·`hbs_wire`·`hbs_cli`를 고침, ADR 0026). 병합 전에 붙인다.

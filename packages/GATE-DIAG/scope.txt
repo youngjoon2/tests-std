@@ -1,0 +1,3 @@
+# GATE-DIAG: diagnosis only, nothing is committed
+base 6c3e99fcd39b1805c2365ad4403dcecdc08c819c
+path target/**

@@ -1,0 +1,27 @@
+# GATE-JOBS: cargo jobs 2 -> 4 and the lighter package checks (ADR 0073)
+base 6c3e99fcd39b1805c2365ad4403dcecdc08c819c
+protected .cargo/config.toml
+protected AGENTS.md
+protected ops/build-app.cmd
+protected ops/build-app.ps1
+protected ops/env.ps1
+protected tools/README.md
+protected tools/cargo.cmd
+protected tools/cargo.ps1
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/lib/TokenNative.cs
+protected tools/lib/tokens.ps1
+protected docs/adr/0073-faster-package-checks.md
+protected docs/adr/README.md
+protected docs/design/12-migration.md
+protected docs/design/README.md
+protected docs/process/handover.md
+protected docs/process/lead.md
+protected docs/process/setup.md
+protected docs/process/workflow.md
+path crates/hbs_gate/**
+path README.md
+path README.ko.md
+path docs/architecture/**
+path docs/spec/functional-spec.md
