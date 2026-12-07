@@ -621,16 +621,17 @@ impl Connection {
         self.core.request(&self.writer, lane, method, params)
     }
     /// Wait on the calling thread, up to `limit`, for what `wait` gives.
-    /// `StillRunning` changes nothing; a `Cooperative` child is never killed.
+    /// Without it, the child's own exit is looked at once: `Unsettled` when it
+    /// was seen. Nothing but `Exited` says that the child's job and pipes are
+    /// done. The wait changes nothing; a `Cooperative` child is never killed.
     pub fn reap_within(&self, limit: Duration) -> Reaped {
         // A clone of the shared completion: dropping it after the limit
         // cancels nothing. The reap worker keeps driving the real wait.
         let mut completion = self.completion.clone();
-        match wait_until(&mut completion, limit) {
-            Ok(Ok(exit)) => Reaped::Exited(exit),
-            Ok(Err(error)) => Reaped::Failed(error),
-            Err(Elapsed) => Reaped::StillRunning,
-        }
+        reaped(wait_until(&mut completion, limit), || {
+            // Published before the job's drain and the workers' joins.
+            wait_until(&mut self.process_exit.clone(), Duration::ZERO)
+        })
     }
     pub fn request(
         &mut self,
@@ -665,7 +666,10 @@ impl Connection {
         self.writer.close(false);
     }
     /// Observes only the OS wait for this child. Dropping this future does not affect the child.
-    pub fn process_exit(&self) -> impl Future<Output = Result<Exit, Error>> + Send + use<> {
+    /// Every clone gives the same result.
+    pub fn process_exit(
+        &self,
+    ) -> impl Future<Output = Result<Exit, Error>> + Clone + Unpin + Send + Sync + use<> {
         self.process_exit.clone()
     }
     /// Resolves after process exit AND pipe/worker completion, preserving its last reply.
@@ -680,6 +684,23 @@ impl Connection {
         let terminate = self.owner.termination_task()?;
         task::background("rpc-terminate-tree", terminate).await?;
         self.wait().await
+    }
+}
+/// What a bounded wait found: `waited` is what `wait` gave within the limit,
+/// `exited` looks at the child's own exit.
+fn reaped(
+    waited: Result<Result<Exit, Error>, Elapsed>,
+    exited: impl FnOnce() -> Result<Result<Exit, Error>, Elapsed>,
+) -> Reaped {
+    let failure = match waited {
+        Ok(Ok(exit)) => return Reaped::Exited(exit),
+        Ok(Err(error)) => Some(error),
+        Err(Elapsed) => None,
+    };
+    match exited() {
+        Ok(Ok(exit)) => Reaped::Unsettled { exit, failure },
+        Ok(Err(error)) => Reaped::Failed(failure.unwrap_or(error)),
+        Err(Elapsed) => failure.map_or(Reaped::StillRunning, Reaped::Failed),
     }
 }
 impl Drop for Connection {
@@ -933,6 +954,40 @@ pub(crate) mod tests {
             } else {
                 Ok(())
             }
+        }
+    }
+
+    #[test]
+    fn a_bounded_wait_says_running_only_of_a_child_not_seen_to_exit() {
+        // SIM-REAP: every pair of what `wait` gave and what was seen of the
+        // child's own exit. Only `wait`'s success is `Exited`; a seen exit is
+        // never `StillRunning` or `Failed`, and an unseen one never `Unsettled`.
+        let exit = Exit { code: Some(7) };
+        let failed = |operation| Error::new(ErrorKind::OperatingSystem, operation, "EXAMPLE");
+        let (cleanup, wait) = (failed("cleanup"), failed("wait"));
+        let settled = |waited, exited| reaped(waited, || exited);
+        for exited in [Ok(Ok(exit)), Ok(Err(wait.clone())), Err(Elapsed)] {
+            assert_eq!(settled(Ok(Ok(exit)), exited), Reaped::Exited(exit));
+        }
+        for (waited, failure) in [
+            (Err(Elapsed), None),
+            (Ok(Err(cleanup.clone())), Some(cleanup.clone())),
+        ] {
+            assert_eq!(
+                settled(waited, Ok(Ok(exit))),
+                Reaped::Unsettled { exit, failure }
+            );
+        }
+        assert_eq!(settled(Err(Elapsed), Err(Elapsed)), Reaped::StillRunning);
+        assert_eq!(
+            settled(Err(Elapsed), Ok(Err(wait.clone()))),
+            Reaped::Failed(wait.clone())
+        );
+        for exited in [Ok(Err(wait)), Err(Elapsed)] {
+            assert_eq!(
+                settled(Ok(Err(cleanup.clone())), exited),
+                Reaped::Failed(cleanup.clone())
+            );
         }
     }
 

@@ -849,7 +849,18 @@ impl EndpointHost {
         })
     }
 
+    /// Whether the process of `endpoint` itself was seen to exit within `limit`, for a test whose
+    /// next wait must not depend on when it does. Nothing is closed.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn exited(&self, endpoint: &Name, limit: Duration) -> Result<bool, LinkError> {
+        let index = self.index(endpoint)?;
+        let link = self.endpoints[index].link.as_ref();
+        Ok(link.is_some_and(|link| link.worker().exited(limit).is_some()))
+    }
+
     /// Close all live inputs and verify process exit before the CLI releases the bench locks.
+    /// Only `Reaped::Exited` verifies it: an adapter that exited while its job or its pipes were
+    /// not done is `Unsettled`, and what is left of its job may still hold the device.
     ///
     /// First every live adapter gets its EOF and is reaped, as before: waiting for a restart
     /// never delays another adapter's EOF safing. Then a safe-only restart still in flight,

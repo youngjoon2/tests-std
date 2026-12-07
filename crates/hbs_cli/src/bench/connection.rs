@@ -454,6 +454,13 @@ impl DriverHost {
             .iter()
             .filter_map(|(name, state)| match state {
                 hbs_rpc::Reaped::Exited(_) => None,
+                // The driver exited; what is left of its job may hold the device, so the locks
+                // stay, and it is not said to run (SIM-REAP).
+                hbs_rpc::Reaped::Unsettled { .. } => Some(format!(
+                    "{}: {}",
+                    name.as_str(),
+                    state.said(crate::presentation::language().labels())
+                )),
                 hbs_rpc::Reaped::StillRunning => Some(crate::console_format!(
                     "{}: still running",
                     "{}: 아직 실행 중",

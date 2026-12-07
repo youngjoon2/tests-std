@@ -2,13 +2,15 @@
 //! process tests ([`supervise`], and [`supervise_alone`] for a case that runs while no other
 //! supervised case of its test process runs), bounded program runs from a supervised worker
 //! ([`run_bounded`], [`start_bounded`], and [`start_unread_stdout`] for a program whose stdout
-//! stays unread), scratch folders under `target\testkit\` ([`scratch_dir`]) and the file rules of
+//! stays unread), a member of a program's job whose end the test holds ([`hold_member`]), scratch
+//! folders under `target\testkit\` ([`scratch_dir`]) and the file rules of
 //! the replay peer `hbs-peer.exe` ([`peer`]).
 //!
 //! Windows only. It depends on no `hbs_` crate and knows nothing about the product. It is used
 //! only as a dev-dependency.
 
 mod bounded;
+mod held;
 mod job;
 mod journal;
 mod lines;
@@ -23,6 +25,7 @@ mod turns;
 mod unread;
 
 pub use bounded::{Bounded, run_bounded, run_closed_stdout};
+pub use held::{HeldMember, hold_member};
 pub use journal::wait_for_journal_line;
 pub use loopback::{
     Exchange, LoopbackPeer, loopback_disconnect, loopback_lines, loopback_peer, probe_loopback_port,

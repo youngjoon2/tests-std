@@ -102,11 +102,18 @@ impl DropCount {
 /// Result of `Connection::reap_within`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reaped {
-    /// The child exited and the IO workers ended; the value `wait` gives.
+    /// The child exited, its job's other members ended and the IO workers
+    /// ended; the value `wait` gives.
     Exited(Exit),
-    /// The limit passed first. Nothing was changed: no kill, no close.
+    /// The child itself exited, and the rest `wait` waits for is not
+    /// confirmed: other members of its job may run and hold what they opened,
+    /// and its pipes may not be read to their end. `failure` is the error
+    /// `wait` gives; None when the limit passed first.
+    Unsettled { exit: Exit, failure: Option<Error> },
+    /// The limit passed and the child was not seen to exit. Nothing was
+    /// changed: no kill, no close.
     StillRunning,
-    /// The error `wait` gives.
+    /// The error `wait` gives, when the child was not seen to exit.
     Failed(Error),
 }
 
