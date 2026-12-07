@@ -234,3 +234,8 @@
 - UXR-T1(g1, 지금): 멈춘 자리의 표(W3J), 중단점 표식·gutter 메뉴·재생의 알림(W3M).
 - UXR-T2: 벤치 쪽 [장비 더하기]와 꺼진 명령의 다음 동작(W3H), 허가 목록의 까닭과 시험(W3I F1·F2), `검토: 열기`의 포커스(W3N), 장면 도구의 PC 저장소 자리.
 - UXR-T3(N): 한 언어로 남은 글(W3O F5, SIM-REAP F1, `hbs_transport`의 `1 stop bits`, `hbs_runs` `control.rs`의 이유), UTC 날짜 계산 네 벌, `hbs_station`의 다시 내보내기.
+
+## GATE-SPLIT (2026-12-08)
+- ea8bb54b, 핵심 gate PASS, 별도 검토 PASS(경미 셋), 병합 99644739. `hbs_cli` 189~195 → 142~151 s(다른 빌드와 겹쳐 잰 값 포함). F1·F3와 요청 1(`gate::runs` 나누기)은 UXR-T3, F2는 시간만 잃는 것이라 두지 않음. 요청 2(옛 시험 이름)와 `hbs_testkit.md` 18절의 순서 글은 UXR-DOC2.
+- 전체 gate: UXR-T1이 이미 시험 단계라, 그 병합 뒤 한 번에(SIM-REAP, GATE-SPLIT, UXR-T1).
+- UXR-T3에서 W3O F5를 뺌: ADR 0070이 `hbs_link`의 산문을 3단계 엔진 꾸러미 뒤까지 이름 붙은 한계로 두었다. `hbs_runs`의 이유와 `hbs_station`의 다시 내보내기는 UXR-T2로.

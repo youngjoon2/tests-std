@@ -1,0 +1,17 @@
+# UXR-T3: wave 3 leftovers: one-language text in bench refusals, stop bits wording, one UTC date computation, hbs_cli test leftovers
+base 99644739902d8d86bfdaae33c7f96df476e56774
+path crates/hbs_cli/**
+path crates/hbs_rpc/src/said.rs
+path crates/hbs_transport/**
+path crates/hbs_view_bench/**
+path crates/hbs_assist/**
+path crates/hbs_text/**
+path crates/hbs_schema/**
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_transport.md
+path docs/interfaces/hbs_view_bench.md
+path docs/interfaces/hbs_assist.md
+path docs/interfaces/hbs_text.md
+path docs/interfaces/hbs_schema.md
+crate hbs_cli
+crate hbstudio
