@@ -130,7 +130,7 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | scans | whole tree but `vendor/` | whole tree but `vendor/` | `gate.ps1` | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | `gate.ps1` | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | `gate.ps1` | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
-| tests | selection | workspace | `gate.ps1` | first builds the executables the tests need (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin, then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
+| tests | selection | workspace | `gate.ps1` | full mode: every bin with default features, which must build them without fixture code, judged by cargo's report of what it built; then the tests and the executables they may run are built, and cargo must have reported every one of these executables (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin too) before a test starts; then `cargo test --all-features --locked` |
 
 **Where each stage runs** (ADR 0069). The column "Runs in" names the one implementation of each
 stage. The stages move from `gate.ps1` to the native gate `hbs-gate.exe` (`crates\hbs_gate`) one
@@ -220,13 +220,24 @@ group that holds it (`clippy::all`, `clippy::restriction`), or inside `cfg_attr`
 the spawn ban and the pure lists cannot be switched off anywhere, and the unwrap family cannot be
 switched off outside test code. Test code (`#[cfg(test)]` items, `tests\`, benches) is compiled only in
 pass 2, where `#[allow(clippy::unwrap_used)]` stays possible; `clippy.toml` already allows unwrap,
-expect and dbg in tests. Pass 2 re-checks the selected crates' non-test targets because the clippy
-arguments differ (cargo tracks them); that is the price of the exact cfg(test) boundary. A warning
-that `-D warnings` leaves (a `clippy.toml` path that does not resolve) fails the stage.
+expect and dbg in tests. Both passes check the non-test targets; that is the price of the exact
+cfg(test) boundary. A warning that `-D warnings` leaves (a `clippy.toml` path that does not resolve)
+fails the stage.
 
-Compiled sources: after both passes, the gate reads the dep-info file of every workspace artifact
-(the compiler's list of every file a crate compiled: modules, `#[path]` and `include!` targets,
-`include_str!`/`include_bytes!` data). It fails when a `.rs` file is not one that the crate's
+Each pass has its own build folder: pass 1 `target\clippy-non-test\` (`--target-dir`), pass 2 `target\`
+(package GATE-SLIM). cargo takes a result made with other clippy arguments for out of date, so in one
+folder each pass had every crate checked again for the other, also when nothing had changed. Now a
+crate that did not change keeps the result of each pass: cargo decides, as for every build, by the
+files the compiler read, the manifest, the features, the toolchain and the clippy arguments. `clippy.toml`
+is among the files read (changed or deleted: checked again), but a `clippy.toml` newly put nearer to a
+crate is not. So both passes carry `--cfg hbs_gate_clippy_files_<16 hex digits>` in their clippy arguments, a hash
+of the paths and bytes of the tree's clippy configuration files: any change of these files checks every
+crate again. No source reads that name.
+
+Compiled sources: after both passes, the gate reads the dep-info file of every workspace artifact of
+pass 2 (the compiler's list of every file a crate compiled: modules, `#[path]` and `include!` targets,
+`include_str!`/`include_bytes!` data), which lies in `target\`; pass 2 compiles every target that pass 1
+does. It fails when a `.rs` file is not one that the crate's
 source scans read (outside the crate directory, ignored by git, or under `target\`), and when any
 other file is not among the files the scans cover, the tracked and untracked, not ignored files of
 the tree (it lies outside the repository, is ignored by git, or is under `target\`); this holds for
@@ -282,16 +293,31 @@ line says how many reads of files outside their crate it checked and which crate
   `[gate] Run-time reads: <n> file(s) that the tests of <m> crate(s) read when they run (policy entry runReads)`.
   No entry, no run-time reads. Today `hbs_cli` declares `docs/spec/glossary.md` (its language
   sources test reads the glossary's tables; package UXR-FIN2).
-- **Executables for tests.** Full mode runs `cargo build --workspace --bins --all-features` before the
-  tests (`cargo test --workspace` builds every example before it runs a test). Core mode builds the
-  bins and the examples of the packages listed for the selected crates in `policy\layers.json` →
-  `testBins.map` (`cargo build -p <package>... --bins --examples --all-features --locked`; cargo
-  builds a package's own bins for its integration tests by itself, and no other package's bin or
-  example). An example counts because a test may run one: `hbs_view_bench` copies the example
-  `approval_session` of `hbs_cli` as its engine.
+- **Executables for tests.** A test may run an executable of another package, found by its name in
+  `target\debug\` or `target\debug\examples\`. cargo does not know of that, so one that an earlier run
+  or the default-feature build (below) left there would do as well. The gate names the executables the
+  tests may run: the bins and the examples of the packages listed for the crates under test in
+  `policy\layers.json` → `testBins.map`, and in full mode every bin of the workspace. An example counts because a
+  test may run one: `hbs_view_bench` copies the example `approval_session` of `hbs_cli` as its engine.
+  1. What `cargo test` would not build is built apart first
+     (`cargo build -p <package>... --bins --examples --all-features --locked`). `cargo test` builds the
+     bins of a package under test that has an integration test, and the examples of every package under
+     test but those with `test = true` (these only as tests). So in full mode only the packages with a
+     bin and no integration test are built apart (today `hbs_gate`), and in core mode the listed
+     packages that are not selected themselves.
+  2. `cargo test <selection> --all-features --locked --no-run` builds the tests and the rest.
+  3. Every executable named must be among the artifacts cargo reported in 1 and 2 (built now, or found up
+     to date with the sources), and the file must be there; otherwise the stage fails with the
+     executables' names, and no test starts. A `testBins.map` package that is no workspace crate with a
+     bin or an example fails too.
+  4. `cargo test <selection> --all-features --locked` runs the tests.
+
+  The line is `[gate] Executables for the tests: <n>, each reported by cargo in this run with all
+  features; built apart from the tests: [<packages>]`. Until GATE-SLIM full mode built every bin with all features first;
+  the default-feature build and then `cargo test` replaced each of them, so that build served no test.
 - **Executables without fixture code** (full mode only; S1-C plan C-2 and OD-24). Every other cargo
   step runs with `--all-features`, so the feature `fixtures` is on and the executables the tests launch
-  link fixture code. After the build above, full mode builds the same executables again with default
+  link fixture code. Before the builds above, full mode builds the workspace's executables with default
   features: `cargo build --workspace --bins --locked --message-format=json`. What that build did is
   taken from cargo's own report (its `compiler-artifact` messages), not from the manifests, and the
   `tests` stage fails when:
@@ -307,8 +333,8 @@ line says how many reads of files outside their crate it checked and which crate
   (`Executables to build with default features (no --all-features): ...`): whether `fixtures`
   stayed off is known only from cargo's report. After the build it prints the executables built,
   how many workspace crates were built (none with `fixtures` on) and how long it took (a wait for
-  a build slot included), or the problems above the failure; it runs second so that the time is
-  what this check adds.
+  a build slot included), or the problems above the failure. It runs first because the executables it
+  leaves in `target\debug\` are not the ones the tests run.
 - **The `fixtures` feature in the manifests** (`layers`, every mode, so a package sees it before a
   full gate). The stage follows, through the manifests of all workspace crates, the features the
   default-feature build turns on, and fails at every route to a feature named `fixtures` of a
@@ -503,8 +529,9 @@ executable (the app folder does not hold it), and excepted from the API rule `sp
   it) or `skip`, which leaves each crate's `tests\` folder out of that rule (`invoke-path` and
   `one-text-doors`);
   any other value fails `layers`.
-- `testBins.map`: `{ "crate": ["package with the bin or example"] }` for core-mode test runs; core
-  mode builds the bins and examples of the listed packages (section "Gate stages").
+- `testBins.map`: `{ "crate": ["package with the bin or example"] }`, the packages whose executables
+  a crate's tests run; before the tests the gate has the bins and examples of the listed packages
+  built and checks that they were (section "Gate stages", "Executables for tests").
 - `runReads.map`: `{ "crate": ["tree path"] }`, the files a crate's tests read when they run; core
   mode selects the crate when one of them changes (section "Gate stages", "Run-time reads"). The
   entry is optional.
@@ -1504,6 +1531,8 @@ opt-level = 1
 - The `test` profile inherits from `dev`, including the package override.
 - A change of these lines rebuilds what it covers once in every worktree (fingerprints changed): the
   opt-level of the dependencies rebuilds the dependencies and everything above them.
+- The non-test pass of the clippy stage keeps its results in `target\clippy-non-test\` (section "Gate
+  stages"): check metadata only, measured at 0.8 to 0.9 GB for the whole workspace in one worktree.
 - Not done here: "clean at every stage merge" is the lead's step (`.\tools\cargo.ps1 clean` in the
   worktree, no slot needed).
 
@@ -1869,6 +1898,14 @@ the fixed tree passing), the `invoke-path` rule (a crate's `src` fails, its `tes
 excepted crate do not; an unknown `testsFolder` value fails), two integration test targets in one
 crate failing `layers`, the core build of the bins and examples of the `testBins.map` packages (a
 test that needs another package's example passes when only its own crate is selected), the
+executables the tests run (a test that runs another package's bin passes only with the one of these
+sources and all features: in full mode after the default-feature build, from nothing and over an older
+one; in core mode over an older one and from an empty `target`; a gate with the build taken out fails before any
+test, in full mode over the default-feature one, in core mode over an older one that works and with
+none; an example with `test = true` is built apart; no all-features build of the workspace's bins apart
+from the tests), the results that the two clippy passes keep (a crate that did not change is checked in
+neither pass, a changed one in both; a crate whose source did not change fails when a stricter
+`clippy.toml` is put beside it), the
 run-time reads of `runReads.map` (a change of a declared file alone selects its reader and runs
 its test; an entry for a crate whose source does not write the path, for a file the tree does not
 hold and for a crate that is no workspace crate each fail `layers`),
@@ -1977,8 +2014,8 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 21. Incremental compilation is off for all builds in the workspace (root profile and both scripts), not
     only for gate builds.
 22. Clippy runs twice so that the unwrap family can be forbidden outside tests and allowed inside
-    (exact cfg(test) boundary from the compiler, no token heuristics). Cost: the selected crates'
-    non-test targets are checked twice per gate run. `-F` on the `disallowed_*` lints makes any
+    (exact cfg(test) boundary from the compiler, no token heuristics). Cost: the non-test targets of
+    the crates that changed are checked twice per gate run, in two build folders (GATE-SLIM). `-F` on the `disallowed_*` lints makes any
     in-source allow of them an error everywhere, tests included (no current code allows them).
 23. Every crate's module files are `.rs` files inside its own directory (`#[path]`, `include!`), and
     `include!` is used only under its own name. A shared source file between crates is refused.
@@ -2005,7 +2042,7 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     Outside `tests\` and `src\fixtures\`, a local module named `fixtures` must be renamed. `examples`,
     `benches` and `build.rs` are not exempt. Inside a macro's token tree a path that ends at `fixtures`
     counts too; elsewhere it is an item of that name and passes.
-30. The build without fixture code runs only in full mode, after the all-features build, with default
+30. The build without fixture code runs only in full mode, before the builds for the tests, with default
     features (not `--no-default-features`), and only for `--bins`. Every bin target of the workspace
     must be built by it, also one whose `required-features` have nothing to do with fixtures (cargo
     would skip it, and the gate cannot say it builds without fixture code). Routes from default
@@ -2075,8 +2112,9 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     renamed in a manifest, a new `with_file_name` anywhere). Its source lines are named in
     `gate.ps1`, not in the policy, as they were in `test-gate.ps1`.
 40. Core mode builds the bins and the examples of the `testBins.map` packages (FU-TOOL): building a
-    package's examples also builds its dev-dependencies, which the bins alone do not need. Full mode
-    is unchanged: `cargo test --workspace` builds every example before any test runs.
+    package's examples also builds its dev-dependencies, which the bins alone do not need. In full mode
+    `cargo test --workspace` builds every example before any test runs. Since GATE-SLIM a listed package
+    that is under test itself is left to `cargo test`, where that builds its executables.
 41. The notices of the app folder (FU3-TOOL, UIX judgment J8). What a file is under is declared in
     the policy, not read from its name: `assets` names each third-party file (or a pattern for a
     folder of one origin, the Lucide icons), `own` the places whose files are the repository's own.

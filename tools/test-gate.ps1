@@ -5834,6 +5834,153 @@ function Test-GatePs1Entry {
     Assert-GatePass 'clippy-config-tool-set-copy-passes' (Invoke-FixtureGate 'clippy-config-tool-set-copy-passes' $dir @('-Mode', 'core', '-Scope', $scope)) @('\[gate\] Layers: ')
 }
 
+# ---- the executables the tests run, and clippy's two build folders ---------------------------
+
+function Edit-FixtureGate([string]$Dir, [string]$From, [string]$To) {
+    # A gate case's copy of tools\gate.ps1 with a defect; Restore-FixtureGate takes it out again.
+    $gate = Join-Path $Dir 'tools\gate.ps1'
+    $text = [IO.File]::ReadAllText($gate)
+    if ($text.IndexOf($From, [StringComparison]::Ordinal) -lt 0) { throw "tools\gate.ps1 no longer holds the text a case changes: $From" }
+    Write-Text $gate $text.Replace($From, $To)
+}
+
+function Restore-FixtureGate([string]$Dir) {
+    [IO.File]::Copy((Join-Path $script:Template 'tools\gate.ps1'), (Join-Path $Dir 'tools\gate.ps1'), $true)
+}
+
+function Test-ExecutableCases {
+    # tests: the executables the tests run are built in this run, from these sources, with all
+    # features. hbs_rpc's test runs probe.exe of hbs_link, which it finds by name in target\debug\,
+    # and takes it only when it says the version of crates\hbs_link\version.txt and "all" (built
+    # with all features). hbs_link has no test of its own, so cargo test never builds probe.exe;
+    # hbs_wire has one, so cargo test builds its bin and its example.
+    $dir = New-Case 'executables'
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $none = '"testBins": { "map": {} }'
+    $declared = '"testBins": { "map": { "hbs_rpc": ["hbs_link", "hbs_wire"] } }'
+    Write-Text $policyFile ([IO.File]::ReadAllText($policyFile).Replace($none, $declared))
+    $version = Join-Path $dir 'crates\hbs_link\version.txt'
+    Write-Text $version "version-1`n"
+    Write-CrateManifest $dir 'hbs_link' @('hbs_rpc', 'hbs_wire') "`n[features]`nloud = []`n"
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') @'
+fn main() {
+    let features = if cfg!(feature = "loud") {
+        "all"
+    } else {
+        "default"
+    };
+    println!("{} {features}", include_str!("../../version.txt").trim());
+}
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_wire\src\main.rs') "fn main() {}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\examples\shown.rs') "fn main() {}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\tests\wire.rs') "#[test]`nfn the_field_has_a_name() {`n    assert_eq!(hbs_wire::PROBE_FIELD.len(), 11);`n}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_rpc\tests\rpc.rs') @'
+//! Runs an executable of another package, found by its name beside this test's folder.
+const VERSION: &str = include_str!("../../hbs_link/version.txt");
+
+#[test]
+fn the_probe_is_of_this_source_with_all_features() {
+    let test = std::env::current_exe().expect("test executable");
+    let folder = test
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("build folder");
+    let output = std::process::Command::new(folder.join("probe.exe"))
+        .output()
+        .expect("probe.exe");
+    let said = String::from_utf8(output.stdout).expect("text");
+    assert_eq!(said.trim(), format!("{} all", VERSION.trim()));
+}
+'@
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $ran = 'test the_probe_is_of_this_source_with_all_features \.\.\. ok'
+    $line = '(?m)^\[gate\] Executables for the tests: 3, each reported by cargo in this run with all features; built apart from the tests: \['
+
+    # Full mode, nothing built before. The default-feature build leaves a probe.exe without the
+    # feature; the test sees the one with it. No executable is built with all features before
+    # cargo test builds them (GATE-SLIM).
+    $result = Invoke-FixtureGate 'executables-full' $dir @('-Mode', 'full')
+    Assert-GatePass 'executables-full-from-nothing' $result @(($line + 'hbs_link\]\r?$'), $ran,
+        '(?m)^> cargo build -j 4 -p hbs_link --bins --examples --all-features --locked --message-format=json\r?$')
+    Record 'executables-not-built-twice' ($result.Text -notmatch '(?m)^> cargo build .*--workspace.*--all-features') 'the gate built the executables of the whole workspace with all features apart from the tests'
+    $checkedFirst = @([regex]::Matches($result.Text, '(?m)^\s*Checking hbs_text ')).Count
+
+    # Full mode, with an older probe.exe there: the source of probe.exe changed, and it is built
+    # again. hbs_wire's example has "test = true" now: cargo test builds it as a test only, so
+    # hbs_wire is built apart too. Neither clippy pass checks a crate again that did not change.
+    Write-Text $version "version-2`n"
+    Write-CrateManifest $dir 'hbs_wire' @('hbs_text') "`n[[example]]`nname = `"shown`"`ntest = true`n"
+    $result = Invoke-FixtureGate 'executables-full-again' $dir @('-Mode', 'full')
+    Assert-GatePass 'executables-full-over-older-ones' $result @(($line + 'hbs_wire, hbs_link\]\r?$'), $ran)
+    $checked = @([regex]::Matches($result.Text, '(?m)^\s*Checking hbs_text ')).Count
+    $checkedChanged = @([regex]::Matches($result.Text, '(?m)^\s*Checking hbs_wire ')).Count
+    Record 'clippy-passes-keep-their-results' ($checkedFirst -eq 2 -and $checked -eq 0 -and $checkedChanged -eq 2) (
+        "expected hbs_text checked once per pass in the first run and not in the second, and the changed hbs_wire once per pass; got $checkedFirst, $checked and $checkedChanged")
+
+    # A gate that does not build probe.exe (a defect put into this fixture's copy): full mode fails
+    # although the default-feature build has just made one, and no test starts.
+    $skip = { param($case) Edit-FixtureGate $case "    if (`$apart.Count -gt 0) {`n        # Bins and examples" "    if (`$false) {`n        # Bins and examples" }
+    $refused = @('bin probe \(hbs_link\): cargo reported no build of it in this run', 'executable\(s\) that the tests may run were not built in this run \(listed above\); no test was started')
+    & $skip $dir
+    $result = Invoke-FixtureGate 'executables-full-not-built' $dir @('-Mode', 'full')
+    Assert-GateFail 'executables-full-not-built' $result 'tests' ($refused + @('Executables built with default features: '))
+    Record 'executables-full-not-built-no-test' ($result.Text -notmatch '(?m)^test result: ') 'a test ran before the executables were known to be built'
+    Restore-FixtureGate $dir
+
+    # Core mode. The base holds a newer source of probe.exe, so hbs_link is not selected; target\
+    # holds an older probe.exe that works. With the defect the gate fails (with the older
+    # probe.exe, then with none); without it, it builds probe.exe, over the older one and into a
+    # target folder that holds nothing.
+    Write-Text $version "version-3`n"
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'a probe that a test of another crate runs'))
+    $probeBase = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    Add-Text (Join-Path $dir 'crates\hbs_rpc\src\lib.rs') "`npub fn one() -> u8 {`n    1`n}`n"
+    $scopeLines = @("base $probeBase", 'path crates/hbs_rpc/**', 'protected tools/gate.ps1')
+    $selected = '(?m)^\[gate\] Selection: owners of changed files \[hbs_rpc\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[\]\r?$'
+    $exe = Join-Path $dir 'target\debug\probe.exe'
+    & $skip $dir
+    $scope = Write-Scope $dir ($scopeLines + @('path tools/gate.ps1'))
+    Record 'executables-core-older-one-there' ([IO.File]::Exists($exe)) "$exe is missing; the next case needs an older one"
+    Assert-GateFail 'executables-core-older-not-rebuilt' (Invoke-FixtureGate 'executables-core-older' $dir @('-Mode', 'core', '-Scope', $scope)) 'tests' ($refused + @($selected))
+    foreach ($old in @($exe, (Join-Path $dir 'target\debug\deps\probe.exe'))) { if ([IO.File]::Exists($old)) { [IO.File]::Delete($old) } }
+    Assert-GateFail 'executables-core-missing-not-built' (Invoke-FixtureGate 'executables-core-missing' $dir @('-Mode', 'core', '-Scope', $scope)) 'tests' $refused
+    Restore-FixtureGate $dir
+    $apart = '(?m)^> cargo build -j 4 -p hbs_wire -p hbs_link --bins --examples --all-features --locked --message-format=json\r?$'
+    Assert-GatePass 'executables-core-over-older-one' (Invoke-FixtureGate 'executables-core' $dir @('-Mode', 'core', '-Scope', $scope)) @($selected, $apart, ($line + 'hbs_wire, hbs_link\]\r?$'), $ran)
+    Remove-Item -LiteralPath (Join-Path $dir 'target') -Recurse -Force
+    $scope = Write-Scope $dir $scopeLines
+    Assert-GatePass 'executables-core-from-nothing' (Invoke-FixtureGate 'executables-core-nothing' $dir @('-Mode', 'core', '-Scope', $scope)) @($selected, $apart, $ran)
+}
+
+function Test-ClippyCacheCases {
+    # clippy: a clippy.toml put nearer to a crate that both passes have checked, whose source does
+    # not change. cargo does not know of it (the crate's result names the root's clippy.toml); the
+    # gate's mark of the clippy files makes cargo check again. hbs_script is an IO crate that reads
+    # the clock, then becomes pure (the fixture policy drops the source scan, as in clippy-pure).
+    $dir = New-Case 'clippy-nearer'
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $scanned = '"appliesTo": ["@pure"],'
+    $pureSet = '"pure": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog"],'
+    $pureCrate = '"hbs_script": { "layer": "pure" }'
+    $policyText = [IO.File]::ReadAllText($policyFile)
+    foreach ($part in @($scanned, $pureSet, $pureCrate)) { if (-not $policyText.Contains($part)) { throw "the fixture layer policy no longer holds $part, which the clippy-nearer case changes" } }
+    $policyText = $policyText.Replace($scanned, '"appliesTo": [],')
+    Write-Text $policyFile $policyText.Replace($pureSet, '"pure": ["hbs_text", "hbs_schema", "hbs_catalog"],').Replace($pureCrate, '"hbs_script": { "layer": "io", "deps": ["hbs_text"] }')
+    [IO.File]::Delete((Join-Path $dir 'crates\hbs_script\clippy.toml'))
+    Add-Text (Join-Path $dir 'crates\hbs_script\src\lib.rs') "`npub fn clock() -> bool {`n    std::time::Instant::now().elapsed().is_zero()`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @('crate hbs_script') -Permissive
+    Assert-GatePass 'clippy-nearer-before' (Invoke-FixtureGate 'clippy-nearer-before' $dir @('-Mode', 'core', '-Scope', $scope)) @('cargo test -j 4 -p hbs_script ')
+    Write-Text $policyFile $policyText
+    [IO.File]::Copy((Join-Path $dir 'tools\policy\clippy-pure.toml'), (Join-Path $dir 'crates\hbs_script\clippy.toml'))
+    $scope = Write-Scope $dir @('crate hbs_script') -Permissive
+    Assert-GateFail 'clippy-nearer-file-is-read' (Invoke-FixtureGate 'clippy-nearer' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        'disallowed method `std::time::Instant::now`')
+}
+
 function Test-GateCases {
     $names = $script:FixtureNames
 
@@ -6241,8 +6388,14 @@ fn the_example_of_hbs_link_is_built_before_the_tests() {
     $scope = Write-Scope $dir @("base $examplesBase", 'path crates/hbs_wire/**')
     Assert-GatePass 'tests-build-examples-of-test-packages' (Invoke-FixtureGate 'tests-build-examples-of-test-packages' $dir @('-Mode', 'core', '-Scope', $scope)) @(
         '(?m)^\[gate\] Selection: owners of changed files \[hbs_wire\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
-        '(?m)^> cargo build -j 4 -p hbs_link --bins --examples --all-features --locked\r?$', 'cargo test -j 4 -p hbs_wire --all-features --locked',
+        '(?m)^> cargo build -j 4 -p hbs_link --bins --examples --all-features --locked --message-format=json\r?$',
+        '(?m)^> cargo test -j 4 -p hbs_wire --all-features --locked --no-run --message-format=json\r?$',
+        '(?m)^\[gate\] Executables for the tests: 1, each reported by cargo in this run with all features; built apart from the tests: \[hbs_link\]\r?$',
+        '(?m)^> cargo test -j 4 -p hbs_wire --all-features --locked\r?$',
         'test the_example_of_hbs_link_is_built_before_the_tests \.\.\. ok')
+
+    Test-ExecutableCases
+    Test-ClippyCacheCases
 
     # compile-time reads: the core selection adds the crates whose source reads a changed file
     # (include_str!/include_bytes! with a literal path). The case adds hbs_ui and hbs_shell and
@@ -6325,8 +6478,8 @@ pub const I: &str = keep!(include_str!("../../../docs/i.md"));
         'cargo test -j 4 -p hbs_link -p hbs_shell -p hbs_ui --all-features', 'test ui_reads_ux \.\.\. ok', 'test shell_reads_ux \.\.\. ok',
         '(?m)^\[gate\] Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); all among the files the scans cover, every \.rs file scanned with its crate; 8 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
     $commands = @(Get-CargoCommands $result.Text)
-    Record 'reads-ux-others-not-selected' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(text|schema|script|catalog|rpc|wire)\b' }).Count -eq 0) (
-        "expected three clippy and test commands without the crates that do not read docs/spec/ux.md, got: $($commands -join ' | ')")
+    Record 'reads-ux-others-not-selected' ($commands.Count -eq 4 -and @($commands | Where-Object { $_ -match '-p hbs_(text|schema|script|catalog|rpc|wire)\b' }).Count -eq 0) (
+        "expected four clippy and test commands (two passes, the build of the tests, the tests) without the crates that do not read docs/spec/ux.md, got: $($commands -join ' | ')")
     # The other forms of hbs_wire, and files inside crates: hbs_ui owns words.txt (not a reader of
     # it), hbs_shell reads it from another crate's directory.
     [void](Invoke-FixtureGit $dir @('checkout', '-q', '--', 'docs/spec/ux.md'))
@@ -6438,8 +6591,8 @@ pub const OUTSIDE: &str = include_str!("../../../../fixture-absent.md");
         'Note: unresolved readers \[hbs_link, hbs_rpc\] not selected: every changed file is a \.rs file',
         'cargo test -j 4 -p hbs_script --all-features')
     $commands = @(Get-CargoCommands $result.Text)
-    Record 'reads-unresolved-rust-only-commands' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(link|rpc)\b' }).Count -eq 0) (
-        "expected three clippy and test commands without hbs_link and hbs_rpc, got: $($commands -join ' | ')")
+    Record 'reads-unresolved-rust-only-commands' ($commands.Count -eq 4 -and @($commands | Where-Object { $_ -match '-p hbs_(link|rpc)\b' }).Count -eq 0) (
+        "expected four clippy and test commands (two passes, the build of the tests, the tests) without hbs_link and hbs_rpc, got: $($commands -join ' | ')")
 
     # compiled sources: a crate compiles a file outside it that none of its compile-time reads
     # names, through a renamed include_str! and through a macro of another crate; the core
@@ -6562,11 +6715,13 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
         'cargo clippy -j 4 --workspace --lib --bins --examples', 'cargo clippy -j 4 --workspace --all-targets',
         'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved', '(?m)^\[gate\] Selection: whole workspace\r?$',
         '(?m)every \.rs file scanned with its crate; 0 compile-time read\(s\) of files outside their crate, each named in its source\r?$',
-        'cargo build -j 4 --workspace --bins --all-features --locked',
+        'cargo clippy -j 4 --workspace --lib --bins --examples --target-dir target/clippy-non-test --all-features ',
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)',
         '(?m)^> cargo build -j 4 --workspace --bins --locked --message-format=json\r?$',
         'Executables built with default features: probe \(hbs_link\); [1-9]\d* workspace crate\(s\) built, none with fixtures on; that build took [0-9.,]+ s',
-        'cargo test -j 4 --workspace',
+        '(?m)^> cargo test -j 4 --workspace --all-features --locked --no-run --message-format=json\r?$',
+        '(?m)^\[gate\] Executables for the tests: 1, each reported by cargo in this run with all features; built apart from the tests: \[hbs_link\]\r?$',
+        '(?m)^> cargo test -j 4 --workspace --all-features --locked\r?$',
         '\[gate\] PASS \(full: inputs, toolchain, format, links, vendor, layers, scans, dependencies, clippy, tests\)')
     # The same tree without the stage-stub marker and the subset marker outside the stage-end
     # crate passes at stage end: the marker in the stage-end crate stays.
@@ -6638,7 +6793,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Format-Case $dir
     $result = Invoke-FixtureGate 'full-default-features-build' $dir @('-Mode', 'full')
     Assert-GateFail 'full-default-features-build' $result 'tests' @(
-        '\[gate\] Compiled sources: ', 'cargo build -j 4 --workspace --bins --all-features --locked',
+        '\[gate\] Compiled sources: ',
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)', 'cannot find function .sample_value. in crate .hbs_text.',
         'cargo build --workspace --bins --locked \(default features, no --all-features\) failed \(exit \d+\): the executables must build without the fixtures feature')
     Record 'full-default-features-build-not-claimed' ($result.Text -notmatch 'Executables built with default features') 'a failed build was reported as built'
