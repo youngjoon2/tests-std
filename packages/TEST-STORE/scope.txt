@@ -1,5 +1,5 @@
 # TEST-STORE: tests never reach the owner's app data (PC store, user packs)
-base @BASE@
+base 14f634db5bab0cf5cda8cb9fc3a2d78de790e57a
 path crates/hbs_cli/**
 path crates/hbs_testkit/**
 path crates/hbs_engine_client/tests/**
