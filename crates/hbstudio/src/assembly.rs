@@ -386,6 +386,9 @@ pub struct Assembly {
     setup: Option<w3h::SetupDialog>,
     /// This PC's unattended permit list while it lives (package UXR-W3I).
     permits: Option<w3i::PermitsDialog>,
+    /// The bench pages of the open tabs, told whether a device can be added to their file
+    /// (package UXR-T2).
+    bench_pages: Vec<gpui::WeakEntity<hbs_view_bench::BenchEditor>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -680,6 +683,7 @@ impl Assembly {
             bench_rerun: None,
             setup: None,
             permits: None,
+            bench_pages: Vec::new(),
             _subscriptions: subscriptions,
         };
         if let Err(error) = &assembly.folders {

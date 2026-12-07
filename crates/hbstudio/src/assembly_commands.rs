@@ -658,9 +658,11 @@ impl Assembly {
                 ShellError::Unavailable { .. } => NoticeLevel::Warning,
                 _ => NoticeLevel::Error,
             };
-            self.translated_notice(
+            let action = self.direct_next_action(id, cx);
+            self.acting_notice(
                 level,
                 |lang| menu_refused_text_in(lang, lang.select(english, korean), &error),
+                action,
                 cx,
             );
         }

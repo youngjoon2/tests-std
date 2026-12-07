@@ -31,6 +31,26 @@ mod review;
 pub(super) const CONVERSATION: &str = "hbstudio.panel.conversation";
 pub(super) const REVIEW: &str = "hbstudio.panel.review";
 
+/// Shows the review and puts the focus where its keys are heard (package UXR-T2). A refused
+/// activation (another overlay on screen) and an area without room move no focus: the shell
+/// gives the area the focus under the same condition.
+fn open_review(
+    shell: &Entity<hbs_shell::Shell>,
+    review: Option<Entity<ReviewPanel>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), hbs_shell::ShellError> {
+    shell.update(cx, |s, cx| s.activate_panel(REVIEW, true, window, cx))?;
+    let s = shell.read(cx);
+    let drawn = s
+        .panel_region(REVIEW)
+        .is_some_and(|region| s.layout().regions[region.index()].is_some());
+    if drawn && let Some(review) = review {
+        review.update(cx, |v, cx| v.take_focus(window, cx));
+    }
+    Ok(())
+}
+
 /// Where an attachment's bytes come from.
 #[derive(Clone)]
 enum Source {
@@ -332,9 +352,15 @@ impl Assembly {
         }
     }
     pub(super) fn show_assist(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(shell) = self.shell.clone()
-            && let Err(e) = shell.update(cx, |s, cx| s.activate_panel(id, true, w, cx))
-        {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        let shown = if id == REVIEW {
+            open_review(&shell, self.review_panel(), w, cx)
+        } else {
+            shell.update(cx, |s, cx| s.activate_panel(id, true, w, cx))
+        };
+        if let Err(e) = shown {
             self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
@@ -580,18 +606,16 @@ impl Assembly {
                 self.close_chat(cx);
             }
             ConversationAction::Review => {
-                if let Some(shell) = self.shell.clone() {
-                    let result = self.in_main_window(cx, |_, w, cx| {
-                        shell.update(cx, |s, cx| s.activate_panel(REVIEW, true, w, cx))
-                    });
-                    if let Some(Err(e)) = result {
-                        return Err(HostMessage::render(|lang| {
-                            e.text_in(match lang {
-                                hbs_assist::Language::English => hbs_ui::UiLanguage::English,
-                                hbs_assist::Language::Korean => hbs_ui::UiLanguage::Korean,
-                            })
-                        }));
-                    }
+                let review = self.review_panel();
+                let result =
+                    self.in_main_window(cx, |shell, w, cx| open_review(shell, review, w, cx));
+                if let Some(Err(e)) = result {
+                    return Err(HostMessage::render(|lang| {
+                        e.text_in(match lang {
+                            hbs_assist::Language::English => hbs_ui::UiLanguage::English,
+                            hbs_assist::Language::Korean => hbs_ui::UiLanguage::Korean,
+                        })
+                    }));
                 }
             }
             ConversationAction::ChooseAttachments => self.choose_attachments(cx),

@@ -622,6 +622,12 @@ impl Assembly {
                                         let _ =
                                             a.try_show_document(id, &NavTarget::Start, true, cx);
                                     }
+                                    hbs_view_bench::BenchEditorEvent::AddDevice(id) => {
+                                        a.page_add_device(*id, cx)
+                                    }
+                                    hbs_view_bench::BenchEditorEvent::Choose(choice) => {
+                                        a.page_choose(*choice, cx)
+                                    }
                                     // The 「이 PC」 section wrote the bench's local layer
                                     // (ADR 0057): the bench panel reads its values again.
                                     hbs_view_bench::BenchEditorEvent::LocalLayerWritten => {

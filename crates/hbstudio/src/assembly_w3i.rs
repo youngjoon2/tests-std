@@ -4,7 +4,7 @@
 //!
 //! - `벤치: 무인 실행 허가 목록` opens the list and asks the engine for it (`permit.manage`
 //!   `list`), starting the engine session when none is open. [Refresh] asks again. Nothing
-//!   reads by itself.
+//!   reads by itself. A read that could not be asked for says why in the list (package UXR-T2).
 //! - A row's [Revoke] takes the list off the layer and asks in the shell's question: [Cancel]
 //!   first and on Escape, [Revoke] has no key. Only the answer [Revoke] sends `revoke`; the list
 //!   comes back either way and shows the engine's answer when it comes.
@@ -13,10 +13,11 @@
 use super::Assembly;
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity, Subscription};
+use hbs_schema::language::LocalizedText;
 use hbs_shell::Availability;
 use hbs_station::{PermitRequest, SessionState};
 use hbs_ui::UiPhrase;
-use hbs_view_bench::{PermitListDialog, PermitListEvent};
+use hbs_view_bench::{PermitListDialog, PermitListEvent, PermitRead};
 use std::sync::Arc;
 
 /// `벤치: 무인 실행 허가 목록`: this PC's unattended permits.
@@ -39,6 +40,9 @@ pub(super) struct PermitsDialog {
     hidden: bool,
     /// A list is asked for once the engine session is ready.
     wanted: bool,
+    /// The engine session is why the read asked for last was not asked for: the list's reason
+    /// follows the session's end until the next read is asked for.
+    unread: bool,
     /// The id the shown question asks to revoke.
     asking: Option<Arc<str>>,
     _events: Subscription,
@@ -48,6 +52,28 @@ pub(super) struct PermitsDialog {
 /// there to open: what it can show is said inside it.
 pub(super) fn availability(id: &str) -> Option<Availability> {
     (id == PERMITS).then_some(Availability::Available)
+}
+
+/// Why the engine session in `state` takes no read of the permits: it is closing, its control
+/// channel ended, or it ended; `None` for a session a read can be asked of or can wait for.
+fn session_refusal(state: &SessionState) -> Option<LocalizedText> {
+    match state {
+        SessionState::Idle | SessionState::Starting | SessionState::Ready => None,
+        SessionState::Ending => Some(hbs_schema::human_text!(
+            "closing the engine session",
+            "엔진 세션 닫는 중"
+        )),
+        SessionState::ControlEnded(end) => Some(hbs_schema::human_text!(
+            |lang| "control channel ended: {}",
+            "제어 통로 끝남: {}",
+            end.detail_in(lang)
+        )),
+        SessionState::Ended(end) => Some(hbs_schema::human_text!(
+            |lang| "the engine session ended: {}",
+            "엔진 세션이 끝남: {}",
+            end.message_in(lang)
+        )),
+    }
 }
 
 impl Assembly {
@@ -98,6 +124,7 @@ impl Assembly {
                     view,
                     hidden: false,
                     wanted: false,
+                    unread: false,
                     asking: None,
                     _events: events,
                 });
@@ -109,63 +136,56 @@ impl Assembly {
     }
 
     /// Asks the engine for this PC's permits; starts the engine session first when none is
-    /// open, and asks once it is ready ([`Self::permits_station_changed`]).
+    /// open, and asks once it is ready ([`Self::permits_station_changed`]). A read that cannot be
+    /// asked for says why in the list: a session that is closing, or whose control channel
+    /// ended, is neither waited for nor replaced here; [Refresh] after its end opens the next.
     fn list_permits(&mut self, cx: &mut Context<Self>) {
         let session = self.models.station.read(cx).snapshot().session.clone();
-        let asked = match session {
-            SessionState::Ready => self
-                .models
+        // An ended session is replaced; one still ending is not.
+        let refusal = match &session {
+            SessionState::Ended(_) => None,
+            other => session_refusal(other),
+        };
+        let unread = refusal.is_some();
+        let read = if let Some(why) = refusal {
+            PermitRead::Unavailable(why)
+        } else if session == SessionState::Ready {
+            self.models
                 .station
                 .update(cx, |s, cx| s.request_permits(PermitRequest::List, cx))
-                .map_err(|why| {
-                    move |lang: hbs_ui::UiLanguage| {
-                        let why = lang.select(&why.english, &why.korean).clone();
-                        hbs_ui::ui_format!(
-                            lang,
-                            "Unattended permits · Unavailable ({why})",
-                            "무인 실행 허가 목록 · 쓸 수 없음({why})"
-                        )
-                    }
-                }),
-            SessionState::Idle | SessionState::Ended(_) => {
-                match self.models.station.update(cx, |s, cx| s.start_session(cx)) {
-                    Ok(()) => {
-                        if let Some(p) = self.permits.as_mut() {
-                            p.wanted = true;
-                        }
-                        Ok(())
-                    }
-                    Err(e) => {
-                        self.error_notice(NoticeLevel::Warning, &e, cx);
-                        return;
-                    }
-                }
-            }
-            _ => {
-                if let Some(p) = self.permits.as_mut() {
-                    p.wanted = true;
-                }
-                Ok(())
-            }
+                .map_or_else(PermitRead::Unavailable, |()| PermitRead::Asked)
+        } else if session == SessionState::Starting {
+            PermitRead::OpeningSession
+        } else {
+            let started = self.models.station.update(cx, |s, cx| s.start_session(cx));
+            started.map_or_else(
+                |e| PermitRead::Unavailable(LocalizedText::render(|lang| e.reason_in(lang))),
+                |()| PermitRead::OpeningSession,
+            )
         };
-        if let Err(render) = asked {
-            self.translated_notice(NoticeLevel::Warning, render, cx);
+        let wanted = read == PermitRead::OpeningSession;
+        if let Some(p) = self.permits.as_mut() {
+            (p.wanted, p.unread) = (wanted, unread);
+            p.view.update(cx, |list, cx| list.set_read(read, cx));
         }
     }
 
     /// The station changed: a list that waited for the engine session is asked for once the
-    /// session is ready; a session that ended first asks nothing (the list says it has no read).
+    /// session is ready; a session that ended first asks nothing, and the list says why it was
+    /// not read.
     pub(super) fn permits_station_changed(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = self.permits.as_mut().filter(|p| p.wanted) else {
+        let Some(p) = self.permits.as_mut().filter(|p| p.wanted || p.unread) else {
             return;
         };
-        match self.models.station.read(cx).snapshot().session {
-            SessionState::Ready => {
-                p.wanted = false;
-                self.list_permits(cx);
-            }
-            SessionState::Ended(_) | SessionState::ControlEnded(_) => p.wanted = false,
-            _ => {}
+        let session = self.models.station.read(cx).snapshot().session.clone();
+        if let Some(why) = session_refusal(&session) {
+            (p.wanted, p.unread) = (false, true);
+            p.view.update(cx, |list, cx| {
+                list.set_read(PermitRead::Unavailable(why), cx)
+            });
+        } else if session == SessionState::Ready && p.wanted {
+            p.wanted = false;
+            self.list_permits(cx);
         }
     }
 

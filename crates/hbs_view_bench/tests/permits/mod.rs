@@ -315,6 +315,99 @@ fn a_refusal_and_a_store_fault_are_said_with_their_reason(cx: &mut TestAppContex
     );
 }
 
+/// Package UXR-T2 (review UXR-W3I F1): a read that could not be asked for is a line of the list
+/// with its reason in the window's language, drawn, beside the header's `알 수 없음`; one that waits
+/// for the engine session is said in the header. The next listing ends either, also one that says
+/// the same as the last. Catches a reason kept from the screen, an unread list shown as empty, a
+/// reason that does not follow the language, and one that outlives the read that came.
+#[gpui::test]
+fn a_read_that_could_not_be_asked_for_says_why(cx: &mut TestAppContext) {
+    let (station, port, dialog, mut visual, _) = open(cx);
+    let shown = |visual: &mut VisualTestContext| {
+        visual.update(|_, cx| {
+            let list = dialog.read(cx);
+            (
+                list.header().to_owned(),
+                list.unread().map(str::to_owned),
+                list.says_none(),
+            )
+        })
+    };
+    let tell = |visual: &mut VisualTestContext, read: PermitRead| {
+        dialog.update(visual, |d, cx| d.set_read(read, cx));
+        visual.run_until_parked();
+    };
+    let why = || {
+        PermitRead::Unavailable(LocalizedText {
+            english: "example reason".into(),
+            korean: "예시 이유".into(),
+        })
+    };
+    tell(&mut visual, why());
+    let words = "쓸 수 없음(예시 이유)".to_owned();
+    assert_eq!(
+        shown(&mut visual),
+        (
+            "이 PC의 무인 실행 허가 · 알 수 없음".to_owned(),
+            Some(words.clone()),
+            false
+        )
+    );
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    let drawn: &'static str = Box::leak(hbs_ui::text_selector(&words).into_boxed_str());
+    assert!(visual.debug_bounds(drawn).is_some(), "{drawn}");
+    visual.update(|_, cx| {
+        let look = dialog.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(UiLanguage::English, cx));
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        shown(&mut visual).1.as_deref(),
+        Some("Unavailable (example reason)")
+    );
+    visual.update(|_, cx| {
+        let look = dialog.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(UiLanguage::Korean, cx));
+    });
+    tell(&mut visual, PermitRead::OpeningSession);
+    assert_eq!(
+        shown(&mut visual),
+        (
+            "이 PC의 무인 실행 허가 · 세션 시작 중".to_owned(),
+            None,
+            false
+        )
+    );
+
+    for read in [PermitRead::OpeningSession, why()] {
+        tell(&mut visual, read);
+        station
+            .update(&mut visual, |s, cx| {
+                s.request_permits(PermitRequest::List, cx)
+            })
+            .unwrap();
+        let Some(BenchCall::ManagePermit(_, reply)) = port.next_call() else {
+            panic!("expected the list")
+        };
+        reply
+            .send(Ok(PermitReport {
+                listed_utc: None,
+                permits: vec![],
+                revoked: None,
+            }))
+            .unwrap();
+        visual.run_until_parked();
+        assert_eq!(
+            shown(&mut visual),
+            (
+                "이 PC의 무인 실행 허가 · 0개 · 시각 알 수 없음".to_owned(),
+                None,
+                true
+            )
+        );
+    }
+}
+
 /// The bench panel's line of a permit issued in this app run says ` · 거둠` once the engine
 /// answered it revoked, and stays (it is the fact of the issue). Catches the line dropped on a
 /// revoke, or a permit said revoked before the engine's answer.

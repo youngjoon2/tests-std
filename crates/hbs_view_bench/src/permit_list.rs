@@ -17,7 +17,7 @@ use gpui::{
 use hbs_schema::language::{LocalizedText, StatusWord};
 use hbs_station::{
     ClientError, DeviceIdentity, Known, ListedPermit, PERMIT_UNKNOWN, PcPermits, PermitFailure,
-    PermitRequest, Station, StationEvent,
+    PermitListing, PermitRequest, Station, StationEvent,
 };
 use hbs_ui::{Button, UiAppearance, UiLanguage, list::VirtualList};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
@@ -32,6 +32,19 @@ pub enum PermitListEvent {
     Revoke { id: Arc<str>, line: LocalizedText },
     /// [Close] or Escape.
     Close,
+}
+
+/// Where the read a person asked for last stands while it is not with the engine (package
+/// UXR-T2): the dialog says it, so that a read that could not be asked for shows why.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PermitRead {
+    /// None was asked for, or it went to the engine: the station says the rest.
+    #[default]
+    Asked,
+    /// It waits for the engine session to open.
+    OpeningSession,
+    /// It could not be asked for: the reason, without `쓸 수 없음`.
+    Unavailable(LocalizedText),
 }
 
 /// The list's height in rem: a dialog's list height, not a spacing step.
@@ -122,15 +135,17 @@ fn awaiting_in(lang: UiLanguage) -> String {
 }
 
 /// The header in `lang`: the count and when the engine read them, or that a read waits, or that
-/// none came yet.
-pub fn permit_header_in(lang: UiLanguage, permits: &PcPermits) -> String {
+/// none came yet; and that the read waits for the engine session to open.
+pub fn permit_header_in(lang: UiLanguage, permits: &PcPermits, read: &PermitRead) -> String {
+    let opening = StatusWord::OpeningSession.text(crate::model_language(lang));
+    let opening = (*read == PermitRead::OpeningSession).then_some(opening);
     let title = lang.label("Unattended permits on this PC", "이 PC의 무인 실행 허가");
     let Some(listing) = &permits.listing else {
         return match permits.pending {
             Some(PermitRequest::List) => format!("{title} · {}", awaiting_in(lang)),
             _ => format!(
                 "{title} · {}",
-                StatusWord::Unknown.text(crate::model_language(lang))
+                opening.unwrap_or(StatusWord::Unknown.text(crate::model_language(lang)))
             ),
         };
     };
@@ -146,6 +161,9 @@ pub fn permit_header_in(lang: UiLanguage, permits: &PcPermits) -> String {
     if permits.pending == Some(PermitRequest::List) {
         header.push_str(" · ");
         header.push_str(&awaiting_in(lang));
+    } else if let Some(opening) = opening {
+        header.push_str(" · ");
+        header.push_str(opening);
     }
     header
 }
@@ -186,12 +204,19 @@ pub fn permit_failure_in(lang: UiLanguage, failure: &PermitFailure) -> String {
 
 /// The dialog of this PC's unattended permits.
 pub struct PermitListDialog {
+    station: Entity<Station>,
+    /// The read asked for last, while it is not with the engine.
+    read: PermitRead,
+    /// The listing shown last: a later one is a read that came, and `read` is over.
+    listing: Option<Arc<PermitListing>>,
     look: Entity<UiAppearance>,
     list: Entity<VirtualList>,
     rows: Rc<RefCell<Vec<Row>>>,
     header: SharedString,
     empty: bool,
     failure: Option<SharedString>,
+    /// Why the read asked for last could not be asked for.
+    unread: Option<SharedString>,
     /// Why [Refresh] cannot be pressed now.
     refresh_reason: Option<SharedString>,
     refresh_focus: FocusHandle,
@@ -289,28 +314,57 @@ impl PermitListDialog {
             }
         })
         .detach();
+        let permits = station.read(cx).snapshot().bench.pc_permits.clone();
         let mut dialog = Self {
+            station,
+            read: PermitRead::default(),
+            listing: permits.listing.clone(),
             look,
             list,
             rows,
             header: SharedString::default(),
             empty: true,
             failure: None,
+            unread: None,
             refresh_reason: None,
             refresh_focus: hbs_ui::focus_handle(1, cx),
             close_focus: hbs_ui::focus_handle(3, cx),
             _station: subscription,
         };
-        let permits = station.read(cx).snapshot().bench.pc_permits.clone();
         dialog.refresh(&permits, cx);
         dialog
+    }
+
+    /// Where the read asked for last stands while it is not with the engine (the owner of the
+    /// engine session says it). It is over once a later listing comes.
+    pub fn set_read(&mut self, read: PermitRead, cx: &mut Context<Self>) {
+        if self.read != read {
+            self.read = read;
+            let permits = self.station.read(cx).snapshot().bench.pc_permits.clone();
+            self.refresh(&permits, cx);
+        }
     }
 
     /// The rows, the header and the failure of `permits` in the window's language: worded here,
     /// outside paint.
     fn refresh(&mut self, permits: &PcPermits, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
-        self.header = permit_header_in(lang, permits).into();
+        let same = match (&self.listing, &permits.listing) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if !same {
+            self.listing = permits.listing.clone();
+            self.read = PermitRead::Asked;
+        }
+        self.header = permit_header_in(lang, permits, &self.read).into();
+        self.unread = match &self.read {
+            PermitRead::Unavailable(why) => {
+                let model = crate::model_language(lang);
+                Some(hbs_schema::language::unavailable(model, why.text(model)).into())
+            }
+            PermitRead::Asked | PermitRead::OpeningSession => None,
+        };
         self.failure = permits
             .failure
             .as_deref()
@@ -391,6 +445,10 @@ impl PermitListDialog {
     /// The failure line as drawn.
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
+    }
+    /// The line of a read that could not be asked for, as drawn.
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
     }
     /// Why the row's [Revoke] cannot be pressed now; `None` when it can.
     pub fn revoke_reason(&self, index: usize) -> Option<String> {
@@ -485,13 +543,18 @@ impl Render for PermitListDialog {
                     .min_w_0()
                     .child(self.list.clone()),
             )
-            .children(self.failure.clone().and_then(|failure| {
-                crate::state_label(
-                    failure,
-                    (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error),
-                    &self.look,
-                )
-            }));
+            .children(
+                [self.unread.clone(), self.failure.clone()]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|line| {
+                        crate::state_label(
+                            line,
+                            (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error),
+                            &self.look,
+                        )
+                    }),
+            );
         let view = cx.weak_entity();
         hbs_ui::modal::DialogFrame::new(
             style,

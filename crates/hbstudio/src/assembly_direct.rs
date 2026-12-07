@@ -518,7 +518,7 @@ impl Assembly {
         }
     }
 
-    /// The next action of a direct start's refusal now, for the notice of its key or its entry:
+    /// The next action of a direct start's refusal now, or of `벤치: 장비 더하기…`'s, for the notice of its key or its entry:
     /// `None` for another command or a reason without one.
     pub(super) fn direct_next_action(&self, id: &str, cx: &App) -> Option<NextAction> {
         let context = self
@@ -535,7 +535,9 @@ impl Assembly {
             }
             _ => None,
         };
-        refusal.and_then(|refusal| refusal.next_action())
+        refusal
+            .and_then(|refusal| refusal.next_action())
+            .or_else(|| self.add_device_next_action(id, cx))
     }
 }
 

@@ -1,4 +1,8 @@
 //! Capture the assembled Studio window. capture.ps1 prepares all disk inputs beneath target/uix.
+//!
+//! No scene opens the engine: what a scene shows of a run or a bench is hand-made
+//! (`tests/uix/simulation.rs`), and the engine's place is a file that is not there
+//! ([`scene_inputs`]).
 mod pack_selection;
 #[cfg(windows)]
 mod placement;
@@ -35,6 +39,27 @@ struct Capture {
     inputs: AppInputs,
 }
 
+/// The inputs of a scene over its own folder `state` beneath `target/uix`: every place the app
+/// reads or writes, and the PC store it reads, is in it.
+///
+/// The engine's place is a file there that nothing makes. `hbs.exe` takes its PC store and its
+/// user packs from the Windows known folder, the owner's, whatever the app was given: a scene
+/// that started it would read and write the owner's store. A scene that asks for the engine
+/// shows that its file is missing instead (package UXR-T2).
+fn scene_inputs(state: &Path, packs: PathBuf) -> Result<AppInputs> {
+    let local = state.join("local");
+    let engine = state.join("no-engine").join("hbs.exe");
+    let packs = PackPlaceInputs::new(packs.into())
+        .with_user(local.join("packs").into())
+        .with_trust_root(StoreRoot::new(local.join("station")));
+    Ok(AppInputs::new(Ok(AppFolders {
+        local: local.into(),
+        roaming: state.join("roaming").into(),
+    }))
+    .with_pack_places(packs)
+    .with_engine(hbstudio::EnginePlace::new(engine).ok_or("Relative engine path")?))
+}
+
 impl Capture {
     fn prepare(args: &[String]) -> Result<Self> {
         let [batch, scene, lang, theme, zoom @ ..] = args else {
@@ -65,10 +90,6 @@ impl Capture {
         let target = std::env::current_dir()
             .map_err(|e| e.to_string())?
             .join("target");
-        let engine = target.join("debug/hbs.exe");
-        if !engine.is_file() {
-            return Err("Missing capture.ps1 engine build".into());
-        }
         let root = target.join("uix");
         let workspace = root.join("workspace");
         let batch = root.join("sessions").join(batch);
@@ -88,10 +109,17 @@ impl Capture {
         let state = batch.join(&name);
         // Never reuse persisted settings, recent folders or a ledger from a previous scene.
         fs::create_dir(&state).map_err(|e| format!("Create fresh scene: {e}"))?;
-        let local = state.join("local");
-        let roaming = state.join("roaming");
-        let user = local.join("packs");
-        fs::create_dir_all(&user).map_err(|e| e.to_string())?;
+        let packs = workspace.join(if scene == Scene::CsvTable {
+            "csv-packs"
+        } else {
+            "packs"
+        });
+        let inputs = scene_inputs(&state, packs)?;
+        let AppFolders { local, roaming } = inputs
+            .folders()
+            .clone()
+            .map_err(|e| format!("Scene folders: {e:?}"))?;
+        fs::create_dir_all(local.join("packs")).map_err(|e| e.to_string())?;
         fs::create_dir(&roaming).map_err(|e| e.to_string())?;
         fs::write(
             roaming.join("settings.toml"),
@@ -115,23 +143,6 @@ impl Capture {
                 .map_err(|e| format!("Welcome scene state: {e:?}"))?;
             fs::write(local.join("ui-state.json"), text).map_err(|e| e.to_string())?;
         }
-        let packs = PackPlaceInputs::new(
-            workspace
-                .join(if scene == Scene::CsvTable {
-                    "csv-packs"
-                } else {
-                    "packs"
-                })
-                .into(),
-        )
-        .with_user(user.into())
-        .with_trust_root(StoreRoot::new(local.join("station")));
-        let inputs = AppInputs::new(Ok(AppFolders {
-            local: local.into(),
-            roaming: roaming.into(),
-        }))
-        .with_pack_places(packs)
-        .with_engine(hbstudio::EnginePlace::new(engine).ok_or("Relative engine path")?);
         Ok(Self {
             scene,
             zoom,
@@ -642,5 +653,41 @@ fn main() -> std::process::ExitCode {
             eprintln!("uix_scenes: {error}");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Package UXR-T2: a scene reaches no place outside its own folder, and above all not the
+    /// engine, whose PC store is the owner's. Catches the built `target/debug/hbs.exe` (or any
+    /// file that is there) given as the scene's engine, and the app's folders or PC store given
+    /// from elsewhere.
+    #[test]
+    fn a_scene_has_no_engine_to_start_and_its_places_are_its_own() {
+        let state = hbs_testkit::scratch_dir("uix-scene-places");
+        let inputs = scene_inputs(&state, state.join("packs"))
+            .unwrap_or_else(|error| panic!("scene inputs: {error}"));
+        let engine = inputs
+            .engine()
+            .unwrap_or_else(|| panic!("a scene names an engine place"));
+        assert!(engine.path().starts_with(&state), "{engine:?}");
+        assert!(!engine.path().exists(), "{engine:?}");
+        let Ok(folders) = inputs.folders() else {
+            panic!("no scene folders")
+        };
+        assert!(folders.local.starts_with(&state) && folders.roaming.starts_with(&state));
+        let places = inputs
+            .pack_places()
+            .unwrap_or_else(|| panic!("a scene names its pack places"));
+        assert!(
+            places.user().is_some_and(|user| user.starts_with(&state)),
+            "{places:?}"
+        );
+        assert!(
+            matches!(places.trust_root(), Some(Ok(root)) if root.as_path().starts_with(&state)),
+            "{places:?}"
+        );
     }
 }

@@ -51,7 +51,8 @@ impl Assembly {
         let lang = self.parts.look().language;
         choice_reason(&self.models, cx).map(|reason| reason.text(lang))
     }
-    pub(super) fn refresh_choices(&self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_choices(&mut self, cx: &mut Context<Self>) {
+        self.refresh_bench_pages(cx);
         let lang = self.parts.look().language;
         let context = self.models.context.read(cx).snapshot();
         let file = |title: &str, path: Option<&Path>| -> SharedString {

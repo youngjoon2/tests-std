@@ -266,6 +266,11 @@ impl Assembly {
         let weak = cx.weak_entity();
         events.push(cx.observe_new(
             move |_: &mut BenchEditor, _, cx: &mut Context<BenchEditor>| {
+                // Made while the assembly opens its tab: told once that is done.
+                let (assembly, page) = (weak.clone(), cx.weak_entity());
+                cx.defer(move |cx| {
+                    let _ = assembly.update(cx, |this, cx| this.bench_page_made(page, cx));
+                });
                 let weak = weak.clone();
                 cx.subscribe_self(move |_, request: &BenchPageAction, cx| {
                     let request = *request;

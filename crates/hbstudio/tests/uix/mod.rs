@@ -5,7 +5,7 @@ use crate::support::{AppHarness, ScratchApp, engine::copy_folder};
 use gpui::TestAppContext;
 use hbs_workspace::{NavTarget, Target};
 
-fn boot(cx: &mut TestAppContext, name: &str) -> (ScratchApp, AppHarness) {
+pub(crate) fn boot(cx: &mut TestAppContext, name: &str) -> (ScratchApp, AppHarness) {
     let scratch = ScratchApp::new(name);
     copy_folder(
         &hbs_workspace::fixtures::example_project(),

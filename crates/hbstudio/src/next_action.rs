@@ -14,6 +14,9 @@ use hbs_workspace::SettingKey;
 pub enum NextAction {
     /// The DUT profile finder, the status bar's DUT button's: the person picks one.
     PickDutProfile,
+    /// The bench file finder, the status bar's bench button's (package UXR-T2): the person picks
+    /// one.
+    PickBenchFile,
     /// The target's choice, the status bar's target button's (package UXR-RUN, `ux.md` 7
     /// 「직행 시작」): the person picks one.
     PickTarget,
@@ -31,6 +34,9 @@ impl NextAction {
         match self {
             NextAction::PickDutProfile => lang
                 .label("Choose DUT profile…", "DUT 프로필 고르기…")
+                .to_owned(),
+            NextAction::PickBenchFile => lang
+                .label("Choose bench file…", "벤치 파일 고르기…")
                 .to_owned(),
             NextAction::PickTarget => lang.label("Choose target…", "대상 고르기…").to_owned(),
             NextAction::Setting(key) => {
