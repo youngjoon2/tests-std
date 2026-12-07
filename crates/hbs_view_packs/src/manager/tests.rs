@@ -1735,7 +1735,13 @@ fn a_changed_pack_without_file_digests_says_unknown_and_is_allowed_again_as_any(
     w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(changed.clone(), cx)));
     w.run_until_parked();
     let (then, now) = ("a".repeat(64), "c".repeat(64));
-    let lines = w.update(|_, cx| crate::fixtures::details(panel.read(cx)));
+    let lines = w.update(|_, cx| {
+        let detail = panel.read(cx).detail.borrow().clone();
+        detail
+            .iter()
+            .map(|line| line.text.clone())
+            .collect::<Vec<_>>()
+    });
     let at = lines.iter().position(|l| l == "허용 뒤 바뀐 것").unwrap();
     assert_eq!(lines[at - 1], "허용 뒤 바뀜", "right under the state");
     assert_eq!(
@@ -1804,7 +1810,7 @@ fn a_conformance_test_that_is_off_says_why(cx: &mut TestAppContext) {
     let reason = |w: &mut gpui::VisualTestContext| {
         w.update(|_, cx| {
             panel.update(cx, |p, cx| p.refresh_buttons(cx));
-            crate::fixtures::reason(panel.read(cx), Op::Test).map(|r| r.to_string())
+            panel.read(cx).reasons[5].as_ref().map(|r| r.to_string())
         })
     };
     let show = |w: &mut gpui::VisualTestContext, r: PackReport| {

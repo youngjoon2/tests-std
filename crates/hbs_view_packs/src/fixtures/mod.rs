@@ -50,11 +50,6 @@ pub fn details(panel: &PacksPanel) -> Vec<SharedString> {
         .map(|line| line.text.clone())
         .collect()
 }
-/// Why the operation `op` is off, as its button says it; `None` while it is on.
-pub fn reason(panel: &PacksPanel, op: Op) -> Option<SharedString> {
-    let at = manager::OPERATIONS.iter().position(|o| *o == op)?;
-    panel.reasons[at].clone()
-}
 /// The labels of the rows the pack list shows, in its order (package AIC-F fix round 2: a test
 /// holds an AI operation's `list_packs` against them).
 pub fn rows(panel: &PacksPanel) -> Vec<SharedString> {
