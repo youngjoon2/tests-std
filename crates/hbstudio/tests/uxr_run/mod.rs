@@ -12,7 +12,7 @@ use hbs_view_run::{ReplayFrame, RunPanel};
 use hbs_workspace::{DocumentId, NavTarget, Target};
 use hbstudio::{AppInputs, NextAction, fixtures::part4 as hand};
 
-mod fix2;
+pub(crate) mod fix2;
 mod keys;
 mod run2;
 mod sim;

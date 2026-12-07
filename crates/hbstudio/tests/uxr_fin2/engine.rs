@@ -6,6 +6,7 @@
 //! ends with no start request (`ux.md` 7 「준비 중의 바뀜」).
 use super::*;
 use crate::fx_start::{Events, confirm, ended, listed, settings, update, watch};
+use crate::uxr_run::fix2::{ended_with_no_request, no_session_is_open};
 use hbs_runs::RunScope;
 use hbs_view_run::RunPanelEvent;
 use std::sync::Arc;
@@ -212,15 +213,6 @@ async fn ended_after(
     }
 }
 
-/// The run panel's next notice (its message line's words, in Korean).
-async fn panel_notice(events: &Events<RunPanelEvent>) -> String {
-    loop {
-        if let RunPanelEvent::Notice(words) = events.next().await {
-            return words.korean.clone();
-        }
-    }
-}
-
 /// `ux.md` 7 「준비 중의 바뀜」 (judgment UXR-W 「UXR-RUN」, the safety rule): a direct start whose
 /// bench connection or run inputs moved while its session started ends with no start request
 /// and says why: `직행 시작이 시작 요청 없이 끝남 · 벤치 연결이 바뀜`, `… · 실행 입력이 바뀜`. No run
@@ -244,6 +236,7 @@ async fn a_direct_start_whose_bench_or_inputs_moved_ends_with_no_request(cx: &mu
     choose_dut(&mut h);
     let panel = panel(&h);
     let notices = Events::<RunPanelEvent>::watch(&mut h, &panel);
+    let (runs, session) = watch(&mut h);
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     let file = editor::snapshot(&h, doc).path.clone();
     let documents = h.read(|a, _| a.models().documents().clone());
@@ -260,9 +253,10 @@ async fn a_direct_start_whose_bench_or_inputs_moved_ends_with_no_request(cx: &mu
     });
     assert!(started.is_ok(), "{started:?}");
     assert_eq!(
-        panel_notice(&notices).await,
+        ended_with_no_request(&notices, &runs).await,
         "직행 시작이 시작 요청 없이 끝남 · 벤치 연결이 바뀜"
     );
+    no_session_is_open(&h, &session).await;
     h.settle();
     assert_eq!(current_run(&h), None, "no run started");
     // The fake connection goes, and with it what the session's end made of it.
@@ -299,9 +293,10 @@ async fn a_direct_start_whose_bench_or_inputs_moved_ends_with_no_request(cx: &mu
     });
     assert!(started.is_ok(), "{started:?}");
     assert_eq!(
-        panel_notice(&notices).await,
+        ended_with_no_request(&notices, &runs).await,
         "직행 시작이 시작 요청 없이 끝남 · 실행 입력이 바뀜"
     );
+    no_session_is_open(&h, &session).await;
     h.settle();
     assert_eq!(current_run(&h), None, "no run started");
     assert!(editor::snapshot(&h, doc).dirty, "the edit is not saved");

@@ -3,11 +3,16 @@
 //! profile or bench moved while it was prepared ends with no start request; and the run panel's
 //! own defences (no bench run, no hidden save) hold without the host's judgment before them.
 use super::*;
-use crate::fx_start::{Events, ended};
+use crate::fx_start::{Events, ended, watch};
 use hbs_runs::{Phase, RunsEvent};
-use hbs_station::StationEvent;
+use hbs_station::{SessionEnd, SessionState, StationEvent};
 use hbs_view_run::RunPanelEvent;
-use std::time::Duration;
+use std::{
+    future::{Future, poll_fn},
+    pin::pin,
+    task::Poll,
+    time::Duration,
+};
 
 fn supervised(name: &str) -> bool {
     hbs_testkit::supervise_alone(
@@ -30,6 +35,54 @@ async fn panel_notice(events: &Events<RunPanelEvent>) -> String {
         if let RunPanelEvent::Notice(words) = events.next().await {
             return words.korean.clone();
         }
+    }
+}
+
+/// The run the runs' model holds next.
+async fn run_begins(runs: &Events<RunsEvent>) -> hbs_runs::RunId {
+    loop {
+        if let RunsEvent::Changed(snapshot) = runs.next().await
+            && let Some(run) = &snapshot.current
+        {
+            return run.id;
+        }
+    }
+}
+
+/// The words of a direct start that ends with no start request: the panel's next notice. A run
+/// that begins instead fails the case there and then, not at the case's limit.
+pub(crate) async fn ended_with_no_request(
+    notices: &Events<RunPanelEvent>,
+    runs: &Events<RunsEvent>,
+) -> String {
+    let mut notice = pin!(panel_notice(notices));
+    let mut run = pin!(run_begins(runs));
+    poll_fn(|cx| {
+        if let Poll::Ready(id) = run.as_mut().poll(cx) {
+            panic!("the direct start began the run {id:?}");
+        }
+        notice.as_mut().poll(cx)
+    })
+    .await
+}
+
+/// Waits until no engine session is open: none was started, or the one started has ended, its
+/// engine's process included (exit code 0). A direct start that ends with no request ends the
+/// session it started, and until that engine has exited the panel refuses the next start
+/// (`엔진 세션이 열려 있음`). The notice does not wait for that exit, so a case that starts again
+/// does (GATE-FIX). The exit is the station's own event; the case's limit bounds the wait.
+pub(crate) async fn no_session_is_open(h: &AppHarness, session: &Events<StationEvent>) {
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    loop {
+        match &h.cx.read(|cx| station.read(cx).snapshot()).session {
+            SessionState::Idle => return,
+            SessionState::Ended(end) => {
+                assert_eq!(*end, SessionEnd::Exited { code: 0 });
+                return;
+            }
+            _ => {}
+        }
+        session.next().await;
     }
 }
 
@@ -123,6 +176,7 @@ async fn a_direct_start_whose_target_or_profile_moved_ends_with_no_request(
     choose_dut(&mut h);
     let panel = panel(&h);
     let notices = Events::<RunPanelEvent>::watch(&mut h, &panel);
+    let (runs, session) = watch(&mut h);
     let context = h.read(|a, _| a.models().context().clone());
     let file = boot_file(&h, doc);
     let ecu_b: std::sync::Arc<std::path::Path> =
@@ -147,12 +201,13 @@ async fn a_direct_start_whose_target_or_profile_moved_ends_with_no_request(
             started
         });
         assert!(started_now.is_ok(), "{debug} {change}: {started_now:?}");
-        let said = panel_notice(&notices).await;
+        let said = ended_with_no_request(&notices, &runs).await;
         assert_eq!(
             said,
             format!("직행 시작이 시작 요청 없이 끝남 · {why}"),
             "{debug} {change}"
         );
+        no_session_is_open(&h, &session).await;
         h.settle();
         assert!(!started(&h), "{debug} {change}: no run started");
         // Back to the simulation and `ecu_a` for the next case.
