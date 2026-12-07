@@ -1,5 +1,5 @@
 # UXR-W3O: wave 3 group O (ADR 0072): pack check into allow, changed files after allow and allow again, per-file digests in the allow record, in-app conformance test (Not verified on real equipment)
-base PENDING
+base 4ee0bcaa47f83275886884f5a05f8d7dccb32f24
 protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 path crates/hbs_schema/**

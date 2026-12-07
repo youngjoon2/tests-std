@@ -1,8 +1,15 @@
 # UXR-W3L 보고
 - rev: 24 | package: UXR-W3L | status: done
-- branch: pkg/UXR-W3L | commit: a4eefba08275bed29bafa1b3fb6d8dcfa6d5488a | gate: PASS
+- branch: pkg/UXR-W3L | commit: 94069225b5a84fcfcf6bffe463b03e3d62f2146c | gate: NOT-RUN
 
 ## 변경 요약
+
+수정 회차 1(`fix.md`, 검토한 커밋 a4eefba0). 바뀐 것은 `crates/hbs_view_run/src/console.rs`, `tests/run/uxr_w3l.rs`, `docs/interfaces/hbs_view_run.md`다.
+
+- **F1 고침.** 끝인지를 gpui의 `is_scrolled_to_end` 대신 남은 거리가 키트의 줄 하나(1 DIP)보다 작은지로 본다(`Console::at_end`). 시험 `uxr_w3l::the_end_is_followed_at_every_display_scale`: 배율 100·125·150·175·200 %마다 창 높이를 장치 픽셀 하나씩 여덟 번 바꾸며, 끝에서 새 배치의 마지막 줄이 탭 안에 온전히 있는지 본다. 고치기 전 코드에서 150 %에 실패하는 것을 확인했다(변이: `is_scrolled_to_end`로 되돌리기).
+- **F2 고침.** 옮기는 높이를 배치 전의 DIP가 아니라 목록이 마지막으로 그린 행의 실제 높이로 한다(`Console::row_height`: 그린 내용의 높이 나누기 그때의 행 수). Page Up·Page Down의 쪽도 같은 높이를 쓴다. 시험 `uxr_w3l::a_reader_stays_in_place_where_rows_snap_to_device_pixels`: UI 14·16·18과 배율 125·150·175 %의 네 짝에서 줄 128개짜리 배치가 밀려난 뒤 읽던 줄이 제자리(0.5 DIP 안)인지 본다. 고치기 전 코드에서 UI 16, 125 %에 실패하는 것을 확인했다(변이: 배치 전의 높이로 되돌리기).
+
+아래는 첫 회차의 몫이고 그대로다.
 
 - **목표 1, 콘솔(U26의 콘솔 몫).** 출력 탭이 그 실행의 모니터가 보관한 콘솔 줄 전부를 고정 높이 가상 목록으로 보인다. 보관 한도에서 밀려난 줄이 있으면 첫 행이 `보관 범위 밖 · 앞의 출력 {n}줄` / `Outside the kept range · {n} earlier output lines`다. 줄은 원문 그대로이고 관찰 시각과 시계(벤치면 장비)는 툴팁에 있다. 끝을 보고 있으면 따라가고, 위를 읽는 중이면 같은 줄이 제자리에 남는다.
   - 근거: `hbs_station`의 `MonitorSnapshot::console_evicted`, `console_lines()`, `hbs_view_run`의 새 `src/console.rs`.
@@ -30,7 +37,7 @@
 2. **정직성.** 밀려난 줄은 보관한 줄이 하나도 없어도 수로 말한다. 값 없는 `done` 읽기는 `알 수 없음(엔진이 읽은 값을 알리지 않음)`이다. 청했지만 거부·실패·결과 불명인 읽기의 답에 `readings`가 없는 것은 `hbs_cli`의 `manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_original_outcome`에 더한 단언이 본다.
 3. **전송.** 손 대화록의 왕복은 위와 같다. 거절은 `manual_values::a_verb_asks_for_no_values_and_only_a_done_answer_holds_them`(변이: `check`를 읽기나 쓰기 한쪽에서 빼기), 청하지 않은 답의 값은 `hbs_engine_client` `bench::a_manual_reads_values_come_only_to_the_request_that_asked`(변이: `taken`을 늘 참으로)다.
 4. **새 글.** 두 언어의 짝이고 영어는 단수·복수를 가른다. 언어 원본·전수 시험은 핵심 gate 안에서 돌았다. 나머지 새 시험의 변이: `new_lines_follow_at_the_end_and_leave_a_reader_in_place`(`keep_in_view`를 빼기), `a_line_is_chosen_and_copied_as_received`(고른 줄을 목록의 자리로 기억하기), `a_lines_tooltip_says_when_its_batch_was_observed_and_on_which_clock`(시계 이름 빼기). 변이는 이름만 붙였고 코드를 바꿔 돌려 보지는 않았다.
-5. **핵심 gate PASS.**
+5. **핵심 gate.** 첫 회차의 끝 커밋 a4eefba0에서 PASS. 수정 회차에서는 돌리지 않았다(ADR 0073의 결정 4).
 
 ## 설계 결정과 이유
 
@@ -42,27 +49,19 @@
 
 ## gate 출력
 
+수정 회차라 핵심 gate는 돌리지 않았다. 이번에 바꾼 크레이트(`hbs_view_run`)와 범위 파일의 `crate` 넷, 그리고 실행 패널을 쓰는 `hbstudio`를 돌렸다. 첫 회차에만 바꾼 크레이트(`hbs_wire`, `hbs_engine_client`, `hbs_cli`, `hbs_station`, `hbs_runs`, `hbs_view_monitor`)는 다시 돌리지 않았다: 코드가 a4eefba0과 같다. 흔들린 시험은 없었다.
+
 ```
-[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
-[gate] Selection: owners of changed files [hbs_cli, hbs_engine_client, hbs_runs, hbs_station, hbs_view_monitor, hbs_view_run, hbs_wire, hbstudio]; crate entries [hbs_sim, hbs_simhost, hbs_link, hbs_view_results]; readers of changed files [hbs_cli (fixtures/s16/control/manual-values.transcript), hbs_engine_client (fixtures/s16/control/manual-values.transcript), hbs_wire (fixtures/s16/control/manual-values.transcript)]; unresolved readers [hbs_bench]
-[gate] Note: unresolved readers [hbs_bench] selected: 8 changed file(s) are not .rs files, and one of them may be a file that their source does not name
-[gate] START clippy
-[gate] Clippy pass: non-test targets, unwrap family forbidden
-[gate] Clippy pass: all targets
-[gate] Compiled sources: 3360 file(s) from 84 dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; 982 compile-time read(s) of files outside their crate, each named in its source (not checked for the unresolved readers [hbs_bench])
-[gate] START tests
-[gate] PASS (core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)
+tools\cargo.ps1 fmt --all --check                                                                                                   exit 0
+tools\cargo.ps1 clippy -p hbs_view_run -p hbs_sim -p hbs_simhost -p hbs_link -p hbs_view_results --all-targets --all-features         exit 0
+tools\cargo.ps1 build -p hbs_testkit -p hbs_simhost -p hbs_driver_std -p hbs_cli -p hbs_knowledge_mcp -p hbs_control_mcp --all-features --bins --examples   exit 0
+tools\cargo.ps1 test -p hbs_view_run -p hbs_sim -p hbs_simhost -p hbs_link -p hbs_view_results --all-features --no-fail-fast          exit 0
+  test result: ok. 85 passed; 0 failed (hbs_view_run의 tests), 9 passed (그 단위 시험), 나머지 대상도 모두 ok
+tools\cargo.ps1 test -p hbstudio --all-features --no-fail-fast                                                                        exit 0
+  test result: ok. 507 passed; 0 failed (hbstudio의 tests), 나머지 대상도 모두 ok
 ```
 
-핵심 gate를 다섯 번 돌렸다. 정책은 건드리지 않았다.
-
-1. `FAIL [scans]`: 시험의 글 리터럴에 전송 이름 `output_parent`. 시험을 고쳤다.
-2. PASS(첫 커밋 62fc48f8). 핵심 gate의 선택에 `hbstudio`가 없어 따로 돌렸더니 `hbstudio`의 `surface/one_language.rs`가 실패했다: 수동 결과 낱말의 옛 자리(`form.rs`)를 글로 찾는다. 둘째 커밋이 새 자리(`results.rs`)로 고쳤다.
-3. `FAIL [tests]`: `hbs_cli` `control::handshake_alone_matches_the_hand_transcript`(`lease.rs:38`, `transport ended`).
-4. `FAIL [tests]`: `hbs_simhost` `bundle_b::a_session_writes_the_same_lines_twice_and_whenever_its_credit_comes`(`sessions.rs:454`, `Ended(StdoutClosed)`).
-5. PASS(끝 커밋, `hbstudio`의 시험 포함).
-
-3과 4는 고치지 않았고 다음 실행에서 통과했다. 원인은 조사하지 않았다. 두 시험은 이 꾸러미가 바꾼 동작을 지나지 않고 그때 다른 worktree의 시험이 함께 돌고 있었다. 3은 판정 문서가 적은 `fx_live`의 실패와 같은 자리, 같은 글이다.
+첫 회차의 핵심 gate 다섯 번(끝 PASS)과 흔들린 시험 둘은 a4eefba0의 보고에 있다.
 
 ## 계약과 다른 점, 남은 것
 
@@ -85,9 +84,6 @@
 
 ## 리드에게 요청
 
-1. 새 글(「문서에 고칠 것」의 셋)을 받아들일지.
-2. 위 루프백 시험의 확장을 받아들일지.
-3. 흔들리는 시험 후보 둘(gate 출력의 3, 4)을 LOAD 무리에.
-4. 화면 크레이트를 고치는 꾸러미의 범위 파일에 `crate hbstudio`: 이번처럼 조립의 원본 시험이 핵심 gate에서 빠진다.
+없음. 첫 회차의 요청 넷은 판정이 끝났다(`packages/UXR-W/judgment.md`의 「UXR-W3L」).
 
-REPORT UXR-W3L a4eefba08275bed29bafa1b3fb6d8dcfa6d5488a gate=PASS
+REPORT UXR-W3L 94069225b5a84fcfcf6bffe463b03e3d62f2146c gate=NOT-RUN

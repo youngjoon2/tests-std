@@ -189,3 +189,5 @@
 - 끝 a4eefba0, 자기 핵심 gate PASS. 요청 1(새 글 셋) 받아들임, UXR-DOC2가 `ux.md` 7.2에. 2(이미 있는 127.0.0.1 대본 상대에 교환 하나를 더함) 받아들임: 새 소켓이 없고 실제 장비가 아니다. 3(흔들림 둘: `control::handshake_alone…`의 `lease.rs:38`, `hbs_simhost` `bundle_b::a_session_writes_the_same_lines_twice…`의 `StdoutClosed`)은 GATE-DIAG에 알림. 4: 화면 크레이트를 고치는 꾸러미의 범위 파일에 `crate hbstudio`도 넣는다. 별도 검토를 띄움.
 
 - UXR-W3L 별도 검토(a4eefba0): 수정 필요(주요 F1 배율 150·175 %에서 콘솔이 끝을 따라가지 않음, 경미 F2 읽던 줄의 어긋남). 초점 셋(`readings`, 동결 바이트, 가드와 기록)은 결함 없음. 둘 다 받아들여 수정 회차 1(`fix.md`, 핵심 gate 없음).
+
+- UXR-W3L 수정 회차 1(94069225): 주도 세션이 차이를 읽고 바뀐 경로가 범위 안임을 확인(핵심 gate NOT-RUN). 병합 4ee0bcaa, 전체 gate가 판정. UXR-W3O를 그 커밋에서 띄움(ADR 0073 결정 6).
