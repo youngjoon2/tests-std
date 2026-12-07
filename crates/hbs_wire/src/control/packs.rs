@@ -1,6 +1,8 @@
 use crate::Known;
-spelling_table!(PackOperation,5,{
-    Inspect=>"inspect",Install=>"install",Enable=>"enable",Disable=>"disable",Develop=>"develop"
+// `template` (contract change UXR-C4, package UXR-W3H): a shipped template placed in the
+// project's pack place; `folder` is the template folder and `project` is required.
+spelling_table!(PackOperation,6,{
+    Inspect=>"inspect",Install=>"install",Enable=>"enable",Disable=>"disable",Develop=>"develop",Template=>"template"
 });
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackPin {

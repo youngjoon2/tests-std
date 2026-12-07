@@ -1,0 +1,12 @@
+schema = 2
+name = "desk"
+
+[device.fan]
+driver = "demo.fan_ascii"
+
+[device.fan2]
+driver = "demo.fan_ascii"
+
+[wiring]
+cooler = "fan"
+cooler2 = "fan2"

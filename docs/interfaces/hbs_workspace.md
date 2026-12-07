@@ -2102,7 +2102,7 @@ impl AuthorSource {
 
 ### 벤치 설정의 두 파일 쓰기
 
-벤치 설정 마법사(`hbs_view_bench`의 `src/setup.rs`)가 확인한 설정의 두 새 문서(DUT 프로필과 벤치 파일)를 `Documents`로 만들고 저장한다. 4단계에 더했다(main `a216431`).
+벤치 설정 마법사(`hbs_view_bench`의 `src/setup.rs`)가 확인한 설정의 두 새 문서(DUT 프로필과 벤치 파일)를 `Documents`로 만들고 저장한다. 4단계에 더했다(main `a216431`). 뒤에 바뀜(꾸러미 UXR-W3H): 쓰는 것은 편집안(`SetupPlan`)의 파일들이고 고치는 파일도 있다. 아래 글은 그 앞의 것이고 지금은 끝의 「꾸러미 UXR-W3H」다.
 
 ```rust
 pub struct SetupWrite { /* 비공개 */ }                      // gpui 엔티티, EventEmitter<SetupWriteEvent>
@@ -2499,3 +2499,49 @@ pub struct UiState { /* 앞의 것 */ pub breakpoints: Vec<FolderBreakpoints> }
 6. **목록의 몫.** `BreakpointTarget::Off`(꺼 둠: 풀지 않는다), `BreakpointTarget::Kept`(열리지 않은 파일의 켜진 것으로 그 줄에 서 있음: 실행이 쓸 때 풀린다). `BreakpointRow::shown`은 계획이 없을 때 꺼 둔 행을 `Off`로 보인다(확인을 기다리지 않는다). `kept_lines`는 열리지 않은 파일을 읽어 남은 것마다 서 있는 줄을 준다.
 7. **UI 상태 판 3.** `UI_STATE_VERSION`이 3이다. 판 2 이하의 파일은 27.8의 4대로 받지 않고 옆으로 옮기고 알린다. 새 멤버 `breakpoints`는 늘 쓰고 아무것도 없으면 `[]`다. 원소는 `folder`(연 폴더 그대로), `files`(원소는 `path`: 폴더 안의 상대 경로를 `/`로 이은 것, `breakpoints`: 원소는 `line`, `text`, `on`)의 차례다. 읽을 때 `Malformed`인 것: 폴더가 `BREAKPOINT_FOLDERS_MAX`보다 많음, 한 폴더가 두 번, 한 폴더의 중단점이 모든 파일을 합쳐 `FOLDER_BREAKPOINTS_MAX`보다 많음, 한 폴더 안에 한 파일이 두 번, 경로가 상대 경로가 아님(빈 마디, `.`, `..`, `\`, `:`), 줄이 0, 글이 `BREAKPOINT_TEXT_MAX` 바이트보다 길거나 줄바꿈을 지님, 모르는 멤버. 상한은 쓰는 쪽의 의무다(27.8의 2): 조립은 폴더마다 차례대로 128개까지, 글이 256 바이트 이하인 것만 쓴다. 그 밖의 중단점은 앱이 끝날 때까지만 있다(이름 붙은 한계, `hbstudio.md`의 「꾸러미 UXR-W3M」). 손으로 쓴 예가 시험의 자료 파일 `surface/contract27/ui_state/v3.json`이다.
 8. **시험.** `tests/run_inputs/uxr_w3m.rs`(닫고 다시 열기, 줄이 바뀐 파일의 `위치 잃음`과 옮기지 않음, 다시 읽기가 잃은 것의 줄과 글, 폴더 밖, 폴더의 중단점과 다시 붙이기, 켜고 끄기와 꺼 둔 줄의 F9, 닫힌 입력 파일의 남은 것이 디버그 실행의 노드가 되고 꺼 둔 것과 서 있지 않은 것은 되지 않음), `tests/surface/contract27/ui_state.rs`(판 3의 손 글, 판 1·2의 거절, 새 `Malformed` 열 줄, 세 상한), `tests/ui_state/mod.rs`(`a_version_2_file_is_kept_aside_since_version_3`: 판 2 파일이 옆으로 옮겨지고 그 바이트가 그대로이며 다음 저장이 판 3을 씀).
+
+## 꾸러미 UXR-W3H: 벤치 설정 마법사의 두 층, 더하기, 쓰기, 실린 템플릿 (계약 변경 UXR-C4, ADR 0072의 묶음 H)
+
+쓴 글의 성질은 `hbs_bench.md`의 「계약 변경 UXR-C4」, 화면은 `ux.md` 2.3절과 `hbs_view_bench.md`의 「꾸러미 UXR-W3H」다. 위 「벤치 설정의 두 파일 쓰기」를 대신한다.
+
+```rust
+pub struct SetupDevice { pub name: Name, pub driver: TypeName, pub address: Option<String>, pub expect: Vec<(Name, String)> }
+impl BenchSetup {
+    pub fn check(&self, ready: &RegistryReady, lang: Language) -> Result<(), String>;      // 이 PC 값 없이
+    pub fn compose(&self, ready: &RegistryReady, lang: Language) -> Result<SetupTexts, String>;
+}
+pub struct SetupTexts { pub dut_file, pub dut, pub bench_file, pub bench, pub local_file, pub local: String }
+impl SetupTexts { pub fn plan(&self, folder: &Path) -> SetupPlan; }                        // 세 새 파일
+pub struct SetupPlan { pub files: Vec<SetupFile>, pub raised_schema: bool }
+pub struct SetupFile { pub path: PathBuf, pub kind: SetupFileKind, pub text: String, pub change: SetupFileChange }
+pub enum SetupFileKind { DutProfile, Bench, BenchLocal }                                    // label_in: DUT 프로필 · 벤치 파일 · 벤치 로컬 층
+pub enum SetupFileChange { New, Changed { before: String, lines: Vec<SetupDiffLine> } }
+pub struct SetupDiffLine { pub removed: bool, pub line: usize, pub text: String }        // display(): `- {n}: {글}`, `+ {n}: {글}`
+pub fn line_diff(before: &str, after: &str) -> Vec<SetupDiffLine>;
+pub struct BenchAddition { pub dut_path, pub dut_text, pub bench_path, pub bench_text, pub local_path, pub local_text: Option<String>, pub device: SetupDevice, pub roles: Vec<SetupRole> }
+impl BenchAddition { pub fn plan(&self, ready: &RegistryReady, lang: Language) -> Result<SetupPlan, String>; }
+pub struct ExistingBench { pub name: Name, pub schema: i128, pub devices: Vec<Name>, pub wired: Vec<Name> }
+pub fn existing_bench(bench: &str, lang: Language) -> Result<ExistingBench, String>;
+pub fn device_there(name: &Name, lang: Language) -> String;                               // 쓸 수 없음(이미 있는 장비 {이름})
+pub fn role_wired(name: &Name, lang: Language) -> String;                                 // 쓸 수 없음(이미 배선된 역할 {역할})
+pub struct AdditionTexts { pub dut: String, pub bench: String, pub local_path: PathBuf, pub local: Option<String> }
+pub fn read_addition_texts(dut: &Path, bench: &Path, given: &[(PathBuf, String)]) -> Result<AdditionTexts, LocalizedText>;
+pub fn gitignore_lists_local_layer(root: &Path) -> Result<bool, LocalizedText>;
+pub fn read_templates(place: &Path) -> Result<TemplateShelf, LocalizedText>;              // TEMPLATE_FOLDERS_MAX = 256
+pub struct TemplateShelf { pub templates: Vec<ShippedTemplate>, pub unreadable: Vec<(Arc<Path>, LocalizedText)> }
+pub struct ShippedTemplate { pub folder: Arc<Path>, pub pack: TypeName, pub drivers: Vec<TemplateDriver> }
+pub struct TemplateDriver { pub id: TypeName, pub implements: Vec<TypeId>, pub transports: Vec<Name> }
+pub fn pack_state_text(state: PackState, lang: Language) -> &'static str;
+impl PackPlaceInputs { pub fn with_templates(self, templates: Arc<Path>) -> Self; pub fn templates(&self) -> Option<&Arc<Path>>; }
+impl Registries { pub fn templates_place(&self) -> Option<&Arc<Path>>; pub fn project_pack_place(&self) -> Option<PathBuf>; }
+impl LocalSection { pub fn driver_of(&self, device: &Name) -> Option<&TypeName>; }
+pub struct AppPlaces { /* 앞의 것 */ pub templates: Arc<Path> }                             // 실행 파일 옆 `templates`
+```
+
+- **새 벤치의 세 글.** `compose`는 DUT 프로필(앞과 같은 바이트), 공용 층 `schema = 2`(`name`, 장비마다 `[device.<이름>]`과 `driver`, `[wiring]`), 로컬 층 `schema = 1`(`bench`, 장비마다 `address`, 적었으면 `expect`)이다. 주소 없는 장비가 있으면 `쓸 수 없음(장비 {이름}의 이 PC 주소 없음)`이다. 세 글을 엔진의 판독기로 읽고(`decode_dut_profile`, `decode_bench`, `decode_bench_local`, `layer_bench`), 공용 층의 장비에 주소나 기대 신원이 있으면, 합친 값에서 주소나 기대 신원이 로컬 층의 것이 아니면, 주소를 그 전송의 주소로 읽지 못하면 거부한다. 같은 입력은 화면 언어와 상관없이 같은 바이트다. `check`는 주소 없이 앞 두 글만 짓고 판독한다(마법사의 역할 걸음).
+- **더하기.** `BenchAddition::plan`은 건드린 줄만 바꾼다(`hbs_files::patch`의 범위 패치와 같은 규칙): 공용 층의 `schema = 1`이면 그 값만 `2`로(`patch_set_value`, `raised_schema`), `[wiring]` 머리 줄 바로 앞에 `[device.<새 장비>]`와 `driver` 줄과 빈 줄, `[wiring]`의 마지막 짝 줄 뒤에 역할마다의 줄(`patch_insert_key`). `[wiring]`이 없으면 끝에 장비와 `[wiring]`을 붙인다. 머리 없는 `wiring`(인라인 표 같은 것)은 `쓸 수 없음(벤치 파일을 이 자리에서 고칠 수 없음 · …)`이다. 로컬 층은 있으면 끝에 그 장비의 표를, 없으면 새 파일이다. DUT 프로필은 새 역할의 표와 그 한계·레일의 표를 끝에 붙인다. 줄바꿈은 그 글의 것(CRLF 글이면 CRLF)이다. 거부: 이미 있는 장비, 이미 배선된 역할(덮어쓰기 없음), DUT 프로필에 이미 있는 한계·레일 이름(`쓸 수 없음(DUT 프로필에 이미 있는 한계 {이름})`, 레일도 같다), 이미 있는 역할이 다른 타입이거나 무엇을 더 선언하는 경우(`쓸 수 없음(DUT 프로필에 이미 있는 역할 {역할})`. 같은 타입이고 더 선언하는 것이 없으면 배선만 더하고 프로필은 그대로다). 고친 세 글을 판독해 새 장비의 성질 1~3과 장비·배선의 수(있는 것 + 새 것)를 본다. 바뀌는 파일은 `Changed { before, lines }`이고 바뀌지 않는 DUT 프로필은 편집안에 없다.
+- **줄 비교.** `line_diff`는 Myers의 최단 편집이다. 줄 합이 8000을 넘거나 편집이 2000을 넘으면 앞 글 전체를 지우고 뒤 글 전체를 더한 것으로 보인다(벤치 파일은 그보다 훨씬 작다).
+- **쓰기(`SetupWrite::new(documents, plan)`).** 새 파일은 `Documents::create`, 고치는 파일은 `Documents::open`(열려 있으면 그 문서)이다. 모든 파일의 문서가 생긴 뒤 같은 전경 갱신에서 대어 본다: 만든 문서는 비고 편집이 없어야 하고, 연 문서는 저장 안 된 편집이 없어야 하며(`쓸 수 없음(저장 안 된 편집 {경로})`) 글이 편집안의 `before`와 바이트까지 같아야 한다(`편집안을 지은 뒤 파일이 바뀜`). 하나라도 실패하면 어느 파일도 바꾸지 않는다. 그 뒤 파일마다 바뀐 바이트만의 패치 하나를 한 편집 걸음으로 넣고 저장한다. `states_in`은 파일마다(편집안 차례)이고 `Saved { files }`는 모든 파일이 저장된 뒤다. 경로는 절대 경로여야 한다(`파일의 절대 경로 필요`).
+- **읽기.** `read_addition_texts`는 DUT 프로필과 공용 층을 입력 한도(`DutLayer`, `Bench`)로 읽고 로컬 층은 `BenchLocal`로(없으면 `None`) 읽는다. `given`에 있는 경로는 그 글(열린 문서의 글)을 쓴다. `gitignore_lists_local_layer`는 프로젝트 뿌리의 `.gitignore`에 줄 `*.bench.local.toml`이 글자 그대로(CR 하나는 줄 끝) 있는지만 본다. 파일이 없으면 `Ok(false)`다. 쓰지 않는다.
+- **실린 템플릿.** `read_templates`는 앱 폴더 `templates`의 폴더마다 `pack.toml`을 매니페스트 한도로 읽어 `decode_manifest`로 해석한다(폴더 이름 차례). `pack.toml`이 없는 폴더는 템플릿이 아니고, 읽지 못한 매니페스트는 `unreadable`에 이유와 함께 남는다. `of_type(kind)`는 그 타입을 구현한다고 선언한 드라이버의 템플릿이다. 레지스트리의 읽기는 템플릿 자리를 읽지 않는다: 자리는 `PackPlaceInputs::with_templates`로 받아 `Registries::templates_place`로 마법사에 줄 뿐이다.
+- **시험.** `tests/bench_wizard`: `a_new_bench_is_written_in_two_layers_with_the_address_local`(손 기준 `fixtures/s16/bench_wizard/new`, 두 언어, `layered.cases`), `a_device_added_to_a_bench_changes_only_its_lines`(`add`, `add-layered`, 줄 비교), `an_addition_refuses_a_device_or_role_that_is_there`, `the_plan_is_written_as_shown_and_only_over_the_text_it_was_made_from`(저장 안 된 편집, 바뀐 파일, 그대로인 글), `the_gitignore_line_is_read_as_written`, `the_templates_are_read_from_their_manifests`. `src/bench_setup.rs`의 `the_line_comparison_names_each_changed_line_once`.

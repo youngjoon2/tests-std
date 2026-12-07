@@ -1,0 +1,10 @@
+schema = 1
+name = "board"
+
+[role.cooler]
+type = "demo.fan"
+[role.cooler.limits]
+speed = "speed_bound"
+
+[limit.speed_bound]
+max = "2500 rpm"

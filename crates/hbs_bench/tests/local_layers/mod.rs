@@ -746,3 +746,58 @@ fn a_named_device_without_keys_changes_nothing() {
     assert_eq!(*t32, shared.devices[2]);
     assert_eq!(layered.layers[2].unit, Some(BenchLayer::Shared));
 }
+
+const WIZARD_SHARED: &str =
+    include_str!("../../../../fixtures/s16/bench_wizard/new/desk.bench.toml");
+const WIZARD_LOCAL: &str =
+    include_str!("../../../../fixtures/s16/bench_wizard/new/desk.bench.local.toml");
+
+/// Package UXR-W3H (`hbs_bench.md` 「계약 변경 UXR-C4」, properties 1 to 3): the hand files of
+/// the setup wizard's new bench, `fixtures/s16/bench_wizard/new/` (their trees declared token by
+/// token over the embedded bytes). The shared layer decodes as schema 2 without a finding and
+/// no device has an address or an expected identity; the local layer decodes without a
+/// finding, names the shared layer's bench and only its devices; layered, the address and the
+/// expected identity are the local layer's. Catches a wizard reference that writes the address
+/// or the serial to the shared layer, and a local layer of another bench.
+#[test]
+fn the_wizards_hand_layers_keep_this_pcs_values_local() {
+    let shared = TreeBuilder::new("s16 new/desk.bench.toml", WIZARD_SHARED)
+        .pair("schema", integer(2))
+        .pair("name", text("desk"))
+        .header(&["device", "fan"])
+        .pair("driver", text("demo.fan_ascii"))
+        .header(&["wiring"])
+        .pair("cooler", text("fan"))
+        .finish();
+    let local = TreeBuilder::new("s16 new/desk.bench.local.toml", WIZARD_LOCAL)
+        .pair("schema", integer(1))
+        .pair("bench", text("desk"))
+        .header(&["device", "fan"])
+        .pair("address", text("serial:usb=FFFF:0001:EXAMPLE0001"))
+        .pair(
+            "expect",
+            TreeItem::inline(vec![("serial", text("EXAMPLE_APPROVED"))]),
+        )
+        .finish();
+    let shared = decode_bench(&shared, Some("desk"));
+    assert!(shared.diagnostics.is_empty(), "{:#?}", shared.diagnostics);
+    let shared = shared
+        .value
+        .unwrap_or_else(|| panic!("the shared layer decodes"));
+    assert!(
+        shared
+            .devices
+            .iter()
+            .all(|d| d.address.is_none() && d.expect.is_empty())
+    );
+    let local = decode_bench_local(&local, Some("desk"));
+    assert!(local.diagnostics.is_empty(), "{:#?}", local.diagnostics);
+    let local = local
+        .value
+        .unwrap_or_else(|| panic!("the local layer decodes"));
+    assert_eq!(local.bench.value, shared.name);
+    let layered = layered(&shared, Some(&local));
+    assert_eq!(layered.layers.len(), 1);
+    assert_eq!(layered.layers[0].address, Some(BenchLayer::Local));
+    assert_eq!(layered.layers[0].expect, Some(BenchLayer::Local));
+}

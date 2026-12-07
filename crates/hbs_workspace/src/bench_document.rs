@@ -29,15 +29,7 @@ impl BenchDriverFields {
         )
     }
     pub fn pack_status(&self, lang: crate::Language) -> &'static str {
-        use hbs_schema::language::StatusWord as W;
-        match self.state {
-            PackState::Product => W::ProductLocationVerified.text(lang),
-            PackState::ProductUnverified => W::ProductLocationUnverified.text(lang),
-            PackState::NotEnabled => W::NotPermitted.text(lang),
-            PackState::Development => W::InDevelopment.text(lang),
-            PackState::Changed => W::ChangedSinceApproval.text(lang),
-            PackState::Enabled => W::ExplicitlyPermitted.text(lang),
-        }
+        pack_state_text(self.state, lang)
     }
     pub fn identity_label(&self, lang: crate::Language) -> String {
         let template = if self.unverified_template {
@@ -423,3 +415,17 @@ fn table(value: &hbs_schema::TreeValue) -> Option<&hbs_schema::TreeTable> {
 #[cfg(all(test, feature = "fixtures"))]
 #[path = "../tests/bench_document/mod.rs"]
 mod tests;
+
+/// The fixed word of a pack's state in `lang` (`ux.md` 3): the word a driver's pack shows, and
+/// the bench setup wizard's template row for a pack placed in the project (package UXR-W3H).
+pub fn pack_state_text(state: PackState, lang: crate::Language) -> &'static str {
+    use hbs_schema::language::StatusWord as W;
+    match state {
+        PackState::Product => W::ProductLocationVerified.text(lang),
+        PackState::ProductUnverified => W::ProductLocationUnverified.text(lang),
+        PackState::NotEnabled => W::NotPermitted.text(lang),
+        PackState::Development => W::InDevelopment.text(lang),
+        PackState::Changed => W::ChangedSinceApproval.text(lang),
+        PackState::Enabled => W::ExplicitlyPermitted.text(lang),
+    }
+}

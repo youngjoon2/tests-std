@@ -1,0 +1,6 @@
+# The board under test.
+schema = 1
+name = "board"
+
+[role.cooler]
+type = "demo.fan"

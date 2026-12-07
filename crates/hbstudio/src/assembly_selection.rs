@@ -10,6 +10,9 @@ use std::{path::Path, sync::Arc};
 pub(super) struct WiringChange {
     kind: ContextChoice,
     path: Arc<Path>,
+    /// The DUT profile chosen with the bench file in the same change (package UXR-W3H: the
+    /// setup wizard's [Choose as bench] chooses both under one confirmation).
+    dut: Option<Arc<Path>>,
     generation: u64,
     session: Option<u64>,
     revision: Option<u64>,
@@ -166,6 +169,7 @@ impl Assembly {
         let change = WiringChange {
             kind,
             path,
+            dut: None,
             generation: context.generation,
             session: b.connection,
             revision: b.observation.as_ref().and_then(|r| r.revision),
@@ -188,6 +192,60 @@ impl Assembly {
         ) {
             self.bench.change = Some(change);
         }
+    }
+    /// The DUT profile `dut` and the bench file `bench` chosen together (package UXR-W3H, the
+    /// setup wizard's [Choose as bench]): one change under the one confirmation of a wiring
+    /// change, as the status bar's choice of the bench file; both are chosen or neither.
+    /// `true` when the change was made or its question is open.
+    pub(super) fn change_dut_and_bench(
+        &mut self,
+        dut: Arc<Path>,
+        bench: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.choice_unavailable(cx).is_some() {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Wiring cannot change in the current state",
+                        "현재 상태에서 배선을 바꿀 수 없음",
+                    )
+                },
+                cx,
+            );
+            return false;
+        }
+        let context = self.models.context.read(cx).snapshot();
+        let b = &self.models.station.read(cx).snapshot().bench;
+        let change = WiringChange {
+            kind: ContextChoice::Bench,
+            path: bench,
+            dut: Some(dut),
+            generation: context.generation,
+            session: b.connection,
+            revision: b.observation.as_ref().and_then(|r| r.revision),
+        };
+        let same = context.bench.as_ref() == Some(&change.path) && context.dut == change.dut;
+        if same || b.outgoing_wiring_confirmed() {
+            self.apply_wiring(change, cx);
+            return true;
+        }
+        if self.choice_prompt(
+            "hbstudio.leave-wiring",
+            ["Change wiring","배선 변경"],
+            ["Some channels on the outgoing wiring are not confirmed safe. Their devices remain connected.","나가는 배선의 모든 채널을 안전 확인하지 못했다. 해당 장비는 현재 연결에 남는다."],
+            &[["Cancel","취소"],["Leave on","켜진 채 둠"]],
+            cx,
+        ) {
+            self.bench.change = Some(change);
+            return true;
+        }
+        false
+    }
+    /// Whether a wiring change waits for its question's answer.
+    pub(super) fn bench_change_waits(&self) -> bool {
+        self.bench.change.is_some()
     }
     fn apply_wiring(&mut self, change: WiringChange, cx: &mut Context<Self>) {
         let context = self.models.context.read(cx).snapshot();
@@ -216,7 +274,7 @@ impl Assembly {
                 context.target.or(Some(Target::Simulation)),
             ),
             ContextChoice::Bench => (
-                context.dut.clone(),
+                change.dut.clone().or_else(|| context.dut.clone()),
                 Some(change.path.clone()),
                 Some(Target::Bench),
             ),

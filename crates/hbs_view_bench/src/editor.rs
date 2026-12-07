@@ -7,7 +7,9 @@ use gpui::{
 use hbs_schema::{ValueType, language::LocalizedText};
 use hbs_station::{Station, StationEvent};
 use hbs_ui::{
-    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
+    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent},
+    focus_handle,
     icons::Icon,
     tree::{Tree, TreeEvent, TreeFrame, TreeRow, TreeSource},
 };
@@ -359,6 +361,12 @@ pub struct BenchEditor {
     pub(crate) look: Entity<UiAppearance>,
     tree: Entity<Tree>,
     input: Entity<TextInput>,
+    /// The address of the chosen row of the 「이 PC」 section: a combo box whose candidates are
+    /// the last discovery's answer for the device's driver (package UXR-W3H, `ux.md` 2.3 「「이
+    /// PC」 구역의 주소」). It asks for no discovery itself.
+    address: Entity<ComboBox>,
+    /// What [`BenchEditor::offer_addresses`] gave the address field last.
+    address_offered: Vec<ComboBoxCandidate>,
     focus: [FocusHandle; 7],
     form: Option<Arc<BenchForm>>,
     selected: Option<usize>,
@@ -418,6 +426,28 @@ impl BenchEditor {
         });
         let input =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab + 1, window, cx));
+        let address =
+            cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Ui, tab + 1, window, cx));
+        cx.subscribe_in(
+            &address,
+            window,
+            |this, combo, e: &ComboBoxEvent, w, cx| match e {
+                ComboBoxEvent::Changed(_) => this.offer_addresses(cx),
+                ComboBoxEvent::Selected { id, .. } => {
+                    let input = combo.read(cx).input();
+                    if let Err(e) = input.update(cx, |i, cx| i.set_value(id, w, cx)) {
+                        this.local_message = Some(Said::Both(input_said(e)));
+                    }
+                    combo.update(cx, |c, cx| c.close(cx));
+                    cx.notify();
+                }
+                ComboBoxEvent::Confirmed(value) if this.local_selected.is_some() => {
+                    this.apply_local(value.to_string(), cx)
+                }
+                _ => {}
+            },
+        )
+        .detach();
         cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
             if let TreeEvent::Activated { id } = e {
                 // A row of the 「이 PC」 section, or a field of the bench file.
@@ -490,6 +520,7 @@ impl BenchEditor {
                 if seen != this.seen {
                     this.seen = seen;
                     this.reproject(cx);
+                    this.offer_addresses(cx);
                 }
                 cx.notify()
             }
@@ -519,6 +550,8 @@ impl BenchEditor {
             look,
             tree,
             input,
+            address,
+            address_offered: Vec::new(),
             focus: std::array::from_fn(|i| focus_handle(tab + 2 + i as isize, cx)),
             form: None,
             selected: None,
@@ -720,14 +753,73 @@ impl BenchEditor {
         self.selected = None;
         self.menu = None;
         self.local_selected = Some(index);
-        let result = self.input.update(cx, |input, cx| {
+        // The address picks from the last discovery's answer; the other keys are typed.
+        let field = if row.key == LocalKey::Address {
+            self.address.read(cx).input()
+        } else {
+            self.input.clone()
+        };
+        let result = field.update(cx, |input, cx| {
             input.set_value(row.value.as_deref().unwrap_or(""), window, cx)
         });
         self.local_message = result.err().map(|e| Said::Both(input_said(e)));
+        self.offer_addresses(cx);
         if self.writable(cx) {
-            window.focus(&self.input.focus_handle(cx), cx);
+            window.focus(&field.focus_handle(cx), cx);
         }
         cx.notify();
+    }
+    /// The address candidates of the chosen row of the 「이 PC」 section: the addresses the
+    /// station's last discovery found for the device's driver, with the clues the system gave
+    /// (`ux.md` 2.3). None while another row is chosen, the driver is not known, or no discovery
+    /// of that driver was made: the field asks for none.
+    fn offer_addresses(&mut self, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        let driver = self.local.as_ref().and_then(|local| {
+            let row = local.rows.get(self.local_selected?)?;
+            (row.key == LocalKey::Address)
+                .then(|| local.driver_of(&row.device).cloned())
+                .flatten()
+        });
+        let snapshot = self.station.read(cx).snapshot();
+        let bench = &snapshot.bench;
+        let found = match (driver, bench.discovery.as_ref(), bench.candidates.as_ref()) {
+            (Some(driver), Some(query), Some(found)) if query.driver == driver.as_str() => {
+                found.clone()
+            }
+            _ => Arc::from([]),
+        };
+        let text = self.address.read(cx).input().read(cx).value().to_owned();
+        let list: Vec<ComboBoxCandidate> = found
+            .iter()
+            .map(|c| {
+                let mut candidate = ComboBoxCandidate::new(c.address.clone(), c.address.clone());
+                candidate.detail = Some(found::clue(lang, c).into());
+                candidate
+            })
+            .collect();
+        self.address_offered = list.clone();
+        if let Err(error) = self
+            .address
+            .update(cx, |c, cx| c.set_candidates(text, list, cx))
+        {
+            self.local_message = Some(Said::Both(said(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "List of addresses not shown · Candidate {} · {}",
+                    "주소 목록을 보일 수 없음 · 후보 {} · {}",
+                    error.index,
+                    error.kind.message_in(lang)
+                )
+            })));
+        }
+    }
+    /// The candidates the address field of the 「이 PC」 section offers now (package UXR-W3H).
+    pub fn address_candidates(&self) -> Vec<(String, Option<String>)> {
+        self.address_offered
+            .iter()
+            .map(|c| (c.id.to_string(), c.detail.as_ref().map(|d| d.to_string())))
+            .collect()
     }
     /// The document of this PC's local layer when one is open (a source tab of it).
     fn local_document(&self, path: &Path, cx: &App) -> Option<Arc<DocumentSnapshot>> {
@@ -1144,7 +1236,12 @@ impl Render for BenchEditor {
             .and_then(|local| local.rows.get(self.local_selected?))
         {
             root = if writable {
-                root.child(self.input.clone())
+                let field = if row.key == LocalKey::Address {
+                    self.address.clone().into_any_element()
+                } else {
+                    self.input.clone().into_any_element()
+                };
+                root.child(field)
                     .child(row.key.input_hint(crate::model_language(lang)).to_owned())
             } else {
                 root.child(lang.label("Read-only", "읽기 전용"))

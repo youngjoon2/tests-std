@@ -8,7 +8,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use hbs_files::{APP_FOLDER, AppFolders, PRODUCT_PACKS, USER_PACKS, app_places};
+use hbs_files::{APP_FOLDER, AppFolders, PRODUCT_PACKS, PRODUCT_TEMPLATES, USER_PACKS, app_places};
 
 /// The known folders of the user running the test, read once. The failure of the call names
 /// its folder and code and the system's text, never a path.
@@ -152,6 +152,29 @@ fn the_product_pack_place_is_packs_beside_the_executable() {
     assert_eq!(PRODUCT_PACKS, "packs");
 }
 
+/// Package UXR-W3H: the shipped templates are `templates` beside the executable, the folder
+/// both executables read, formed from the path as given. Catches the folder formed beside the
+/// pack place or under it.
+#[test]
+fn the_templates_are_beside_the_executable() {
+    for (executable, templates) in [
+        (
+            r"C:\EXAMPLE\install\hbs.exe",
+            r"C:\EXAMPLE\install\templates",
+        ),
+        (
+            r"C:\EXAMPLE\설치 폴더\hbstudio.exe",
+            r"C:\EXAMPLE\설치 폴더\templates",
+        ),
+    ] {
+        assert_eq!(
+            app_places(Path::new(executable)).templates,
+            PathBuf::from(templates)
+        );
+    }
+    assert_eq!(PRODUCT_TEMPLATES, "templates");
+}
+
 fn value<T: Clone + std::fmt::Debug + PartialEq + Eq>() {}
 fn copied<T: Copy + std::hash::Hash>() {}
 
@@ -166,7 +189,7 @@ fn the_places_have_their_listed_shape() {
     value::<KnownFolder>();
     copied::<KnownFolder>();
     let _: fn(&Path) -> AppPlaces = app_places;
-    let _: (&str, &str) = (APP_FOLDER, PRODUCT_PACKS);
+    let _: (&str, &str, &str) = (APP_FOLDER, PRODUCT_PACKS, PRODUCT_TEMPLATES);
     let places = AppPlaces {
         folders: Err(AppFolderError::Call {
             folder: KnownFolder::RoamingAppData,
@@ -174,10 +197,12 @@ fn the_places_have_their_listed_shape() {
             detail: String::new(),
         }),
         product_packs: PathBuf::new(),
+        templates: PathBuf::new(),
     };
     let AppPlaces {
         folders,
         product_packs: _,
+        templates: _,
     } = places;
     match folders {
         Ok(AppFolders {

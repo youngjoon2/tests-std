@@ -2017,3 +2017,11 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 
 - 소비자의 시험은 구현 꾸러미가 등록한다: 이 크레이트의 `tests/control`(줄마다 읽고 같은 바이트로 쓰기, 거절하는 꼴), 엔진 쪽 `hbs_cli`, 클라이언트 쪽 `hbs_engine_client`, 모델 쪽 `hbs_runs`·`hbs_station`. 앞 묶음의 손 대화록이 그대로 통과하는 것도 본다.
 - 정책: 새 메서드 이름과 멤버 이름(`permit.manage`, `bindings_omitted`, `stopped_by`, `verdicts_omitted`, `changes_omitted`, `failures_omitted`, `listed_utc`, `permit_unknown`)을 `tools/policy/wire-fields.txt`에, 흔한 낱말(`values`, `bindings`, `readings`, `changes`, `conformance`, `failures`, `notes`, `cause`, `why`, `permits`, `revoked`, `granted`, `current`)을 `wire-keys.txt`에 더하는 것은 구현 꾸러미가 범위 파일의 `protected` 줄로 한다.
+
+## 꾸러미 UXR-W3H: `pack.manage`의 작업 `template` (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 H)
+
+- **구현됨.** 위 「UXR-C4」의 「팩 관리」 가운데 `template`만이다: `PackOperation::Template`(철자 `template`, 표의 수 6). 요청과 답의 멤버와 차례는 그대로다(`PackAction`, `PackReport`). `test`, `changes`, `conformance`, `permit.manage`, `values`·`bindings`·`readings`는 다른 묶음의 꾸러미가 넣는다.
+- **코덱의 몫.** 코덱은 철자만 더한다. "`project`가 필수이고 그 밖의 선택 멤버는 실을 수 없다"는 다른 작업의 요건(`enable`의 `confirmation` 같은 것)처럼 엔진 호스트가 본다(`hbs_cli.md`의 「꾸러미 UXR-W3H」): 코덱은 그런 몸을 읽고 쓴다.
+- **손 기준.** `fixtures/s16/control/pack-flow.transcript`(`hbs-transcript 1 control`, 손으로 씀): `template` 요청(템플릿 폴더, 프로젝트, 다른 멤버 없음)과 둔 폴더의 검사 답(`place` `project`, `state` `not_enabled`, `grant` 없음), 같은 요청의 두 번째와 그 거부(`invalid_request`/`bench_request_refused`, 호스트의 이유 두 언어 `… : already in the project pack location` / `… : 프로젝트 팩 자리에 이미 있음`). 「UXR-C4」의 표가 이 파일에 함께 둔다고 적은 바뀐 파일과 적합성 시험의 줄은 묶음 O의 꾸러미가 더한다.
+- **시험.** `tests/control/template.rs`의 `a_template_placed_in_the_project_crosses_with_its_bytes`(줄마다 값과 같은 바이트, 다른 철자는 `Known::Unrecognized`), `tests/control/mod.rs`의 철자 표. 앞 묶음의 손 대화록(`fixtures/s5/control/pack-management.transcript`, `fixtures/s10/control/pack-digest.transcript`)은 그대로 통과한다.
+- **정책.** `template`은 작업의 값이고 필드 이름이 아니다. `tools/policy/wire-fields.txt`·`wire-keys.txt`는 필드 이름과 키만 싣고 작업의 철자(`inspect`, `develop` 같은 것)를 싣지 않으므로 더하지 않았다.

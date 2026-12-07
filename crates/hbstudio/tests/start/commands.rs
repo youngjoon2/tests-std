@@ -245,7 +245,8 @@ fn the_open_menu_rows_fit_both_languages_and_hover_switches_sections(cx: &mut Te
         // 다시 실행` after `마지막 실행 다시` in Run, `커서의 테스트 디버그` second in Debug.
         &[7],
         &[2, 7],
-        &[3, 8],
+        // Package UXR-W3H: `장비 더하기…` second in Bench.
+        &[4, 9],
         &[],
     ];
     for (model, language) in [

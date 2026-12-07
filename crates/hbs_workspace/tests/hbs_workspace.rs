@@ -31,6 +31,9 @@ compile_error!(
 
 #[cfg(feature = "fixtures")]
 mod analysis;
+// Package UXR-W3H: the bench setup wizard's two layers and additions (ADR 0072 decision 1).
+#[cfg(feature = "fixtures")]
+mod bench_wizard;
 // Package CSVD-G: the CSV draft import in the app (ADR 0056).
 #[cfg(feature = "fixtures")]
 mod csv_draft;

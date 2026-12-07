@@ -22,7 +22,7 @@ use hbs_wire::{
     },
     device::Body,
 };
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 fn machine(e: hbs_machine_store::read::StoreError) -> CliError {
     CliError::Machine(Box::new(e))
@@ -348,6 +348,9 @@ pub(crate) fn apply(
             ),
         ));
     }
+    if op == Op::Template {
+        return template(action, install, root);
+    }
     let stated = stated(action, path)?;
     if archive::is_archive(path) {
         return from_archive(action, op, stated.as_ref(), install, root);
@@ -366,6 +369,82 @@ pub(crate) fn apply(
         })
         .transpose()?;
     act(action, op, &files, check, install, root)
+}
+/// Package UXR-W3H (`hbs_wire.md` "UXR-C4"): a shipped template placed in the project's pack
+/// place (`<project>\.hbstudio\packs\<id>`). The engine checks itself that the folder is one
+/// directly below its own `templates\` (the path received is not trusted), reads it with the
+/// install bounds and publishes it as an install is published, never over anything; a failure
+/// leaves nothing. The answer is the inspection of the placed folder. Placing is no permission:
+/// no trust is written.
+fn template(
+    action: &PackAction,
+    install: &Install,
+    root: &StoreRoot,
+) -> Result<PackReport, CliError> {
+    let path = Path::new(&action.folder);
+    if action.interpreter.is_some()
+        || action.expected.is_some()
+        || action.confirmation.is_some()
+        || action.revoke.is_some()
+        || action.expected_digest.is_some()
+    {
+        return Err(bad(
+            path,
+            hbs_schema::human_text!(
+                "a template is placed with its folder and the project only",
+                "템플릿은 폴더와 프로젝트만으로 둔다"
+            ),
+        ));
+    }
+    let shipped = path.parent() == Some(install.templates())
+        && matches!(path.components().next_back(), Some(Component::Normal(_)))
+        && !path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir));
+    if !shipped {
+        return Err(bad(
+            path,
+            hbs_schema::human_text!(
+                "not a template folder of this installation",
+                "이 설치의 템플릿 폴더가 아님"
+            ),
+        ));
+    }
+    let (project, _) = configured_project(action.project.as_deref())?.ok_or_else(|| {
+        bad(
+            path,
+            hbs_schema::human_text!(
+                "a project is required to place a template",
+                "템플릿을 두려면 프로젝트 필요"
+            ),
+        )
+    })?;
+    let files = Files::for_install_paired(path).map_err(|why| bad(path, why))?;
+    let placed = files
+        .place_in_project(&hbs_files::project_pack_place(&project))
+        .map_err(|refusal| {
+            let reason = refusal.text();
+            match refusal {
+                InstallRefusal::Placed { folder } => bad(&folder, reason),
+                InstallRefusal::Installed { .. } | InstallRefusal::Other(_) => bad(path, reason),
+            }
+        })?;
+    drop(files);
+    let inspected = PackAction {
+        operation: Known::Known(Op::Inspect),
+        folder: path_text(&placed)?,
+        ..action.clone()
+    };
+    apply(&inspected, install, root).map_err(|e| {
+        bad(
+            &placed,
+            hbs_schema::human_text!(
+                |lang| "template placed · could not check the placed folder · {}",
+                "템플릿을 둠 · 둔 폴더를 검사하지 못함 · {}",
+                crate::text::bench_error_in(lang, &e)
+            ),
+        )
+    })
 }
 /// An archive (ADR 0060): its stated SHA-256 first, then staged into a folder beside the user
 /// pack place, read as a folder install, and the staging folder discarded whatever came of it.
@@ -669,7 +748,7 @@ fn act(
                     InstallRefusal::Installed { folder } => {
                         bad(path, next_step::installed(reason, &subject, &folder))
                     }
-                    InstallRefusal::Other(_) => bad(path, reason),
+                    InstallRefusal::Placed { .. } | InstallRefusal::Other(_) => bad(path, reason),
                 }
             })?;
         let mut inspected = action.clone();

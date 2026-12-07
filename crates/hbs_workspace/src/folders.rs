@@ -49,6 +49,9 @@ pub struct AppPlaces {
     pub folders: Result<AppFolders, FolderError>,
     /// `packs` beside the executable. Formed from the path, not looked at.
     pub product_packs: Arc<Path>,
+    /// `templates` beside the executable: the pack templates the bench setup wizard lists
+    /// (package UXR-W3H). Formed from the path, not looked at.
+    pub templates: Arc<Path>,
     /// The user pack place supplied by the known-folder call.
     pub user_packs: Result<Arc<Path>, FolderError>,
     /// The engine installed beside this executable.
@@ -86,6 +89,7 @@ fn places_of(places: hbs_files::AppPlaces, executable: &Path) -> AppPlaces {
         user_packs,
         machine_root,
         product_packs: Arc::from(places.product_packs),
+        templates: Arc::from(places.templates),
     }
 }
 
@@ -117,6 +121,7 @@ mod tests {
         hbs_files::AppPlaces {
             folders,
             product_packs: PathBuf::from(r"C:\EXAMPLE\설치 폴더\packs"),
+            templates: PathBuf::from(r"C:\EXAMPLE\설치 폴더\templates"),
         }
     }
 

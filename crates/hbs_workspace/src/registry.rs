@@ -41,6 +41,9 @@ pub struct PackPlaceInputs {
     pub product: Arc<Path>,
     user: Option<Arc<Path>>,
     trust_root: Option<Result<crate::StoreRoot, crate::StoreError>>,
+    /// The app folder's pack templates, `<install>\templates` (`AppPlaces::templates`): read
+    /// by the bench setup wizard, never by the registry's load (package UXR-W3H).
+    templates: Option<Arc<Path>>,
 }
 
 impl PackPlaceInputs {
@@ -50,6 +53,7 @@ impl PackPlaceInputs {
             product,
             user: None,
             trust_root: None,
+            templates: None,
         }
     }
 }
@@ -68,6 +72,15 @@ impl PackPlaceInputs {
     }
     pub fn trust_root(&self) -> Option<&Result<crate::StoreRoot, crate::StoreError>> {
         self.trust_root.as_ref()
+    }
+    /// The same places with the app folder's pack templates at `templates` (package UXR-W3H).
+    /// Formed, not looked at.
+    pub fn with_templates(mut self, templates: Arc<Path>) -> Self {
+        self.templates = Some(templates);
+        self
+    }
+    pub fn templates(&self) -> Option<&Arc<Path>> {
+        self.templates.as_ref()
     }
 }
 
@@ -430,6 +443,19 @@ impl Registries {
                 }
                 _ => None,
             },
+        }
+    }
+    /// The app folder's pack templates this service was given (`None`: none, as in a test that
+    /// gives no place): what the bench setup wizard lists (package UXR-W3H).
+    pub fn templates_place(&self) -> Option<&Arc<Path>> {
+        self.places.templates()
+    }
+    /// The folder of the open project's pack place, `<project>\.hbstudio\packs`, of the
+    /// published project file: `None` while no project file was read.
+    pub fn project_pack_place(&self) -> Option<PathBuf> {
+        match self.published.as_ref()?.project_file() {
+            ProjectFileState::Read(file) => Some(project_pack_place(file.path.parent()?)),
+            _ => None,
         }
     }
     /// The current state; the same `Arc` until the next `RegistryEvent::Changed`.

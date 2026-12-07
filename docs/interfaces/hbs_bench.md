@@ -1776,7 +1776,7 @@ TOML 1.0이고 `[driver.test_peer]` 아래다. 모르는 키는 `key-unknown`, 3
 
 벤치 설정 마법사가 벤치를 공용 층(`schema = 2`)과 로컬 층으로 쓴다([ADR 0072](../adr/0072-ui-review-wave-3.md), [ADR 0057](../adr/0057-local-bench-layer.md)). 이 크레이트의 표면과 복호의 규칙(19절, 33절)은 바뀌지 않는다. 글을 짓는 것은 `hbs_workspace`의 쓰기 함수(`BenchSetup::compose`)이고, 이 절은 그 글이 이 크레이트의 복호에 대해 지킬 성질과 손 기준의 내용을 적는다.
 
-- **상태.** 계약만이다. 구현은 ADR 0072의 묶음 H다. 그때까지 마법사는 앞처럼 `schema = 1`의 한 파일을 쓴다(`fixtures/s9/bench_wizard/`).
+- **상태.** 구현됨(꾸러미 UXR-W3H). 이 크레이트의 표면은 바뀌지 않았다. 손 기준은 `fixtures/s16/bench_wizard/`이고 옛 `fixtures/s9/bench_wizard/`는 판 1 벤치의 입력으로 남았다(`hbs_workspace`의 `tests/bench_wizard`가 거기에 더할 때의 거부와 판을 올리는 편집안을 본다). 시험: 이 크레이트의 `tests/local_layers`의 `the_wizards_hand_layers_keep_this_pcs_values_local`(성질 1~3), 쓰는 쪽은 `hbs_workspace`의 `tests/bench_wizard`와 `hbs_view_bench`의 `tests/setup`.
 
 ### 층마다 쓰는 키
 

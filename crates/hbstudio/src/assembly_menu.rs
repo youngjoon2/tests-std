@@ -324,6 +324,10 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(crate::COMMAND_BENCH_SETUP),
             ),
             (
+                UiPhrase::new("Add device…", "장비 더하기…"),
+                MenuTarget::Command(super::w3h::ADD_DEVICE),
+            ),
+            (
                 UiPhrase::new("Choose bench file…", "벤치 파일 고르기…"),
                 MenuTarget::Command(crate::COMMAND_PICK_BENCH),
             ),

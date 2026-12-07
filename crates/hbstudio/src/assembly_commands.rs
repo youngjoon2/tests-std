@@ -169,6 +169,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(brk::COMMANDS_BRK)
         // Package UXR-W3N: the review's source line, the waiting card, the closed conversations.
         .chain(super::w3n::COMMANDS)
+        // Package UXR-W3H: a device added to the chosen bench.
+        .chain(super::w3h::COMMANDS)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
         .chain(
@@ -255,6 +257,9 @@ impl Assembly {
             return;
         }
         if self.w3n_command(id, window, cx) {
+            return;
+        }
+        if self.w3h_command(id, cx) {
             return;
         }
         if self.stage5_command(id, context, window, cx) {

@@ -257,3 +257,9 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
   - **확인 못 함(꾸러미 UXR-C4).** 이 크레이트가 요청의 답에 제 기한을 두는지 확인하지 못했다. 둔다면 긴 시험의 답이 그 안에 오지 않을 수 있다. 구현 꾸러미가 그 사실을 확인하고, 기한이 있으면 답을 기다리는 길(기한 없는 요청, 또는 진행 알림을 더하는 계약 변경)을 보고한다. 기한을 넘긴 답을 실패한 시험으로 보이지 않는다: `결과 불명`이다.
 - **가림.** 새 멤버에 경로와 주소가 없다. 대화록의 가림은 그대로다.
 - **시험(구현 꾸러미).** `tests/live`(손 기준 `fixtures/s16/control/values.transcript`와 거절하는 꼴), `tests/manual`, 허가와 팩의 재생 상대 시험(`permits.transcript`, `pack-flow.transcript`).
+
+## 꾸러미 UXR-W3H · `template`과 답의 기한 (계약 변경 UXR-C4의 구현)
+
+- **옮김.** `manage_pack`은 `PackAction`을 바꾸지 않고 보내고 `PackReport`를 받는다(`bench_reply` → `simple`). 작업의 철자를 보지 않으므로 `template`(`hbs_wire.md`의 「꾸러미 UXR-W3H」)을 고치지 않고 옮긴다.
+- **기한(위 「확인 못 함」의 답).** 이 크레이트는 요청의 답에 제 기한을 두지 않는다: `requests.rs`의 `response`는 답이나 세션의 끝 가운데 먼저 오는 것을 기다리고 시계를 읽지 않는다. 긴 `test`의 답도 세션이 살아 있는 동안 기다린다. 끝은 `ClientError::Ended`이고 실패한 시험이 아니다.
+- **재생 시험.** 이 크레이트에는 `pack.manage`의 재생 상대 시험이 없고(`tests/bench`는 벤치 요청만 대화록으로 재생한다), 손 기준 `fixtures/s16/control/pack-flow.transcript`는 악수 없는 교환만 싣는다(`pack-digest.transcript`와 같은 꼴). 그래서 더하지 않았다.

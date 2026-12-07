@@ -443,6 +443,9 @@ impl Assembly {
             self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
+    pub(super) fn bench_command(&mut self, action: BenchAction, cx: &mut Context<Self>) {
+        self.bench_action(action, cx);
+    }
     fn bench_action(&mut self, action: BenchAction, cx: &mut Context<Self>) {
         if !action.enabled(&self.models.station.read(cx).snapshot().bench) {
             self.translated_notice(
@@ -1426,6 +1429,8 @@ impl Assembly {
             return true;
         }
         if self.selection_answer(id, choice, cx) {
+            // Package UXR-W3H: the setup wizard that waited behind it comes back.
+            self.after_wiring_question(cx);
             return true;
         }
         if id == LEFT_PROMPT {

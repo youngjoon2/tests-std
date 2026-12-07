@@ -635,3 +635,76 @@ fn the_page_keeps_what_it_said_across_a_change_of_language(cx: &mut TestAppConte
         assert!(visual.debug_bounds(selector).is_none(), "{selector}");
     }
 }
+
+/// Package UXR-W3H (`ux.md` 2.3 「「이 PC」 구역의 주소」, goal 2): the address row of the 「이 PC」
+/// section is a combo box whose candidates are the station's last discovery for the device's
+/// driver, with the clues the system gave; a discovery of another driver offers nothing; the
+/// field asks for no discovery itself; the address chosen is written as one typed. Catches the
+/// address as a plain text field again, candidates of another driver, and a field that sends a
+/// request of its own.
+#[cfg(feature = "fixtures")]
+#[gpui::test]
+fn the_this_pc_address_offers_the_last_discovery_of_the_devices_driver(cx: &mut TestAppContext) {
+    use hbs_station::{DiscoveryCandidate, DiscoveryHint, DiscoveryQuery};
+    use hbs_workspace::LocalKey;
+    let root = hbs_testkit::scratch_dir("lbg-this-pc-address");
+    let bench = root.join("desk3.bench.toml");
+    let shared = "schema = 2\nname = \"desk3\"\n\n[device.fan]\ndriver = \"demo.fan_ascii\"\n";
+    fs::write(&bench, shared).unwrap_or_else(|e| panic!("{e}"));
+    let beside = root.join("desk3.bench.local.toml");
+    let (mut visual, editor, _docs, station) = page(cx, &root, &bench);
+    let address = local_row(&mut visual, &editor, "fan", LocalKey::Address);
+    let normal = visual.update(|_, cx| (*station.read(cx).snapshot()).clone());
+    let found = |driver: &str| {
+        let mut snapshot = normal.clone();
+        snapshot.bench.discovery = Some(DiscoveryQuery {
+            driver: driver.into(),
+            transport: "serial".into(),
+        });
+        snapshot.bench.candidates = Some(Arc::from([DiscoveryCandidate {
+            address: "serial:usb=FFFF:0001:EXAMPLE0001".into(),
+            hint: DiscoveryHint {
+                serial: Some("EXAMPLE0001".into()),
+                ..Default::default()
+            },
+        }]));
+        snapshot
+    };
+    // A discovery of another driver: nothing offered.
+    visual.update(|w, cx| {
+        station.update(cx, |s, cx| {
+            hbs_station::fixtures::publish(s, found("other.driver"), cx)
+        });
+        editor.update(cx, |e, cx| e.select_local(address, w, cx));
+    });
+    visual.run_until_parked();
+    assert!(visual.update(|_, cx| editor.read(cx).address_candidates().is_empty()));
+    // The device's driver's discovery: its address with the system's clues.
+    visual.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            hbs_station::fixtures::publish(s, found("demo.fan_ascii"), cx)
+        })
+    });
+    visual.run_until_parked();
+    let offered = visual.update(|_, cx| editor.read(cx).address_candidates());
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert_eq!(offered[0].0, "serial:usb=FFFF:0001:EXAMPLE0001");
+    assert!(
+        offered[0]
+            .1
+            .as_deref()
+            .is_some_and(|d| d.contains("시리얼 EXAMPLE0001")),
+        "{offered:?}"
+    );
+    // The chosen address is written as a typed one.
+    visual.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            e.apply_local("serial:usb=FFFF:0001:EXAMPLE0001".into(), cx)
+        })
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        fs::read_to_string(&beside).unwrap_or_default(),
+        "schema = 1\nbench = \"desk3\"\n\n[device.fan]\naddress = \"serial:usb=FFFF:0001:EXAMPLE0001\"\n"
+    );
+}

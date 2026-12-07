@@ -1,0 +1,11 @@
+# The desk bench of the lab, written by hand.
+schema = 1
+name = "desk"
+
+# The fan on the left of the desk.
+[device.fan]
+driver = "demo.fan_ascii"
+address = "serial:usb=FFFF:0001:EXAMPLE0001"
+
+[wiring]
+cooler = "fan"  # the left fan
