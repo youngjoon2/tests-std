@@ -162,3 +162,5 @@
 - 끝 0e803a6f. `wire-fields.txt`·`wire-keys.txt`를 바꿔 gate 정책이 바뀐 꾸러미라 병합 뒤 새 gate로 판정. 별도 검토(안전 렌즈) 뒤 병합.
 - 계약과 다른 점: 목록의 자리를 `StationSnapshot::permit_listing` 대신 `BenchSnapshot::pc_permits`(범위 밖 시험이 필드로 짓기 때문), 받아들임 — UXR-DOC2가 `hbs_station.md`를 맞춘다. 장면을 더하지 않음(장면 도구가 엔진의 PC 저장소를 `target\` 아래로 쥐는지 확인 못 함), 받아들임 — 소유자 확인.
 - 요청: 1 새 낱말은 UXR-DOC2. 2 장면 도구의 PC 저장소 자리 확인은 UXR-TAIL. 3 `hbs_cli` `fx_simmon::the_record_of_a_monitored_run_is_the_record_without_the_monitor` 흔들림을 LOAD 무리 후보로.
+
+- UXR-W3I 별도 검토(0e803a6f): PASS, 경미 둘(F1 세션이 끝나는 중의 목록 열기가 까닭 없이 「알 수 없음」, F2 키 없는 거두기 시험이 이름에만 기댐)은 UXR-TAIL. 계약 쪽: `hbs_station.md`의 두 자리 글은 UXR-DOC2가 하나로.
