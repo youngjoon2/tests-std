@@ -1,5 +1,5 @@
 # UXR-W3I: wave 3 group I (ADR 0072): list of live unattended-run permits on this PC and their revoke by a person (permit.manage, PC store delete)
-base PENDING
+base 913e3dfc650366b48a95790273a5b55d19c4e089
 protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 path crates/hbs_machine_store/**
