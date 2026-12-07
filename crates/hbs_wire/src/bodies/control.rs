@@ -8,6 +8,8 @@ mod debug_control;
 mod monitor_control;
 #[path = "packs.rs"]
 mod packs;
+#[path = "permits.rs"]
+mod permits;
 #[path = "person_control.rs"]
 mod person_control;
 use super::*;

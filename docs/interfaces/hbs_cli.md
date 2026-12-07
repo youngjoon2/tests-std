@@ -3100,3 +3100,23 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **허용이 아니다.** 신뢰 기록을 쓰지 않는다. 허용은 `enable`의 길(사람이 친 팩 id와 확인)이다.
 - **거부의 꼴.** 모두 팩의 거부(`CliError::Pack`)다: 전송에서 `invalid_request`/`bench_request_refused`와 호스트의 이유 두 언어(29절, FR-FNB-3).
 - **시험.** `src/packs/management/tests.rs`의 `a_shipped_template_is_placed_in_the_project_once_and_is_not_allowed`: 템플릿 밖의 폴더, `templates\..\`를 지나는 경로, `templates\` 자체, 프로젝트 없음, 다른 멤버, 망가진 매니페스트가 거부되고 프로젝트 팩 자리가 생기지 않음, 둔 폴더의 나열 파일과 답의 자리·상태, 신뢰 기록이 비어 있음, 두 번째가 그 폴더를 든 두 언어의 거부이고 고친 파일이 그대로임.
+
+## 꾸러미 UXR-W3I · 호스트의 `permit.manage` (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 I)
+
+이 PC의 무인 실행 허가를 엔진 제어 통로로 나열하고 하나를 거둔다. 전송의 꼴은 `hbs_wire.md`의 「UXR-C4」와 「꾸러미 UXR-W3I」다. 발급은 지금처럼 `bench.permit`이다. 명령줄 `hbs permit revoke`는 없다(판정 UXR-W의 「UXR-C4」 6).
+
+- **받는 곳.** `pack.manage`를 받는 연결(`bench_control`로 초기화했고 제품 뿌리의 PC 저장소가 있는 엔진 모드)에서 받는다. 그 밖은 `unsupported`다. 벤치 일꾼을 거치지 않고 제어 루프가 곧바로 답한다(`engine_control.rs`): 벤치가 연결·무장·실행 중이어도 기다리지 않고(`pack.manage`의 `busy`/`bench_connected`가 없다), 벤치의 상태, 유휴 한계, 진행 중인 실행을 바꾸지 않는다. 저장소의 쓰기는 짧은 파일 거래 하나다(`hbs_machine_store.md`의 「꾸러미 UXR-W3I」).
+- **`permits::manage(&PermitAction, &StoreRoot, now) -> Result<PermitReport, PermitRefusal>`.**
+  - `list`: `write::read_permits`로 허가 파일 하나를 읽어 모든 허가를 파일의 차례로 준다.
+  - `revoke`: `write::revoke_permit`로 그 id의 허가 하나만 지우고, 남은 허가와 `revoked`를 준다. 다른 허가와 다른 저장 파일의 바이트는 그대로다. 만료된 허가도 거둔다.
+  - 답의 `listed_utc`는 호스트가 답을 지을 때의 UTC 초(`now_utc`, `hbs permit list`와 같은 읽기)이고 원소의 `expired`는 그 순간의 엔진 규칙(`now >= expires_utc`)이다. 시계를 UTC 초로 읽지 못하면 둘 다 없다. 원소의 값은 `--format csv`의 같은 칸과 같은 사실이다: 신원은 저장된 상태의 철자이고, 장비가 보고한 신원 값과 안전 지문은 싣지 않는다.
+- **거부.** 오류 답의 종류, 세부, 호스트의 이유(두 언어).
+  - 파일에 없는 id(이름 꼴이 아닌 id 포함): `invalid_request`/`permit_unknown`, 이유는 실행의 허가 없음과 같은 낱말 `Permit {id} not found` / `허가 {id} 없음`. 아무것도 쓰지 않는다.
+  - `permit`을 실은 `list`, `permit` 없는 `revoke`, 모르는 작업: 저장소를 읽기 전에 `invalid_request`/`bench_request_refused`와 이유(`A permit list names no permit` / `허가 목록은 허가 id를 받지 않음`, `A revoke needs the permit's id` / `거두기에 허가 id가 없음`, `Unknown permit operation {작업}` / `모르는 허가 작업 {작업}`).
+  - 읽지 못하는 몸: `invalid_request`/`invalid_body`(이유 없음).
+  - 저장소를 읽거나 쓰지 못함: `bench::service::control_error`의 표 그대로의 종류와 세부(`store_format`, `store_busy`, 운영체제의 글, 모르는 판), 이유는 저장소의 글(`machine_error_in`)이다. 빈 목록으로 답하지 않는다. 이 메서드의 오류 답에 이유가 붙는 것은 위의 셋(`permit_unknown`, `bench_request_refused`, 저장소)뿐이라 화면이 저장소의 오류를 가린다(`hbs_view_bench.md`의 「꾸러미 UXR-W3I」).
+- **거둔 허가.** 실행을 시작할 때 엔진이 허가를 읽으므로(`bench/execute.rs`, FR-FNB-11) 거둔 id로 시작하는 무인 벤치 실행은 장비를 열기 전에 사전 점검의 `permit-missing`으로 거부된다.
+- **시험.**
+  - `src/permits.rs`의 `the_host_lists_the_permits_and_revokes_the_one_asked_for`(손으로 지은 저장소: 차례, 만료 여부와 그 순간, 신원 철자, 테스트 묶음, 거두기 뒤 남은 하나, 다른 저장 파일의 바이트, 없는 id의 `permit_unknown`과 허가 파일의 바이트), `the_host_refuses_what_it_cannot_do_and_says_why`(세 거부, 깨진 허가 파일의 `store_format`과 그 글).
+  - `tests/bench_run/interactive/permits.rs`의 `a_revoked_permit_no_longer_starts_an_unattended_run`(실제 stdio 소유자: 나열, 없는 id의 거부, 거두기, 저장소에 없음, 그 id의 `hbs run --arm`이 `permit-missing`으로 거부되고 잠금이 없음).
+  - `tests/bench_run/interactive.rs`의 `only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`에 더한 몫: 무장한 벤치에서 발급한 허가를 같은 연결로 나열하고 거둔 뒤 벤치가 그대로 `armed`다(`bench.keep`의 관찰).

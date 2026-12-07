@@ -12,6 +12,7 @@ mod live;
 mod manual;
 mod opening;
 mod packs;
+mod permits;
 mod person;
 mod protection;
 mod protection_faults;
@@ -587,6 +588,36 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         grant.binding.identities[0].reported,
         hbs_bench::ReportedIdentity::Fields(vec![("serial".into(), "EXAMPLE0001".into())])
     );
+    // Package UXR-W3I (ACC-7.43): the permit listed and revoked on this connection while its
+    // bench is armed; the bench stays armed and the store no longer holds the permit (a permit is
+    // checked when a run starts, `hbs_wire.md` "UXR-C4").
+    let granted_id = granted.permit.clone().unwrap();
+    let listed: c::PermitReport = client.ok(
+        c::Method::PermitManage,
+        &c::PermitAction {
+            operation: Known::Known(c::PermitOperation::List),
+            permit: None,
+        },
+    );
+    assert!(
+        listed
+            .permits
+            .iter()
+            .any(|p| p.permit == granted_id && p.expired == Some(false)),
+        "{listed:?}"
+    );
+    let revoked: c::PermitReport = client.ok(
+        c::Method::PermitManage,
+        &c::PermitAction {
+            operation: Known::Known(c::PermitOperation::Revoke),
+            permit: Some(granted_id.clone()),
+        },
+    );
+    assert_eq!(revoked.revoked.as_deref(), Some(granted_id.as_str()));
+    assert!(revoked.permits.iter().all(|p| p.permit != granted_id));
+    assert_eq!(store.read_permit(&name(&granted_id)).unwrap(), None);
+    let still: c::BenchObservation = client.ok(c::Method::Keep, &id);
+    assert_eq!(still.state, Known::Known(c::BenchPhase::Armed));
     let test = pin(&req.run.tests[0].path);
     // Independent input list for this hand project: one test, one leaf, no sim or imports,
     // registry digest over the demo 0.2.0 (the patient one) and std 0.7.1 pack lines and the

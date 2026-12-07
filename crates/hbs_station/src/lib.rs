@@ -7,6 +7,7 @@ pub use words::{Severity, StatusWord, channel_severity, phase_severity, status_t
 pub mod fixtures;
 mod session;
 pub use bench::*;
+mod permits;
 use gpui::{Context, EventEmitter, Task};
 /// How words name the host locations they hold (judgment J91): as written for a person's screen,
 /// by their places for an AI operation's words.
@@ -16,6 +17,7 @@ pub use hbs_engine_client::Places;
 pub use hbs_engine_client::{ClientError, EngineEnd};
 use hbs_engine_client::{ClientEvent, EngineControl};
 pub use hbs_engine_client::{ControlMethod, HEARTBEAT_INTERVAL_MS};
+pub use permits::*;
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
 /// Only the composition root resolves the executable beside the application.
@@ -254,6 +256,8 @@ pub struct Station {
     /// read the snapshot's `ledger` is (BB-X-4, [`LedgerTicket`]).
     ledger_begun: u64,
     ledger_held: u64,
+    /// The number of the last request of this PC's permits (UXR-W3I).
+    permit_number: u64,
 }
 impl EventEmitter<StationEvent> for Station {}
 impl Station {
@@ -267,6 +271,7 @@ impl Station {
             recovery_number: 0,
             ledger_begun: 0,
             ledger_held: 0,
+            permit_number: 0,
             place: place.clone(),
             snapshot: Arc::new(StationSnapshot {
                 engine: place.ok_or(EngineUnavailable::NoPlace),

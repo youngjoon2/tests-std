@@ -149,6 +149,9 @@ pub struct BenchSnapshot {
     /// FX-SAFE: this PC's energization ledger as the app last read it, the read given that
     /// began last (`Station::note_ledger_read`, BB-X-4); `None` before any read.
     pub ledger: Option<LedgerReading>,
+    /// UXR-W3I: this PC's unattended permits as the engine last read them, and a request of
+    /// them waiting for its answer ([`super::PcPermits`]).
+    pub pc_permits: super::PcPermits,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +176,8 @@ impl BenchSnapshot {
             // The PC's ledger and a recovery of it are not of one engine session.
             recovery: self.recovery.take(),
             ledger: self.ledger.take(),
+            // This PC's permits are not of one engine session either.
+            pc_permits: std::mem::take(&mut self.pc_permits),
             ..Self::default()
         };
     }
@@ -816,6 +821,7 @@ impl Station {
         self.bench_port = None;
         let data = &mut Arc::make_mut(&mut self.snapshot).bench;
         data.recovery_lost(end);
+        data.pc_permits.lost(end);
         data.control_lost = true;
         data.stale |= data.pending.is_some() || data.connection.is_some();
         data.pending = None;

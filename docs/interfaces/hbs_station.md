@@ -293,3 +293,29 @@ impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> 
 ## 꾸러미 UXR-W3H: 팩의 `template`
 
 - 이 크레이트는 바뀌지 않았다. `template`은 다른 팩 요청과 같은 길(`ready_control`의 `manage_pack`)로 가고, 그 요청과 답은 팩 관리자(`hbs_view_packs`의 `place_template`)가 쥔다. 이 크레이트는 답에 제 기한을 두지 않는다.
+
+## 꾸러미 UXR-W3I · 이 PC의 허가 목록과 거두기 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 I)
+
+위 「계약 변경 UXR-C4」의 「살아 있는 허가의 목록과 거두기」를 넣었다. 다른 점은 자리 하나다.
+
+- **자리.** 목록은 `StationSnapshot`이 아니라 `BenchSnapshot::pc_permits: PcPermits`에 있다. `StationSnapshot`을 글자 그대로 짓는 범위 밖 크레이트의 시험(`hbs_view_run`)이 있어 그 구조체에 필드를 더하지 못했다. 뜻은 계약 그대로이고, 새 엔진 세션이 그것을 지닌다(`start_generation`이 통전 기록부처럼 넘긴다): 이 PC의 저장소의 것이지 세션의 것이 아니다.
+
+```rust
+pub struct PermitListing { pub listed_utc: Option<i64>, pub permits: Arc<[ListedPermit]> }   // ListedPermit = 전송의 PermitEntry
+pub enum PermitRequest { List, Revoke(Arc<str>) }
+pub struct PermitFailure { pub request: PermitRequest, pub error: ClientError }
+pub struct PcPermits {
+    pub listing: Option<Arc<PermitListing>>,   // 답 전에는 None(빈 목록이 아니다)
+    pub pending: Option<PermitRequest>,        // 답을 기다리는 요청
+    pub failure: Option<Arc<PermitFailure>>,   // 답이 되지 않은 마지막 요청(거부, 잃은 답). 다음 답이 지운다
+    pub revoked: Arc<[Arc<str>]>,              // 이 앱 실행에서 엔진이 거뒀다고 답한 id, 그 차례
+}
+impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> Result<(), LocalizedText>; }
+```
+
+- **보내기.** 엔진 세션이 `Ready`가 아니면 `열린 엔진 세션 없음`, 다른 허가 요청이 답을 기다리면 `엔진 응답 대기`로 거부하고 보내지 않는다. 벤치 요청(`BenchSnapshot::pending`)과는 따로다: 벤치가 무엇을 기다리든 막지 않고 막히지 않는다. 요청 번호가 다음 답을 그 요청의 것으로 가린다.
+- **답.** 답의 목록이 `listing`을 바꾸고, `revoked`가 있으면 그 id를 `revoked`에 더한다. 보낸 것만으로는 목록이 바뀌지 않는다. 거부는 그 요청과 함께 `failure`에 남고 목록은 그대로다. 답을 잃으면(오류의 끝, 엔진 세션의 끝: `bench_control_lost`가 `PcPermits::lost`를 부른다) `failure`가 `Ended`이고 다시 보내지 않는다.
+- **무장과 실행.** 이 길은 `observation`, `connection`, `pending`, 유휴 한계, `BenchSnapshot::permits`(이 앱 실행에서 발급한 허가)를 건드리지 않는다. 벤치 패널이 `revoked`로 발급한 줄에 ` · 거둠`을 붙인다(`hbs_view_bench`).
+- **다시 내보냄.** `PermitAction`, `PermitOperation`, `PermitReport`, `PermitDevice`, `ListedPermit`, `PERMIT_UNKNOWN`, 그리고 거부의 몸을 가르려는 `ErrorObject`, `ErrorData`, `ControlErrorKind`.
+- **고정물.** `fixtures::BenchCall::ManagePermit(PermitAction, BenchAnswer<PermitReport>)`(`BenchBarrier`).
+- **시험.** `tests/bench/permits.rs`: `only_the_engines_answer_changes_the_list_and_a_revoke_disarms_nothing`(읽기 전 `None`, `list`와 `revoke`의 몸, 기다리는 동안 목록 그대로와 둘째 요청의 거부, 답의 목록과 `revoked`, 무장한 벤치의 관찰·연결·발급 목록이 그대로), `a_refusal_or_a_lost_answer_is_kept_and_nothing_is_sent_again`(세션 없음, 시각 없는 답, `permit_unknown` 거부가 목록을 비우지 않음, 잃은 거두기를 다시 보내지 않음, 다음 답이 실패를 지움).

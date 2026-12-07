@@ -386,3 +386,83 @@ fn a_recovery_is_sent_once_and_its_answer_or_its_loss_is_kept() {
     block_on(control.shutdown()).unwrap();
     check_journal(&exe, HANDSHAKE);
 }
+
+/// Package UXR-W3I (`hbs_engine_client.md` "꾸러미 UXR-W3I"): `permit.manage` goes on the bench
+/// connection as the hand transcript `fixtures/s16/control/permits.transcript` writes it (its
+/// ids those of this session) and its answers come back as they are: the list with its moment,
+/// the revoke's list and id, an id the engine does not hold as the engine's refusal with its
+/// detail and reason. To an engine without bench control nothing is sent. Catches a request of
+/// other bytes, a refusal turned into an answer or a revoke sent twice (the journal would hold
+/// another line), and a request sent to a simulation-only engine.
+#[test]
+fn permits_are_listed_and_revoked_as_the_hand_transcript_writes_them() {
+    if supervised("bench::permits_are_listed_and_revoked_as_the_hand_transcript_writes_them") {
+        return;
+    }
+    const HAND: &str = include_str!("../../../../fixtures/s16/control/permits.transcript");
+    const SESSION: &str = include_str!("../../../../fixtures/s9/safe/recover.transcript");
+    // The hand exchange between this session's handshake and its end, its ids this session's.
+    let mut script = head(SESSION, 4);
+    for line in HAND.lines().skip(1) {
+        let line = line
+            .replacen(":8,", ":\"rpc:2\",", 1)
+            .replacen(":9,", ":\"rpc:3\",", 1)
+            .replacen(":10,", ":\"rpc:4\",", 1);
+        script.push_str(&line);
+        script.push('\n');
+    }
+    let lines: Vec<&str> = SESSION.lines().collect();
+    for end in &lines[lines.len() - 2..] {
+        script.push_str(&end.replace("\"rpc:3\"", "\"rpc:5\""));
+        script.push('\n');
+    }
+    let list = c::PermitAction {
+        operation: Known::Known(c::PermitOperation::List),
+        permit: None,
+    };
+    let revoke = |id: &str| c::PermitAction {
+        operation: Known::Known(c::PermitOperation::Revoke),
+        permit: Some(id.into()),
+    };
+    let exe = install("permits", &script);
+    let (mut control, _events) = launched(&exe);
+    bench(&mut control);
+    let listed = block_on(control.manage_permit(&list)).unwrap();
+    assert_eq!(listed.listed_utc, Some(1_900_000_000));
+    assert_eq!(
+        listed
+            .permits
+            .iter()
+            .map(|p| (p.permit.as_str(), p.expired))
+            .collect::<Vec<_>>(),
+        [
+            ("example_permit", Some(false)),
+            ("expired_permit", Some(true))
+        ]
+    );
+    let revoked = block_on(control.manage_permit(&revoke("expired_permit"))).unwrap();
+    assert_eq!(revoked.revoked.as_deref(), Some("expired_permit"));
+    assert_eq!(revoked.permits.len(), 1);
+    let Err(ClientError::Remote(refused)) =
+        block_on(control.manage_permit(&revoke("absent_permit")))
+    else {
+        panic!("an id the engine does not hold came back as an answer")
+    };
+    assert_eq!(refused.data.detail.as_deref(), Some(c::PERMIT_UNKNOWN));
+    assert_eq!(
+        refused.data.reason.as_deref().map(|r| r.korean.as_str()),
+        Some("허가 absent_permit 없음")
+    );
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, &script);
+
+    let exe = install("permits-simulation", HANDSHAKE);
+    let (mut control, _events) = launched(&exe);
+    handshake(&mut control);
+    assert_eq!(
+        block_on(control.manage_permit(&list)),
+        Err(ClientError::NotReady)
+    );
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, HANDSHAKE);
+}

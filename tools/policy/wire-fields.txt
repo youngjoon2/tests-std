@@ -292,3 +292,10 @@ device.session_stop
 device.session_event
 session_id
 artifact_dir
+
+# Contract change UXR-C4, package UXR-W3I (ADR 0072 decision 1; hbs_wire.md, section UXR-C4): the
+# method of this PC's permits listed and revoked, the moment of its answer and the detail of an id
+# the permit file does not hold. Their other members are common keys (wire-keys.txt).
+permit.manage
+listed_utc
+permit_unknown

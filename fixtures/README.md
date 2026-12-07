@@ -997,6 +997,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
 | `pack-flow.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3H: `pack.manage`의 `template`과 둔 폴더의 검사 답(`project`, `not_enabled`), 같은 자리의 두 번째와 그 거부(호스트의 이유 두 언어). 다이제스트는 꼴만 맞춘 자리 표시 값, 경로는 `C:/example/…`. 바뀐 파일과 적합성 시험의 줄은 묶음 O의 꾸러미가 더한다. `hbs_wire`의 `tests/control/template.rs`가 읽는다 |
+| `permits.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3I: `permit.manage`의 `list`와 그 답(`listed_utc`, 만료 전 허가 `example_permit`과 만료된 허가 `expired_permit`: 장비 둘, 테스트 묶음, 워치독 예외), 만료된 것의 `revoke`와 남은 하나와 `revoked`를 지닌 답, 없는 id `absent_permit`의 `revoke`와 그 거부(`invalid_request`/`permit_unknown`, 호스트의 이유 두 언어). 이름은 가짜, 다이제스트는 꼴만 맞춘 자리 표시 값. `hbs_wire`의 `tests/control/permits.rs`가 읽고, `hbs_engine_client`의 `tests/bench`가 그 교환에 악수를 붙여 재생한다 |
 
 ### s16/bench_wizard (`hbs_bench.md`의 「계약 변경 UXR-C4」, ACC-7.40, ACC-7.42)
 

@@ -263,3 +263,9 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 - **옮김.** `manage_pack`은 `PackAction`을 바꾸지 않고 보내고 `PackReport`를 받는다(`bench_reply` → `simple`). 작업의 철자를 보지 않으므로 `template`(`hbs_wire.md`의 「꾸러미 UXR-W3H」)을 고치지 않고 옮긴다.
 - **기한(위 「확인 못 함」의 답).** 이 크레이트는 요청의 답에 제 기한을 두지 않는다: `requests.rs`의 `response`는 답이나 세션의 끝 가운데 먼저 오는 것을 기다리고 시계를 읽지 않는다. 긴 `test`의 답도 세션이 살아 있는 동안 기다린다. 끝은 `ClientError::Ended`이고 실패한 시험이 아니다.
 - **재생 시험.** 이 크레이트에는 `pack.manage`의 재생 상대 시험이 없고(`tests/bench`는 벤치 요청만 대화록으로 재생한다), 손 기준 `fixtures/s16/control/pack-flow.transcript`는 악수 없는 교환만 싣는다(`pack-digest.transcript`와 같은 꼴). 그래서 더하지 않았다.
+
+## 꾸러미 UXR-W3I · `permit.manage` (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 I)
+
+- **옮김.** `BenchControl::manage_permit(&PermitAction) -> Reply<PermitReport>`. `EngineControl`은 다른 벤치 요청과 같은 `bench_reply`(정상 차선)로 보낸다: 벤치 제어를 협상하지 않은 엔진에는 보내지 않고 `ClientError::NotReady`다. 몸을 바꾸지 않고 옮긴다. 답을 잃으면 다시 보내지 않는다(`revoke`도): 모델이 목록을 다시 읽어 사실을 안다. 답에 제 기한을 두지 않는 것은 다른 요청과 같다.
+- **다시 내보냄.** `PermitAction`, `PermitOperation`, `PermitReport`, `PermitEntry`, `PermitDevice`, `PERMIT_UNKNOWN`(`hbs_wire.md`의 「꾸러미 UXR-W3I」).
+- **재생 시험.** `tests/bench`의 `permits_are_listed_and_revoked_as_the_hand_transcript_writes_them`: 손 기준 `fixtures/s16/control/permits.transcript`의 교환에 이 세션의 악수와 끝(`fixtures/s9/safe/recover.transcript`의 머리, `engine.shutdown`)을 붙이고 id를 이 세션의 것으로 바꾼 대본이다. 보낸 줄이 대본의 요청 줄과 같고(일지), 답과 거부가 그대로 온다. 벤치 제어 없는 엔진에는 아무것도 보내지 않는다.

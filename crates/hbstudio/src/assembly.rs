@@ -74,6 +74,8 @@ mod w3n;
 // The bench setup wizard as one flow (package UXR-W3H, `ux.md` 2.3).
 #[path = "assembly_w3h.rs"]
 mod w3h;
+#[path = "assembly_w3i.rs"]
+mod w3i;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]
@@ -379,6 +381,8 @@ pub struct Assembly {
     bench_rerun: Option<Subscription>,
     /// The bench setup wizard while it lives (package UXR-W3H).
     setup: Option<w3h::SetupDialog>,
+    /// This PC's unattended permit list while it lives (package UXR-W3I).
+    permits: Option<w3i::PermitsDialog>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -672,6 +676,7 @@ impl Assembly {
             keymap_document: None,
             bench_rerun: None,
             setup: None,
+            permits: None,
             _subscriptions: subscriptions,
         };
         if let Err(error) = &assembly.folders {

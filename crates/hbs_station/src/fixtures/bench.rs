@@ -3,7 +3,8 @@
 use futures::channel::oneshot;
 use hbs_engine_client::{
     BenchApproval, BenchConnection, BenchControl, BenchFiles, BenchObservation, BenchPermitRequest,
-    BenchRecovery, ClientError, DiscoveryQuery, DiscoveryResult, EngineEnd, RecoveryReport, Reply,
+    BenchRecovery, ClientError, DiscoveryQuery, DiscoveryResult, EngineEnd, PermitAction,
+    PermitReport, RecoveryReport, Reply,
 };
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
@@ -23,6 +24,8 @@ pub enum BenchCall {
     CloseBench(BenchConnection, BenchAnswer<BenchObservation>),
     IssuePermit(BenchPermitRequest, BenchAnswer<BenchObservation>),
     Recover(BenchRecovery, BenchAnswer<RecoveryReport>),
+    /// UXR-W3I: `permit.manage`.
+    ManagePermit(PermitAction, BenchAnswer<PermitReport>),
 }
 #[derive(Clone, Default)]
 pub struct BenchBarrier(Rc<RefCell<VecDeque<BenchCall>>>);
@@ -75,5 +78,8 @@ impl BenchControl for BenchBarrier {
     }
     fn recover(&mut self, data: &BenchRecovery) -> Reply<RecoveryReport> {
         self.send(|answer| BenchCall::Recover(data.clone(), answer))
+    }
+    fn manage_permit(&mut self, data: &PermitAction) -> Reply<PermitReport> {
+        self.send(|answer| BenchCall::ManagePermit(data.clone(), answer))
     }
 }

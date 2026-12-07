@@ -44,7 +44,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 32, {
+spelling_table!(Method, 33, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -85,6 +85,8 @@ spelling_table!(Method, 32, {
     PersonAsked => "run.person_asked",
     PersonAnswer => "run.person_answer",
     PersonEnded => "run.person_ended",
+    // UXR-C4 (package UXR-W3I): this PC's unattended permits listed, and one revoked by a person.
+    PermitManage => "permit.manage",
 });
 
 impl Method {
@@ -135,6 +137,8 @@ impl Method {
 
 mod packs;
 pub use packs::*;
+mod permits;
+pub use permits::*;
 spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
 // P2-C (ADR 0057): `no_address`, a device neither bench layer gives an address.
 spelling_table!(EvidenceAbsence, 3, {

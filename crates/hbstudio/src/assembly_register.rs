@@ -694,6 +694,7 @@ pub(super) fn registry(
                 crate::COMMAND_BENCH_CLOSE,
                 crate::COMMAND_BENCH_KEEP,
                 crate::COMMAND_BENCH_PERMIT,
+                super::w3i::PERMITS,
                 super::menu::LEDGER_READ,
             ],
         ),
@@ -1217,6 +1218,9 @@ pub(super) fn availability(
         return available;
     }
     if let Some(available) = super::w3h::availability(id, models, fixed, cx) {
+        return available;
+    }
+    if let Some(available) = super::w3i::availability(id) {
         return available;
     }
     if let Some(available) = super::nav::availability(id, context, models, fixed, parts, cx) {

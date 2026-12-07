@@ -51,6 +51,37 @@ pub fn read_permits(root: &StoreRoot) -> Result<Vec<Permit>, StoreError> {
     Ok(entries)
 }
 
+/// Removes the one permit `id` from the permit file (`permit.manage` `revoke`, decision 1 of ADR
+/// 0072) and gives the permits left, in the file's order. Host-only like `read_permits`, and like it
+/// it touches the permit file alone: the other four files are neither read nor written, so a
+/// revoke is not refused for a fault of another kind. Every other permit stays as it was, an
+/// expired one too (no pruning here, unlike `issue_permit`). `Ok(None)` is an id the file does
+/// not hold: it is found by a read first, so then nothing is made or written (no folder, no
+/// lock file, no save). An id that leaves the file between that read and the write turn is a
+/// conflict, never a save of the file unchanged. An expired permit is revoked like any other.
+pub fn revoke_permit(root: &StoreRoot, id: &Name) -> Result<Option<Vec<Permit>>, StoreError> {
+    if !read_permits(root)?.iter().any(|permit| permit.id == *id) {
+        return Ok(None);
+    }
+    transaction(root, FileKind::Permits, |data| {
+        let Data::Permits(entries) = data else {
+            return Err(wrong_kind(root, FileKind::Permits));
+        };
+        let Some(at) = entries.iter().position(|permit| permit.id == *id) else {
+            return Err(conflict(
+                root,
+                FileKind::Permits,
+                Phrase::new(
+                    "the permit left the file before it was revoked",
+                    "거두기 전에 허가가 파일에서 없어졌다",
+                ),
+            ));
+        };
+        entries.remove(at);
+        Ok(Some(entries.clone()))
+    })
+}
+
 pub struct MachineStore {
     pub(crate) root: StoreRoot,
 }

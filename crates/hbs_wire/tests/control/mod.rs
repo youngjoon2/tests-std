@@ -6,6 +6,7 @@ mod debug;
 mod live;
 mod masks;
 mod monitor;
+mod permits;
 mod person;
 mod recover;
 mod requested_by;
@@ -83,6 +84,8 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("run.person_asked", Up, Notification, MessageClass::Normal),
             ("run.person_answer", Down, Request, MessageClass::Normal),
             ("run.person_ended", Up, Notification, MessageClass::Normal),
+            // UXR-W3I: this PC's permits listed and one revoked, on the normal lane.
+            ("permit.manage", Down, Request, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {

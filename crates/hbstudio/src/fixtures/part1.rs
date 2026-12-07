@@ -159,6 +159,8 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
                 ("팩 관리자", Command("hbstudio.panel.packs")),
                 ("무장 유지", Command("hbstudio.bench.keep")),
                 ("무인 실행 허가", Command("hbstudio.bench.permit")),
+                // Package UXR-W3I (`ux.md` 2.3): this PC's unattended permits.
+                ("무인 실행 허가 목록", Command("hbstudio.bench.permits")),
                 (
                     "통전 기록부 다시 읽기",
                     Command("hbstudio.bench.read_ledger"),

@@ -4,9 +4,13 @@ mod editor;
 mod evidence;
 mod found;
 pub mod ledger;
+mod permit_list;
 mod run_confirm;
 mod setup;
 pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
+pub use permit_list::{
+    PermitListDialog, PermitListEvent, permit_failure_in, permit_header_in, permit_line_in,
+};
 pub use run_confirm::{
     BENCH_RERUN_TITLE, BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunOrigin,
     BenchRunRequest, BenchRunSelection,
@@ -472,7 +476,20 @@ impl BenchPanel {
                     .current_observation()
                     .is_some_and(|o| o.state == Known::Known(BenchPhase::Armed))
             })
-            .map(|p| approval::permit_line(lang, p).into())
+            .map(|p| {
+                let mut line = approval::permit_line(lang, p);
+                // UXR-W3I: a permit the engine answered as revoked in this app run says so; the
+                // line stays, as the fact that it was issued.
+                if snapshot
+                    .pc_permits
+                    .revoked
+                    .iter()
+                    .any(|id| id.as_ref() == p.id)
+                {
+                    line.push_str(lang.label(" · Revoked", " · 거둠"));
+                }
+                line.into()
+            })
             .collect();
         if snapshot.preflight_stale {
             self.status_severity = match self.status_severity {
@@ -1080,6 +1097,10 @@ mod dimension_literals {
                 "SETUP_WIDTH",
                 // the setup dialog's greatest height
                 "SETUP_HEIGHT_REM",
+                // the permit list's height
+                "PERMIT_LIST_HEIGHT_REM",
+                // the permit list dialog's width
+                "PERMIT_DIALOG_WIDTH",
             ],
         );
         assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");

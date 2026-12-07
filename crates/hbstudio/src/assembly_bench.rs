@@ -162,6 +162,7 @@ impl Assembly {
             cx.subscribe(&self.models.station, |this, _, event: &StationEvent, cx| {
                 if let StationEvent::Changed(_) = event {
                     this.bench_changed(cx);
+                    this.permits_station_changed(cx);
                 }
             }),
             cx.subscribe(
