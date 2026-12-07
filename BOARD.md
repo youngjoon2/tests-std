@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@e835b468(GATE-SPAWN 병합, 전체 gate는 W3O와 함께 조용할 때, push는 9e0c6239까지 전체 gate PASS 11.0분) | 도는 것: UXR-W3O 수정 회차 1 g1, GATE-FIX g2(Opus)
+updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@e835b468(GATE-SPAWN 병합, 전체 gate는 W3O와 함께 조용할 때, push는 9e0c6239까지 전체 gate PASS 11.0분) | 도는 것: UXR-W3O 수정 회차 1 g1, GATE-FIX 별도 검토(66447d3b, gate PASS). 다음: W3O 병합 → 조용한 전체 gate → SIM-REAP(`reap_within`이 conhost까지 기다려 끝난 시뮬레이터를 「끝나지 않음」으로 적음)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
