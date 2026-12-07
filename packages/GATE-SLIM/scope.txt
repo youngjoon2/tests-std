@@ -1,0 +1,17 @@
+# GATE-SLIM: the gate's repeated compiles removed (all-features executables, the two clippy passes)
+base a03dd733389148dca5f44b31a680da667495147a
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
+protected tools/lib/tokens.ps1
+protected tools/lib/TokenNative.cs
+protected tools/policy/layers.json
+path tools/gate.ps1
+path tools/test-gate.ps1
+path tools/README.md
+path tools/lib/tokens.ps1
+path tools/lib/TokenNative.cs
+path tools/policy/layers.json
+path crates/hbs_gate/src/**
+path docs/architecture/quality-rules.md
+crate hbs_wire
