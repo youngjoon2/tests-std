@@ -2,7 +2,8 @@
 //! stage-3 declarations of a type file. Every hand case of `fixtures/s15/session/pack/decl.cases`
 //! gives its findings (kind, layer, the place its key path names), the accepted file decodes to
 //! the hand type and declarations of `hbs_catalog::fixtures`, a session is a member command, and
-//! the words and bounds are the contract's.
+//! the words and bounds are the contract's. Package P3-N2K: what no world of `hbs_sim` takes is a
+//! finding (the types of a filter, of an aggregate's fields and of what a twin session gives).
 
 use hbs_catalog::fixtures::{TEXT_RIG_BUS, rig_bus_resources, rig_bus_v1};
 use hbs_catalog::session::{
@@ -10,8 +11,8 @@ use hbs_catalog::session::{
     SessionState, decode_resources, state_field,
 };
 use hbs_catalog::{CommandKind, Effects, decode_type, member_commands};
-use hbs_schema::fixtures::name;
-use hbs_schema::{EffectClass, TreeKind, TreeTable, TreeValue, UnitTable, ValueType};
+use hbs_schema::fixtures::{decimal, name, type_id};
+use hbs_schema::{EffectClass, TreeKind, TreeTable, TreeValue, UnitDecl, UnitTable, ValueType};
 use hbs_text::ByteRange;
 
 use crate::support::tree_of;
@@ -105,7 +106,7 @@ fn places(root: &TreeTable, path: &str) -> Vec<ByteRange> {
 #[test]
 fn every_case_gives_its_findings() {
     let cases = cases();
-    assert_eq!(cases.len(), 47);
+    assert_eq!(cases.len(), 56);
     for case in &cases {
         let text = match &case.edit {
             None => TEXT_RIG_BUS.to_owned(),
@@ -283,4 +284,298 @@ fn the_words_and_bounds_are_the_contracts() {
     );
     assert_eq!(field.not_known, vec![name("unknown")]);
     assert_eq!((field.unit, field.limit), (None, None));
+}
+
+/// The findings of the hand type file after these replacements (each `from` there exactly once):
+/// the kind and the text each covers.
+fn findings(edits: &[(&str, impl AsRef<str>)], units: &UnitTable) -> Vec<(&'static str, String)> {
+    let mut text = TEXT_RIG_BUS.to_owned();
+    for (from, to) in edits {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        text = text.replacen(from, to.as_ref(), 1);
+    }
+    let decoded = decode_type(&tree_of("edited", &text), units);
+    assert_eq!(decoded.value.is_none(), !decoded.diagnostics.is_empty());
+    decoded
+        .diagnostics
+        .iter()
+        .map(|found| {
+            let covered = &text[found.range.start..found.range.end];
+            (found.kind.0, covered.to_owned())
+        })
+        .collect()
+}
+
+/// The `emit` of the twin session `burst`, the last line of the file.
+const BURST: &str = "emit = { frame = { id = \"{id}\" } }";
+
+/// The file with a parameter `mode` of the session `burst` (an enumeration), a field `kind` of the
+/// event `frame` (another one), the twin's variables `n` and `load` (integers) and its tables `ids`
+/// and `names`, and this line of the twin session `burst`.
+fn burst(line: &str) -> [(&'static str, String); 4] {
+    let last = format!(
+        "{line}\n[twin.table.ids]\nkey = \"int\"\nvalue = \"int\"\n[twin.table.names]\nkey = \"int\"\nvalue = \"text\""
+    );
+    [
+        (
+            "[group.cyclic.session.burst.param.length]",
+            "[group.cyclic.session.burst.param.mode]\ntype = \"(on|off)\"\n[group.cyclic.session.burst.param.length]".to_owned(),
+        ),
+        (
+            "[reading.frame.field.dlc]",
+            "[reading.frame.field.kind]\nvalues = [\"on\", \"idle\"]\n[reading.frame.field.dlc]".to_owned(),
+        ),
+        (
+            "state = { state = \"on\" }",
+            "state = { state = \"on\", n = 1 }\ninput = { load = 2 }".to_owned(),
+        ),
+        (BURST, last),
+    ]
+}
+
+/// Every form of a value a twin session gives is held against the type of its place, as the world
+/// holds it (`hbs_sim.md` 4.6): a state variable, a field of an event. What fits has no finding;
+/// what does not is `value-type` on that value alone. Catches each form not looked at (a parameter,
+/// a variable, a literal, a table's value and key, both sides of a mask), a table read in `set`, and
+/// a check stricter than the world's, which would refuse a pack that runs.
+#[test]
+fn what_a_twin_session_gives_has_the_type_of_its_place() {
+    let units = UnitTable::product();
+    let set = |place: &str, value: &str| format!("set = {{ {place} = {value} }}");
+    let emit = |place: &str, value: &str| format!("emit = {{ frame = {{ {place} = {value} }} }}");
+    let mut cases: Vec<(String, &str, bool)> = Vec::new();
+    for (value, fits) in [
+        ("\"{id}\"", true),
+        ("\"{length}\"", false),
+        ("\"{mode}\"", false),
+        ("\"n\"", true),
+        ("\"load\"", true),
+        ("\"state\"", false),
+        ("3", true),
+        ("\"0x10\"", true),
+        ("true", false),
+        ("\"idle\"", false),
+        ("\"1 V\"", false),
+        ("\"ids[{id}]\"", true),
+        ("\"ids[{length}]\"", false),
+        ("\"names[{id}]\"", false),
+        ("\"{id} & n\"", true),
+        ("\"ids[n] & 0xFF\"", true),
+        ("\"{length} & n\"", false),
+        ("\"{id} & state\"", false),
+    ] {
+        cases.push((emit("dlc", value), value, fits));
+    }
+    for (value, fits) in [
+        ("\"on\"", true),
+        ("\"idle\"", true),
+        // A word of a variable is held against the list when it is read.
+        ("\"state\"", true),
+        ("\"off\"", false),
+        // The parameter's list is another one.
+        ("\"{mode}\"", false),
+        ("\"n\"", false),
+        ("\"{id} & n\"", false),
+    ] {
+        cases.push((emit("kind", value), value, fits));
+    }
+    for (value, fits) in [
+        ("\"off\"", true),
+        ("\"{mode}\"", true),
+        ("\"state\"", true),
+        ("\"{id}\"", false),
+        ("\"n\"", false),
+        ("5", false),
+    ] {
+        cases.push((set("state", value), value, fits));
+    }
+    for (value, fits) in [
+        ("\"{id}\"", true),
+        ("\"load\"", true),
+        ("\"{id} & n\"", true),
+        ("\"{length}\"", false),
+        ("\"ids[{id}]\"", false),
+        ("\"ids[{id}] & n\"", false),
+    ] {
+        cases.push((set("n", value), value, fits));
+    }
+    for (line, value, fits) in &cases {
+        let expected = match fits {
+            true => Vec::new(),
+            false => vec![("value-type", (*value).to_owned())],
+        };
+        assert_eq!(findings(&burst(line), &units), expected, "{line}");
+    }
+    // Each value that does not fit has its finding, in file order.
+    assert_eq!(
+        findings(
+            &burst(
+                "emit = { frame = { id = \"{mode}\", dlc = \"{length}\" } }\nset = { n = true }"
+            ),
+            &units
+        ),
+        [
+            ("value-type", "\"{mode}\"".to_owned()),
+            ("value-type", "\"{length}\"".to_owned()),
+            ("value-type", "true".to_owned()),
+        ]
+    );
+    // A value that is no table is the event's default field, `data`.
+    let periodic = "every = \"{period}\"\nemit = { frame = { id = \"{id}\", data = \"{data}\" } }";
+    for (value, expected) in [
+        ("\"{data}\"", Vec::new()),
+        ("\"{id}\"", vec![("value-type", "\"{id}\"".to_owned())]),
+    ] {
+        let line = format!("every = \"{{period}}\"\nemit = {{ frame = {value} }}");
+        assert_eq!(findings(&[(periodic, &line)], &units), expected, "{value}");
+    }
+}
+
+/// A declaration that has a finding is not leaned on (section 5.1, principle 3): its finding is the
+/// only one. Catches a type that is not known taken for one that does not fit.
+#[test]
+fn a_type_that_did_not_decode_is_not_held_against() {
+    let units = UnitTable::product();
+    let nothing = [("value-type", "\"nothing\"".to_owned())];
+    for from in [
+        "[reading.frame.field.id]\ntype = \"int\"",
+        "[group.stats.reading.rate.param.id]\ntype = \"int\"",
+        "[group.cyclic.session.burst.param.id]\ntype = \"int\"",
+        "[group.cyclic.session.periodic.field.sent]\ntype = \"int\"",
+    ] {
+        let to = from.replace("\"int\"", "\"nothing\"");
+        assert_eq!(findings(&[(from, &to)], &units), nothing, "{from}");
+    }
+    assert_eq!(
+        findings(
+            &[
+                (
+                    "state = { state = \"on\" }",
+                    "state = { state = \"on\", n = \"1 furlong\" }"
+                ),
+                (
+                    BURST,
+                    "set = { n = \"{id}\" }
+emit = { frame = { dlc = \"n\" } }"
+                )
+            ],
+            &units
+        ),
+        [("unit-unknown", "\"1 furlong\"".to_owned())]
+    );
+}
+
+/// The filter of an aggregate reading has the type of the event's field, or both are enumerations
+/// (their words are held against each other). Catches two dimensions taken for one type, and two
+/// enumerations refused.
+#[test]
+fn a_filter_has_the_type_of_the_events_field() {
+    let units = UnitTable::product();
+    for (field, param, fits) in [
+        ("values = [\"a\", \"b\"]", "(b|c)", true),
+        ("values = [\"a\", \"b\"]", "text", false),
+        ("unit = \"V\"", "voltage", true),
+        ("unit = \"V\"", "current", false),
+        ("type = \"address\"", "address", true),
+        ("type = \"address\"", "int", false),
+    ] {
+        let field_table =
+            format!("[reading.frame.field.extra]\n{field}\n[reading.frame.field.dlc]");
+        let param_table = format!(
+            "[group.stats.reading.rate.param.extra]\ntype = \"{param}\"\nfilter = \"extra\"\n[group.stats.reading.rate.param.window]"
+        );
+        let found = findings(
+            &[
+                ("[reading.frame.field.dlc]", &field_table),
+                ("[group.stats.reading.rate.param.window]", &param_table),
+            ],
+            &units,
+        );
+        let expected = match fits {
+            true => Vec::new(),
+            false => vec![("aggregate-invalid", "\"extra\"".to_owned())],
+        };
+        assert_eq!(found, expected, "{field} by {param}");
+    }
+}
+
+/// `min` and `max` take an integer or a quantity of the event, whatever the field of the reading
+/// declares. Catches a type without an order taken by either primitive, and a quantity refused.
+#[test]
+fn min_and_max_take_an_integer_or_a_quantity() {
+    let units = UnitTable::product();
+    for (values, fits) in [
+        ("type = \"int\"", true),
+        ("unit = \"V\"", true),
+        ("type = \"bool\"", false),
+        ("type = \"text\"", false),
+        ("type = \"bytes\"", false),
+        ("type = \"address\"", false),
+        ("values = [\"a\", \"b\"]", false),
+    ] {
+        for word in ["min", "max"] {
+            let of = format!("[reading.frame.field.extra]\n{values}\n[reading.frame.field.dlc]");
+            let place = format!(
+                "[group.stats.reading.rate.field.extra]\n{values}\n[group.stats.reading.rate.field.max_dlc]"
+            );
+            let twin = format!(
+                "max_gap = {{ aggregate = \"max_gap\" }}, extra = {{ aggregate = \"{word}\", field = \"extra\" }}"
+            );
+            let found = findings(
+                &[
+                    ("[reading.frame.field.dlc]", &of),
+                    ("[group.stats.reading.rate.field.max_dlc]", &place),
+                    ("max_gap = { aggregate = \"max_gap\" }", &twin),
+                ],
+                &units,
+            );
+            let expected = match fits {
+                true => Vec::new(),
+                false => vec![("value-type", format!("\"{word}\""))],
+            };
+            assert_eq!(found, expected, "{word} of {values}");
+        }
+    }
+}
+
+/// The field of `max_gap` has a unit that holds every whole number of nanoseconds exactly, the
+/// product's or a pack's. Catches a list of symbols in place of the factor, and a unit that holds
+/// some gaps only.
+#[test]
+fn the_unit_of_max_gap_holds_every_nanosecond() {
+    let pack = type_id("rig.bus", 1).name;
+    let declared = |symbol: &str, seconds| UnitDecl {
+        symbol: symbol.to_owned(),
+        dimension: "duration".to_owned(),
+        factor: seconds,
+    };
+    let declarations = [
+        declared("quarter", decimal(25, 2)),
+        declared("third", decimal(3, 0)),
+    ];
+    let (units, problems) = UnitTable::product().with_units(&[(&pack, &declarations)]);
+    assert_eq!(problems, []);
+    for (unit, fits) in [
+        ("ns", true),
+        ("us", true),
+        ("s", true),
+        ("min", false),
+        ("h", false),
+        ("quarter", true),
+        ("third", false),
+    ] {
+        let to = format!("[group.stats.reading.rate.field.max_gap]\nunit = \"{unit}\"");
+        let found = findings(
+            &[(
+                "[group.stats.reading.rate.field.max_gap]\nunit = \"ms\"",
+                &to,
+            )],
+            &units,
+        );
+        let expected = match fits {
+            true => Vec::new(),
+            false => vec![("value-type", "\"max_gap\"".to_owned())],
+        };
+        assert_eq!(found, expected, "{unit}");
+    }
 }

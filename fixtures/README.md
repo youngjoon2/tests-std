@@ -944,7 +944,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
 | `pack.toml`, `types/bus.type.toml` | 매니페스트 0.1.0, `type = "rig.bus@1"` | 팩 `rig`의 타입 하나: 세션 셋(`periodic`, `burst`, `profile`), 집계 읽기 `rate`, 동작 `dump`의 아티팩트, `secret` 인자, 민감한 읽기 `seed`, 스트림의 `max_rate`, 쌍둥이 세션 둘과 집계 원시 셋. 시험의 `tree_of`가 읽는 좁은 꼴(주석 없음, 한 줄에 키 하나) |
-| `decl.cases` | 첫 줄 `hbs-session-decl 1` | 타입 파일을 한 자리 바꾼 사례 마흔여섯과 받는 사례 하나의 지적(종류, 층, 키 경로). 꼴은 파일 머리의 주석 |
+| `decl.cases` | 첫 줄 `hbs-session-decl 1` | 타입 파일을 한 자리 바꾼 사례 쉰다섯(아홉은 꾸러미 P3-N2K가 더함)과 받는 사례 하나의 지적(종류, 층, 키 경로). 꼴은 파일 머리의 주석 |
 
 ### s15/session/syntax (`hbs_script.md` 33절, `hbs_plan.md`의 「P3-C1」)
 

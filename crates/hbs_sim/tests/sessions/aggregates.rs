@@ -37,12 +37,20 @@ fn reading_mut<'a>(kind: &'a mut DeviceType, reading: &str) -> &'a mut Reading {
         .unwrap_or_else(|| panic!("no reading {reading}"))
 }
 
-/// `rig.bus@1` whose frames also have a `level`, a voltage:
+/// Takes the declared ranges off the parameters of `rate`, so that it takes every window.
+fn any_window(kind: &mut DeviceType) {
+    for param in &mut reading_mut(kind, "rate").params {
+        param.range = None;
+    }
+}
+
+/// `rig.bus@1` whose `rate` takes every window and whose frames also have a `level`, a voltage:
 /// - `send(id, level)` gives `frame{id, level}`, `dump()` gives `frame{dlc = 3}` without an `id`;
 /// - `rate` also has the filter `level` and the fields `low`, `high` (the least and the highest
 ///   `level`, in mV) and `min_dlc`.
 fn levels() -> DeviceType {
     bus_with(|kind| {
+        any_window(kind);
         let volts = || ValueType::Quantity(Dimension::Voltage);
         let given = |field: &str| (name(field), TwinExpr::Param(name(field)));
         reading_mut(kind, "frame")
@@ -104,9 +112,10 @@ fn named(values: Vec<(&str, Value)>) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// The frame `id = 1` every microsecond; the type's range of the period is taken off.
+/// The frame `id = 1` every microsecond; the type's ranges of the period and the window are off.
 fn every_microsecond(emits: usize) -> World {
     let mut world = world_of(bus_with(|kind| {
+        any_window(kind);
         without_ranges(kind, "periodic");
         twin_session_mut(kind, "periodic").emit = (0..emits).map(|_| frame_emit(1)).collect();
     }));
@@ -159,7 +168,7 @@ fn an_item_at_the_start_of_the_window_is_in_it() {
 /// to be covered that is not.
 #[test]
 fn a_window_from_before_the_world_covers_from_its_start() {
-    let mut world = world_of(rig_bus_v1());
+    let mut world = world_of(bus_with(any_window));
     let longest = amount(i128::from(u64::MAX), 0, "ns");
     for window in [millis(1), longest.clone()] {
         let (at_start, values) = rate(&world, &[("window", window)]);
@@ -239,6 +248,7 @@ fn the_rest_of_a_dropped_instant_is_not_counted() {
 #[test]
 fn a_history_overflown_in_one_instant_covers_nothing() {
     let mut world = world_of(bus_with(|kind| {
+        any_window(kind);
         twin_mut(kind).verbs[0].emit = (0..1_024).map(|_| frame_emit(1)).collect();
     }));
     advance(&mut world, 5 * MS);
@@ -385,11 +395,13 @@ fn max_gap_counts_both_ends_of_what_is_covered() {
     assert_eq!(frames(&[5], 200), gap(100), "the window");
 }
 
-/// A gap that its field's unit does not hold exactly has no answer: it is the error, not a rounded
-/// value. Catches a gap rounded to its unit.
+/// A gap that its field's unit does not hold exactly, which only a hand-built type has (the decoder
+/// refuses such a unit), has no answer: it is the error, not a rounded value. Catches a gap rounded
+/// to its unit.
 #[test]
 fn a_gap_is_not_rounded() {
     let mut world = world_of(bus_with(|kind| {
+        any_window(kind);
         reading_mut(kind, "rate").fields[1].unit = Some(unit("min"));
     }));
     advance(&mut world, 60_000 * MS);
@@ -473,12 +485,53 @@ fn the_fields_have_the_readings_origin_in_its_order() {
     );
 }
 
-/// Arguments that do not fit, and a window that is not a time above 0, are refused; a reading
-/// without primitives is `Unsupported`; a role the world does not have is the error of `invoke`.
-/// Catches each check left out, and a window of 0 answered as if it covered something.
+/// The arguments of an aggregate are held to the ranges the reading declares, so the simulation is
+/// no laxer than the guard of a bench: a window outside is refused, one that cannot be compared with
+/// its range too, and the ends are inside; the range of another argument is held as well. Catches a
+/// range that is not looked at, only the window's range looked at, an end taken as outside, and the
+/// error of a comparison given as the answer.
+#[test]
+fn an_aggregate_is_held_to_the_declared_ranges() {
+    let mut world = world_of(bus_with(|kind| {
+        reading_mut(kind, "rate").params[0].range = Some((int(0x100), int(0x1FF)));
+    }));
+    advance(&mut world, 5 * MS);
+    let window = |window: Value| vec![("window", window)];
+    let id = |id: i128| vec![("window", millis(10)), ("id", int(id))];
+    for args in [
+        window(amount(9_999_999, 0, "ns")),
+        window(amount(60_000_000_001, 0, "ns")),
+        window(amount(1, 0, "h")),
+        window(millis(0)),
+        window(amount(i128::MAX, 0, "h")),
+        window(amount(i128::MIN, 0, "h")),
+        id(0xFF),
+        id(0x200),
+    ] {
+        match aggregate(&world, "bus", "rate", &args) {
+            Ok(TwinAggregateReply::Rejected { detail }) => assert_pair(&detail),
+            other => panic!("{args:?} answered {other:?}"),
+        }
+    }
+    for args in [
+        window(millis(10)),
+        window(amount(1, 2, "s")),
+        window(amount(60, 0, "s")),
+        window(amount(1, 0, "min")),
+        id(0x100),
+        id(0x1FF),
+    ] {
+        assert_eq!(rate(&world, &args).0, basis(0, 0, 5 * MS), "{args:?}");
+    }
+}
+
+/// Arguments that do not fit, and a window that is not a time above 0 whatever the declared range
+/// says, are refused; a reading without primitives is `Unsupported`; a role the world does not have
+/// is the error of `invoke`. Catches each check left out, and a window of 0 answered as if it
+/// covered something.
 #[test]
 fn an_aggregate_that_does_not_fit_is_refused() {
-    let world = world_of(rig_bus_v1());
+    let world = world_of(bus_with(any_window));
     let window = || ("window", millis(10));
     for args in [
         vec![],
@@ -491,6 +544,7 @@ fn an_aggregate_that_does_not_fit_is_refused() {
         vec![("window", millis(0))],
         vec![("window", millis(-10))],
         vec![("window", amount(5, 1, "ns"))],
+        vec![("window", amount(i128::MAX, 0, "h"))],
     ] {
         match aggregate(&world, "bus", "rate", &args) {
             Ok(TwinAggregateReply::Rejected { detail }) => assert_pair(&detail),

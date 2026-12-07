@@ -1,7 +1,8 @@
 //! The twin's sessions and aggregate primitives as [`World::new`](crate::World::new) checks them
 //! (`hbs_sim.md`, "P3-C1" and section 4.6): the names they use against the type and the twin,
-//! and the types of their values. The type decoder looked at most of this already; a hand-built
-//! value that breaks it is `UnknownName` or `Mismatch` at its place.
+//! and the types of their values. The type decoder looked at all of this already
+//! (`hbs_catalog.md`, "P3-C1"); a hand-built value that breaks it is `UnknownName` or `Mismatch` at
+//! its place.
 
 use hbs_catalog::session::{Ends, Resides, Session, TwinAggregate, TwinSession, TwinSessionValue};
 use hbs_catalog::{DeviceType, Param, Reading, ReadingClass, Twin, TwinExpr};

@@ -268,7 +268,7 @@ impl Registry {
 2. 글이 이름이고 `twin.state`나 `twin.input`의 키이면 `TwinExpr::Var`이다.
 3. 그 밖에는 리터럴이고 `TwinExpr::Literal`이다.
 
-그래서 `set = { output = "on" }`의 `on`은 낱말이고, `value = "voltage"`의 `voltage`는 상태 변수다. 상태 변수의 이름을 잘못 쓴 글은 낱말로 읽힌다. 복호기는 식의 값이 필드나 변수의 타입에 맞는지 보지 않는다(10절).
+그래서 `set = { output = "on" }`의 `on`은 낱말이고, `value = "voltage"`의 `voltage`는 상태 변수다. 상태 변수의 이름을 잘못 쓴 글은 낱말로 읽힌다. 복호기는 식의 값이 필드나 변수의 타입에 맞는지 보지 않는다(10절. 쌍둥이 세션의 값만 본다, 「P3-C1」).
 
 - 상태 변수나 입력의 키 집합을 모르면(5.1절 원칙 3의 깨진 자리) 이름인 식은 2번에 들지 않아 리터럴의 낱말이다. 그때는 그 자리에 이미 진단이 있으므로 `value`는 `None`이다.
 - 인자 집합을 모르면(가리키는 동작이 없거나 그 표나 `param`이 깨졌다) `{p}`는 대어 보지 않고 `TwinExpr::Param`이다.
@@ -428,7 +428,7 @@ impl Registry {
 - 읽기에 단위가 있다. 낱말 값에는 없다.
 - 열거 낱말에 제품이 아는 뜻이 있다. `output`의 `unknown`은 제품에게 뜻이 없는 낱말이다(OD-44).
 - 쌍둥이가 파일이 말하지 않은 것을 모형으로 갖는다(트립, 전류 제한, 정격). 쌍둥이가 모든 동작과 읽기에 항목을 가진다.
-- 쌍둥이 식의 값, 리터럴, 조건의 값이 선언된 필드나 인자의 타입에 맞는다. 복호기는 이름과 꼴만 본다.
+- 쌍둥이 식의 값, 리터럴, 조건의 값이 선언된 필드나 인자의 타입에 맞는다. 복호기는 이름과 꼴만 본다. 예외는 쌍둥이 세션이 주는 값(`set`, `emit`, `fields`)과 집계 원시다: 그 타입은 복호기가 본다(「P3-C1」의 「쌍둥이」).
 - `safe.verb`의 동작이 인자를 받지 않는다, 또는 그 효과 등급이 `de_energize`다. 복호기는 그 동작이 있는지만 본다.
 - 손으로 지은 `DeviceType`이 3절의 불변식을 지킨다. 필드는 공개다.
 - `types()`의 순서에 뜻이 있다. 그것은 `new`에 준 순서일 뿐이다.
@@ -2187,7 +2187,7 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 | `aggregate` | 표 | 아니오 | `{ of, over }`, 둘 다 필수인 이름(`key-missing`, `name-invalid`, 그 밖의 키는 `key-unknown`). 아래 「집계」 |
 | `sensitive` | 참거짓 | 아니오 | 참이면 민감한 읽기(ADR 0062). 다른 꼴은 `value-type`. 없으면 거짓 |
 
-- **집계**(`aggregate-invalid`). 집계 읽기는 레벨이다(`class = "level"`, 아니면 `aggregate` 키에 `aggregate-invalid`이고 그 안을 더 보지 않는다). 파생 읽기의 `from`, `extract`와 함께면 `key-conflict`다. `of`는 이 타입의 읽기(`member-unknown`)이고 사건 읽기이며 파생이 아니다(아니면 `of` 값에 `aggregate-invalid`). `over`는 이 읽기의 인자(`param-unknown`)이고 그 타입이 `duration`이다(아니면 `over` 값에 `aggregate-invalid`). 집계 읽기의 인자에는 `filter`를 쓸 수 있고 그 값은 `of` 읽기의 필드다(`field-unknown`). 필드는 16.5절의 꼴 그대로다(`count`는 `int`, 틈은 시간, 최소와 최대는 사건 필드의 타입이라는 맞춤은 쌍둥이의 원시가 본다).
+- **집계**(`aggregate-invalid`). 집계 읽기는 레벨이다(`class = "level"`, 아니면 `aggregate` 키에 `aggregate-invalid`이고 그 안을 더 보지 않는다). 파생 읽기의 `from`, `extract`와 함께면 `key-conflict`다. `of`는 이 타입의 읽기(`member-unknown`)이고 사건 읽기이며 파생이 아니다(아니면 `of` 값에 `aggregate-invalid`). `over`는 이 읽기의 인자(`param-unknown`)이고 그 타입이 `duration`이다(아니면 `over` 값에 `aggregate-invalid`). 집계 읽기의 인자에는 `filter`를 쓸 수 있고 그 값은 `of` 읽기의 필드다(`field-unknown`). 그 인자의 타입은 그 사건 필드의 타입이다(열거끼리는 낱말 목록이 달라도 받는다). 다르면 `filter` 값에 `aggregate-invalid`다: 타입이 다른 값은 같을 수 없어 언제나 0개로 센다. 쌍둥이가 없는 타입(`twin = "none"`)도 같다. 필드는 16.5절의 꼴 그대로다(`count`는 `int`, 틈은 시간, 최소와 최대는 사건 필드의 타입이라는 맞춤은 쌍둥이의 원시가 본다).
 - 집계 읽기의 답(전송의 `basis`)과 판정 규칙(잃은 표본, 덮지 못한 구간은 판정 불가)은 P3-C2와 엔진(P3-N2)의 것이다.
 
 **스트림**(16.5절의 스트림 표에 더함): `max_rate`(문자열, 선택). 4.3절의 시간과 같은 표로 읽는 양이고 차원은 진동수다(`dimension-mismatch`). 0이면 `value-type`. 계획의 `capture-lines-exceeded`가 쓴다.
@@ -2211,6 +2211,7 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 | `emit` | 표 | 틱마다 내는 사건(16.6절의 `emit`) |
 | `fields` | 표 | 세션의 필드(`twin-name-unknown`)마다 식(16.6절) 또는 `{ count = "ticks" }`(시작 뒤의 틱 수. 다른 낱말은 `value-type`) |
 
+- **값의 타입**(P3-N2K). `set`, `emit`, `fields`가 주는 값은 그 자리(상태 변수, 사건 필드, 세션 필드)에 맞는다. 맞음은 세계가 보는 것과 같다(`hbs_sim.md` 4.2절과 4.6절의 「식의 맞음」): `set`에는 표(`<표>[<식>]`)를 쓸 수 없고, 틱 수의 필드는 `int`다. 맞지 않으면 그 값에 `value-type`이다. 낱말 변수는 어느 열거 자리에도 맞는다(그 낱말이 목록 안인지는 읽을 때 본다). 지적이 있는 쌍둥이 세션은 보지 않고, 복호되지 않은 세션, 읽기, 변수, 표에 대어 보지 않는다(원칙 3).
 - 세션 식의 `{p}`는 그 세션의 인자다. `secret` 인자는 쌍둥이의 식에 쓸 수 없다(`twin-name-unknown`, 동작의 `{p}`도 같다: 시뮬레이션은 비밀의 값을 모른다, ADR 0062 결정 8).
 - 쌍둥이 선언이 없는 세션은 시뮬레이션할 수 없다(사전 점검, `hbs_plan.md`의 「P3-C1」).
 - **완전성**(16.9절에 더함). 쌍둥이가 `resides = "device"`인 세션을 선언하면 그 `stopped_by` 동작의 `[twin.verb.<동작>]`도 있어야 한다. 없으면 `twin-incomplete`(범위는 `twin` 키).
@@ -2220,10 +2221,10 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 | 낱말 | `field` | 필드의 타입 | 값 |
 |---|---|---|---|
 | `count` | 없음(`key-unknown`) | `int` | 창 안의 항목 수 |
-| `min`, `max` | 필수(`of` 읽기의 필드, `twin-name-unknown`) | 그 사건 필드의 타입 | 그 필드를 가진 창 안 항목의 최소, 최대. 없으면 값이 없다 |
-| `max_gap` | 없음 | 시간 | 창의 시작, 항목들, 창의 끝 사이의 가장 긴 틈 |
+| `min`, `max` | 필수(`of` 읽기의 필드, `twin-name-unknown`) | 그 사건 필드의 타입이고, 정수나 양 | 그 필드를 가진 창 안 항목의 최소, 최대. 없으면 값이 없다 |
+| `max_gap` | 없음 | 시간. 그 단위는 ns의 정수배인 시간을 늘 정확히 나타낸다(`min`, `h`는 아니다) | 창의 시작, 항목들, 창의 끝 사이의 가장 긴 틈 |
 
-- 다른 낱말, 맞지 않는 타입은 `value-type`이다. 집계 읽기가 아닌 읽기의 `fields`에 이 꼴을 쓰면 `value-type`이다(지금처럼 식이 아니다).
+- 다른 낱말, 맞지 않는 타입과 단위는 `aggregate` 값에 `value-type`이다. 단위는 배율로 본다(팩의 단위도 같다). 정확하지 않은 단위는 실행 중에 그 집계의 답 전체를 오류로 만든다(`hbs_sim.md`의 「집계 원시의 뜻」). 집계 읽기가 아닌 읽기의 `fields`에 이 꼴을 쓰면 `value-type`이다(지금처럼 식이 아니다).
 - 뜻(창, 거르기, 한도 있는 이력, 근거)은 [hbs_sim.md](hbs_sim.md)의 「P3-C1」이다.
 
 ### 이름 참조 (16.10절에 더함)
@@ -2234,7 +2235,7 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 | 세션의 `stopped_by` | 이 타입의 동작, 그리고 「멈추는 동작」의 규칙 | `member-unknown`, `session-stop-unfit` |
 | 읽기의 `aggregate.of` | 이 타입의 파생이 아닌 사건 읽기 | `member-unknown`, `aggregate-invalid` |
 | 읽기의 `aggregate.over` | 그 읽기의 `duration` 인자 | `param-unknown`, `aggregate-invalid` |
-| 집계 읽기의 인자의 `filter` | `of` 읽기의 필드 | `field-unknown` |
+| 집계 읽기의 인자의 `filter` | `of` 읽기의 필드, 그리고 인자와 같은 타입 | `field-unknown`, `aggregate-invalid` |
 | 쌍둥이의 `session` 키 | 이 타입의 세션 | `twin-name-unknown` |
 | 쌍둥이 세션의 `{p}`, `fields`의 키 | 그 세션의 `secret`이 아닌 인자, 그 세션의 필드 | `twin-name-unknown` |
 | 쌍둥이 집계의 `field` | `of` 읽기의 필드 | `twin-name-unknown` |
@@ -2244,7 +2245,7 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 | 이름 | 층 | 무엇 | 범위 |
 |---|---|---|---|
 | `session-stop-unfit` | `binding` | 「멈추는 동작」의 규칙을 어긴 세션 | `resides` 값(멈추는 동작이 없는 device 세션) 또는 `stopped_by` 값 |
-| `aggregate-invalid` | `binding` | 레벨이 아닌 집계 읽기, 사건이 아니거나 파생인 `of`, `duration`이 아닌 `over` | `aggregate` 키, 또는 `of`·`over` 값 |
+| `aggregate-invalid` | `binding` | 레벨이 아닌 집계 읽기, 사건이 아니거나 파생인 `of`, `duration`이 아닌 `over`, 인자와 사건 필드의 타입이 다른 `filter` | `aggregate` 키, 또는 `of`·`over`·`filter` 값 |
 
 - 모두 심각도 `error`다. 그 밖의 지적은 1단계와 계약 24의 종류를 같은 뜻으로 쓴다(`key-unknown`, `key-missing`, `key-conflict`, `value-type`, `dimension-mismatch`, `member-duplicate`, `member-unknown`, `param-unknown`, `field-unknown`, `twin-name-unknown`, `twin-incomplete`).
 - 5.1절의 원칙 3(깨진 자리에 대어 보지 않는다)이 그대로다. 예: 레벨이 아닌 집계 읽기는 `aggregate` 키의 지적 하나이고 `of`, `over`를 보지 않는다.
@@ -2260,7 +2261,7 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 | 파일 | 판 | 무엇 |
 |---|---|---|
 | `fixtures/s15/session/pack/pack.toml`, `pack/types/bus.type.toml` | 매니페스트 0.1.0, `type = "rig.bus@1"` | 모든 새 키: 세션 셋(`periodic`: adapter·until_stop·`update`·필드, `burst`: adapter·self, `profile`: device·self·`stopped_by`·표 인자·아티팩트), 집계 읽기 `rate`(`filter`, 필드 셋), 동작 `dump`의 아티팩트, `secret` 인자, 민감한 읽기 `seed`, 스트림의 `max_rate`, 쌍둥이 세션 둘과 집계 원시 셋. 시험의 `tree_of`가 읽는 좁은 꼴이다(19.1절) |
-| `fixtures/s15/session/pack/decl.cases` | 첫 줄 `hbs-session-decl 1` | 그 파일을 한 자리 바꾼 사례 마흔여섯과 받는 사례 하나: 종류, 층, 자리(키 경로). 꼴은 파일 머리의 주석이다 |
+| `fixtures/s15/session/pack/decl.cases` | 첫 줄 `hbs-session-decl 1` | 그 파일을 한 자리 바꾼 사례 쉰다섯(P3-N2K가 아홉을 더했다)과 받는 사례 하나: 종류, 층, 자리(키 경로). 꼴은 파일 머리의 주석이다 |
 
 - P3-C1의 시험(`tests/session_stage`): `the_decoder_of_this_stage_refuses_only_the_new_forms`(지금 복호기는 값을 내지 않고, 지적은 모두 새 꼴의 `key-unknown`·`value-type`이며 새 꼴마다 하나 이상), `the_hand_cases_edit_the_file_once_and_name_written_places`(사례의 바꿈이 한 자리, 종류와 층의 짝, 자리의 끝 키가 바뀐 글에 있음), `the_decoder_of_the_declarations_is_a_skeleton`, `the_words_and_bounds_are_the_contracts`.
 - P3-N1의 시험: `decl.cases`의 사례마다 그 지적(종류, 층, 범위가 가리키는 키)이 나오고 받는 사례는 `ResourceDecls`의 손 값과 같다. `tests/properties`의 키 목록과 값의 불변식에 이 절의 규칙이 든다. `tests/session_stage`는 그 시험으로 바뀐다.
@@ -2284,7 +2285,16 @@ P3-C1 뒤의 단계(복호기가 새 키를 모르던 때)는 끝났다. 한 것
 - **멤버 명령.** 세션은 `member_commands`의 끝(읽기 뒤)에 `CommandKind::Member { reading: false }`로 선다: 효과는 선언한 등급 하나, `needs_groups`는 세션의 그룹, 출력은 세션의 필드(출처와 레벨). 그래서 검색(23.7절)이 세션의 이름, 제목, 도움말을 본다. 새 갈래를 더하지 않은 까닭: `CommandKind`는 `#[non_exhaustive]`라 다른 크레이트의 와일드카드 갈래가 새 갈래를 말없이 받는다. 같은 `Member` 꼴이면 세션을 동작과 같이 보인다.
 - **키워드 표.** 25절의 `update` 줄과 `KEYWORD_ENTRIES`(34줄), `keyword_entry`의 갈래, 영어 글 「Update」 / 「Change the declared arguments of a running session. It is not stopped and started again.」. `hbs_script::Keyword::Update`와 `hbs_workspace`의 작성 목록 짝이 같은 변경이다.
 - **고정물.** `fixtures::{TEXT_RIG_BUS, rig_bus_resources, rig_bus_v1, registry_rig_bus}`: 손 타입 파일, 그 선언과 타입의 손 값(구조체 글자), 그 타입 하나와 제품 단위의 레지스트리(`hbs_plan`의 시험이 `uses rig.bus bus`를 묶는다).
-- **시험.** `tests/session_decl`(`tests/session_stage`를 바꿈): `every_case_gives_its_findings`(사례 마흔일곱마다 종류, 층, 키 경로가 가리키는 자리, 그리고 그 밖의 지적 없음), `the_accepted_file_is_the_hand_type`(받는 사례가 `rig_bus_v1`, `rig_bus_resources`이고 `decode_resources`가 같은 값), `a_session_is_a_member_command`, `the_words_and_bounds_are_the_contracts`. `tests/keywords`는 34개를 설계 6.2의 목록 그대로 견준다(`update` 빼기를 지웠다). `tests/kind`의 표에 두 종류.
+- **시험.** `tests/session_decl`(`tests/session_stage`를 바꿈): `every_case_gives_its_findings`(사례마다 종류, 층, 키 경로가 가리키는 자리, 그리고 그 밖의 지적 없음), `the_accepted_file_is_the_hand_type`(받는 사례가 `rig_bus_v1`, `rig_bus_resources`이고 `decode_resources`가 같은 값), `a_session_is_a_member_command`, `the_words_and_bounds_are_the_contracts`. `tests/keywords`는 34개를 설계 6.2의 목록 그대로 견준다(`update` 빼기를 지웠다). `tests/kind`의 표에 두 종류.
+
+### P3-N2K (계약 변경)
+
+세계를 짓는 `hbs_sim`만 거부하던 세션과 집계의 선언을 복호기가 팩의 진단으로 거부한다. 앞에는 그런 팩이 정적 검사를 지나고, 시뮬레이션이 세계를 짓지 못하거나 집계가 오류가 되었다.
+
+- **더한 거부.** 위 「집계」의 `filter`의 타입, 「집계 원시」의 `min`·`max`의 타입과 `max_gap`의 단위, 「쌍둥이」의 세션이 주는 값의 타입. 새 종류는 없다(`aggregate-invalid`, `value-type`).
+- **더하지 않은 것.** 세션 밖의 쌍둥이(변수, 표, 정격, 동작, 읽기, 규칙)의 값의 타입은 앞처럼 `hbs_sim`이 본다(10절, 15절 13행).
+- **코드.** `session_decl`(`filter_rule`, `aggregate_rule`), `twin_fit`(쌍둥이 세션이 주는 값).
+- **시험.** `decl.cases`의 새 사례 아홉. `tests/session_decl`: `what_a_twin_session_gives_has_the_type_of_its_place`(식의 꼴마다 맞음과 어긋남), `a_type_that_did_not_decode_is_not_held_against`, `a_filter_has_the_type_of_the_events_field`, `min_and_max_take_an_integer_or_a_quantity`, `the_unit_of_max_gap_holds_every_nanosecond`(제품 단위와 팩 단위). `tests/properties`의 값의 불변식.
 
 ## 꾸러미 UXR-L3: 지적의 두 언어
 

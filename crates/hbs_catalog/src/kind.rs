@@ -98,7 +98,8 @@ pub enum CatalogKind {
     /// group, not `de_energize` for every role, or with a parameter.
     SessionStopUnfit,
     /// An aggregate reading that is not a level, whose `of` is not an event reading of the type
-    /// that is not derived, or whose `over` is not a duration parameter.
+    /// that is not derived, whose `over` is not a duration parameter, or whose `filter` holds a
+    /// parameter against an event field of another type.
     AggregateInvalid,
 }
 

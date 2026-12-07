@@ -291,7 +291,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 37개, 16,654줄(꾸러미 P3-N1에서 다시 셈) |
+| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 38개, 17,064줄(꾸러미 P3-N2K에서 다시 셈) |
 
 ### 의존
 
@@ -311,7 +311,8 @@ flowchart TD
 | `members.rs` | `[verb.<v>]`, `[reading.<r>]`, `[stream.<s>]`의 복호. 뿌리와 그룹 안 | (내부) | 4.2, 16.5, 26.3 |
 | `safe.rs` | `safe` 키의 세 꼴(`{ verb, confirm }`, `"none"`, 역할이 고르는 위치) | (내부) | 4.2, 16.5 |
 | `twin.rs` | 데이터 쌍둥이의 복호. 여기서는 기술만 하고 실행은 `hbs_sim`이 한다 | (내부) | 4.2, 4.4, 16.5, 16.6 |
-| `session_decl.rs` | 3단계 선언의 복호(꾸러미 P3-N1): 세션 표, 집계 `aggregate`, `artifacts`, 표 인자의 `columns`, `max_rate`, 쌍둥이의 세션과 집계 원시, 그리고 파일 전체를 보는 규칙(멈추는 동작, 집계 필드의 타입, 쌍둥이 완전성의 멈추는 동작) | (내부) | 「P3-C1」 |
+| `session_decl.rs` | 3단계 선언의 복호(꾸러미 P3-N1): 세션 표, 집계 `aggregate`, `artifacts`, 표 인자의 `columns`, `max_rate`, 쌍둥이의 세션과 집계 원시, 그리고 파일 전체를 보는 규칙(멈추는 동작, 집계의 거르기와 필드의 타입, 쌍둥이 완전성의 멈추는 동작) | (내부) | 「P3-C1」 |
+| `twin_fit.rs` | 쌍둥이 세션이 주는 값(`set`, `emit`, `fields`)이 그 자리의 타입에 맞는지(꾸러미 P3-N2K). 규칙은 `hbs_sim`의 `World::new`와 같다 | (내부) `SessionFit` | 「P3-C1」 |
 | `forms.rs` | 타입 파일의 낱말과 값의 꼴. 매개변수 타입 낱말, 선언된 타입으로 읽는 값, 범위의 문법을 공개한다 | `read_type_word`, `read_typed_value`, `read_setting_value`, `read_typed_range`, `hbt_value` | 4.3, 16.4, 27 |
 | `extract.rs` | 파생 읽기의 추출기 `number`. 계획기는 패턴을 검사하고 엔진은 값을 뽑는다. 규칙은 이 함수 하나다 | `extract::NumberPattern`(`parse`, `extract`), `extract::number_source`, `extract::number_value` | 16.4.1 |
 | `rules.rs` | 3단계 안전 관문이 타입에 거는 규칙 둘. 그 규칙을 지키는 자리가 모두 이 함수를 부른다 | `safe_verb_faults`, `release_faults`, `SafeVerbFault`, `ReleaseFault` | 26.1, 26.2 |
@@ -354,7 +355,7 @@ flowchart TD
 | `std_files/`, `std_types/`, `std_decode/`, `std_limit/`, `safe_lookup/`, `protects/`, `twin_cases/`, `twin_complete/`, `extract/`, `grammar/`, `gate_rules/`, `device_type/` | std 팩의 바이트와 타입, 안전 상태 고르기, 그룹의 보호, 쌍둥이 읽기의 갈래, 추출기 `number`, 공개 문법, 안전 관문 규칙, 멤버 찾기 |
 | `registry/`, `build/`, `packs/`, `commands/`, `search/`, `search_rules/`, `keywords/`, `pack_fixtures/`, `demo_pack/`, `vendor_contract/` | 레지스트리의 짓기, 팩과 고정, 멤버 명령과 그룹 명령, 검색, 키워드 항목, 계약 26의 손 값, `demo` 팩, 벤더 색인 |
 | `csv_map/` | CSV 대응표 판 1과 판 2의 해석과 거부(꾸러미 CSVD), 판 3의 `[roles]`(꾸러미 REV-CSV1) |
-| `session_decl/` | 3단계의 타입 파일 선언(꾸러미 P3-N1): `decl.cases`의 사례마다 지적의 종류, 층, 자리, 받는 사례가 손 타입과 손 선언, 세션의 멤버 명령, 낱말과 상한 |
+| `session_decl/` | 3단계의 타입 파일 선언(꾸러미 P3-N1): `decl.cases`의 사례마다 지적의 종류, 층, 자리, 받는 사례가 손 타입과 손 선언, 세션의 멤버 명령, 낱말과 상한, 거르기·집계·쌍둥이 세션의 값의 타입(꾸러미 P3-N2K) |
 | `builders/`, `support/` | 빌더와 도우미 |
 
 - fixture 폴더: `fixtures/s1/types/`, `fixtures/s1/digests/`, `fixtures/s2/demo/`, `fixtures/s2/digests/`, `fixtures/s3/catalog/`, `fixtures/s3/digests/`, `fixtures/s4/frozen-product/`, `fixtures/s7/csv/`, `fixtures/s9/twin/`, `fixtures/s13/slot/csv/`, 제품 팩 `packs/std/`.
@@ -734,7 +735,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_sim` | 순수, 다섯째 층 | 없음(`hbs-sim.exe`는 [`hbs_simhost`](io.md#hbs_simhost)) | [hbs_sim.md](../../interfaces/hbs_sim.md)(계약 44, 24의 순수 몫: 1~16절, 28절) | 쌍둥이 해석기, DUT 규칙, 가상 시간 | 14개, 3,944줄(계약 변경 P3-C1에서 다시 셈) |
+| `crates/hbs_sim` | 순수, 다섯째 층 | 없음(`hbs-sim.exe`는 [`hbs_simhost`](io.md#hbs_simhost)) | [hbs_sim.md](../../interfaces/hbs_sim.md)(계약 44, 24의 순수 몫: 1~16절, 28절) | 쌍둥이 해석기, DUT 규칙, 가상 시간 | 18개, 5,175줄(꾸러미 P3-N2K에서 다시 셈) |
 
 ### 의존
 
@@ -750,9 +751,13 @@ flowchart TD
 | `world/faults.rs` | 검사한 결함 값과 역할·멤버마다의 호출 수. 살아 있는 모델과 따로 센다 | (내부) `Faults`, `CheckedFault` | 28.7 |
 | `setup.rs` | 세계를 짓는 재료를 `World::new`가 한 번 검사한다: 쌍둥이와 모델 규칙의 모든 이름과 값을 타입에 대 본다. 지은 뒤에는 바뀌지 않는다 | (내부) `Setup`, `build` | 4, 4.6 |
 | `run.rs` | 호출과 시계가 세계에서 바꾸는 것: 변수와 식의 값, 읽기, 동작, 규칙의 상태, 시각 정하기, 블록, 다음 바뀜 시각. 실패한 호출은 세계를 그대로 둔다 | (내부) `Live`, `RoleState`, `Block` | 3, 5.3~5.5, 6.1~6.4, 8 |
-| `session.rs` | 쌍둥이의 세션과 집계 원시(계약 변경 P3-C1, ADR 0061): 답의 자료와 `World`의 세션·집계 호출. 호출은 골격(`NotInThisStage`)이고 본문은 P3-N2 | `session::SessionHandle`, `TwinSessionReply`, `TwinBasis`, `TwinAggregateReply`, `SessionError`, `World::session_start`, `session_update`, `session_read`, `session_stop`, `aggregate` | 「P3-C1」 |
+| `session.rs` | 쌍둥이의 세션과 집계 원시(계약 변경 P3-C1, ADR 0061): 답의 자료와 이력의 상한 | `session::SessionHandle`, `TwinSessionReply`, `TwinBasis`, `TwinAggregateReply`, `SessionError`, `MAX_AGGREGATE_ITEMS` | 「P3-C1」 |
+| `session/check.rs` | 쌍둥이 세션과 집계 원시를 `World::new`가 타입에 대 본다 | (내부) `SessionSetup`, `AggregateSetup` | 「P3-C1」 |
+| `session/live.rs` | 도는 세션: 핸들과 상태, 틱, 스스로 끝남, 필드의 값 | (내부) `Sessions`, `Running` | 「P3-C1」 |
+| `session/aggregate.rs` | 사건의 한도 있는 이력과 집계 원시 넷 | (내부) `History` | 「P3-C1」 |
+| `world/sessions.rs` | `World`의 세션과 집계 호출 | `World::session_start`, `session_update`, `session_read`, `session_stop`, `aggregate` | 「P3-C1」 |
 | `answer.rs` | 모델의 응답 규칙: 쌍둥이가 한 호출이 잡아 두는 답, 답의 시각에 적용하기, 세계가 바뀌어 버리는 기다리는 답 | (내부) `MAX_PENDING_ANSWERS` | 6.5 |
-| `arguments.rs` | 호출의 인자가 멤버의 선언에 맞는지, 동작의 인자가 쌍둥이 정격 안인지. 맞지 않으면 거부하고 기본값으로 채우지 않는다 | (내부) `refusal`, `rating_refusal` | 5.2, 5.5 |
+| `arguments.rs` | 호출의 인자가 멤버의 선언에 맞는지, 세션과 집계의 인자가 선언된 범위 안인지, 동작의 인자가 쌍둥이 정격 안인지. 맞지 않으면 거부하고 기본값으로 채우지 않는다 | (내부) `refusal`, `range_refusal`, `rating_refusal` | 5.2, 5.5 |
 | `condition.rs` | 쌍둥이 읽기, 쌍둥이 규칙, 모델 규칙의 조건: 왼쪽이 받는 시험과 값의 통과 | (내부) `Kind`, `Test`, `written` | 7.1~7.3 |
 | `expr.rs` | 쌍둥이의 식: 읽는 이름을 먼저 풀고 자리에 맞는지 본다 | (내부) `Expr`, `resolve`, `fits` | 4.2, 4.6 |
 | `event.rs` | 호출의 답 밖에 세계가 주는 것: 쌍둥이가 낸 사건, 시뮬레이션의 역할 열기가 보고하는 것 | `TwinEvent`, `TwinOpened`, (내부) `MAX_PENDING_EVENTS` | 2.1, 3.1 |
@@ -782,7 +787,7 @@ flowchart TD
 | `start/`, `timing/`, `answers/`, `refusals/`, `hand_built/`, `premises/`, `scenarios/` | 13절 기준 표(시작, 규칙의 시간, `Done`이 아닌 답, 거부와 고를 수 없는 시각), 기준 표가 보이지 않는 동작, fixture의 전제, 1단계 시나리오의 호출 |
 | `world_e/`, `premises_s2/`, `twin_calls/`, `twin_forms/`, `conditions_s2/`, `model_texts/`, `events/`, `pulse/`, `ratings/`, `rating_reply/`, `tables/`, `next_change/` | 계약 24의 세계 `E`와 한 역할 세계: 호출, 쌍둥이 꼴, 조건, 모델 글, 사건, 블록, 정격, 표, 다음 바뀜 시각 |
 | `answer_rules/`, `reading_cases/`, `demo_twin/`, `shipped_supply/` | 응답 규칙, 읽기의 더한 갈래, `demo` 쌍둥이 표, 이 빌드가 싣는 std supply |
-| `session_skeleton/` | 쌍둥이의 세션과 집계(계약 변경 P3-C1): 호출의 골격, 손 시간선 `fixtures/s15/session/twin/session.timeline`의 규칙. P3-N2가 시간선의 시험으로 바꾼다 |
+| `sessions/` | 쌍둥이의 세션과 집계(꾸러미 P3-N2T): 손 시간선 `fixtures/s15/session/twin/session.timeline`, 세션과 집계의 문장, `World::new`의 거부, 성질 |
 | `faults/` | 결함 계획의 검사, 정확한 호출 수, 호스트와 무관한 결함 |
 | `activations/`, `settling/`, `properties/`(파일 둘) | 한 번의 `advance`와 한 시각의 정하기의 상한, 세계의 성질 |
 | `support/`, `support_s2/` | 기준 표의 세계와 도우미 |

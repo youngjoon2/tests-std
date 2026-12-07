@@ -16,7 +16,8 @@ use crate::declared::{Class, Declared, Lookup, SafeForm, Written, members};
 use crate::findings::{Findings, slots, written};
 use crate::kind::CatalogKind;
 use crate::model::{
-    DeviceType, GroupProtection, Protects, Reading, SafeDecl, Stream, Verb, WatchdogArmed,
+    DeviceType, GroupProtection, Protects, Reading, SafeDecl, Stream, TwinTable, TwinVar, Verb,
+    WatchdogArmed,
 };
 use crate::rules::safe_verb_faults;
 
@@ -57,6 +58,10 @@ pub(crate) fn decode_type_of_pack(
         resources: crate::session::ResourceDecls::none(),
         stops: Vec::new(),
         aggregate_checks: Vec::new(),
+        filter_checks: Vec::new(),
+        session_fits: Vec::new(),
+        twin_vars: Vec::new(),
+        twin_tables: Vec::new(),
     };
     let value = decoder.root(&tree.root);
     let diagnostics = decoder.findings.into_diagnostics();
@@ -93,6 +98,14 @@ pub(crate) struct Decoder<'d, 't> {
     pub(crate) stops: Vec<crate::session_decl::StopCheck>,
     /// The fields of the twin's aggregates, held once every reading is decoded.
     pub(crate) aggregate_checks: Vec<crate::session_decl::AggregateCheck>,
+    /// The filters of the aggregate readings, held once every reading is decoded.
+    pub(crate) filter_checks: Vec<crate::session_decl::FilterCheck>,
+    /// What the twin's sessions give to their places, held once the file is decoded.
+    pub(crate) session_fits: Vec<crate::twin_fit::SessionFit>,
+    /// The state variables and inputs of the twin, and its tables, as decoded: empty where a part
+    /// has a finding.
+    pub(crate) twin_vars: Vec<TwinVar>,
+    pub(crate) twin_tables: Vec<TwinTable>,
 }
 
 /// The keys of the root table, in the order of the table of keys (`session`: contract change
@@ -227,13 +240,15 @@ impl Decoder<'_, '_> {
             .findings
             .required(root, twin, 12, "twin")
             .and_then(|entry| self.twin(&entry.value));
-        // The twin's aggregates are decoded with the twin: their types are held now.
+        // The twin's aggregates and sessions are decoded with the twin: their types are held now.
         let decoded: Vec<&Reading> = readings
             .iter()
             .flatten()
             .chain(groups.iter().flat_map(|groups| &groups.readings))
             .collect();
+        self.filter_rule(&decoded);
         self.aggregate_rule(&decoded);
+        self.session_fit_rule(&decoded);
         self.pairs();
         if let Some(entry) = twin_entry(root) {
             self.twin_complete(entry);

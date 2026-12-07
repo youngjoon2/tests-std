@@ -34,7 +34,7 @@ impl World {
         if let Some(detail) = session_refusal(session, params, &entry.uses, args) {
             return Ok(TwinSessionReply::Rejected { detail });
         }
-        if let Some(detail) = range_refusal(params, args)? {
+        if let Some(detail) = range_refusal(params, args) {
             return Ok(TwinSessionReply::Rejected { detail });
         }
         let now = live.now;
@@ -110,7 +110,7 @@ impl World {
         if let Some(detail) = update_refusal(entry, args) {
             return Ok(TwinSessionReply::Rejected { detail });
         }
-        if let Some(detail) = range_refusal(&entry.declared.params, args)? {
+        if let Some(detail) = range_refusal(&entry.declared.params, args) {
             return Ok(TwinSessionReply::Rejected { detail });
         }
         let mut changed = running.clone();
@@ -181,7 +181,8 @@ impl World {
     /// twin produced in the window the reading's `over` argument gives, up to now. The basis
     /// says what the answer covers; an answer that covers less than its window says so in
     /// `from`. `Unsupported` for a reading the twin gives no primitives for; `Rejected` for
-    /// arguments that do not fit, and for a window that is not a time above zero.
+    /// arguments that do not fit what the reading declares, their ranges included, and for a
+    /// window that is not a time above zero.
     pub fn aggregate(
         &self,
         role: &Name,
@@ -193,7 +194,11 @@ impl World {
             return Ok(TwinAggregateReply::Unsupported);
         };
         let over = std::slice::from_ref(&entry.over);
-        if let Some(detail) = refusal(reading, &entry.declared.params, over, args) {
+        let params = &entry.declared.params;
+        if let Some(detail) = refusal(reading, params, over, args) {
+            return Ok(TwinAggregateReply::Rejected { detail });
+        }
+        if let Some(detail) = range_refusal(params, args) {
             return Ok(TwinAggregateReply::Rejected { detail });
         }
         let window = args
