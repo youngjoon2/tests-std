@@ -206,3 +206,11 @@ ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, �
 - **`StoreDetail`.** `LocalizedText`를 감싼 값이다: `new`, `text`, `text_in(lang)`. `Display`는 영어 글이고 앞의 `String`과 같은 바이트다. `Conflict`와 `WriteBusy`의 `detail`도 `StoreDetail`이다. JSON 해석기의 글은 그 안에서 `Parser raw text: ` / `해석기 원문: ` 뒤에 서고, 부호화 실패의 글은 `JSON could not be written · Raw text: <글>` / `JSON 글을 쓰지 못함 · 원문: <글>`이다. 표지는 모두 선언(`RawSource`)에서 읽는다(꾸러미 UXR-L3. 앞에는 글 리터럴에 쳤고 영어의 이름 없는 표지가 소문자 `raw text`였다). 신뢰 기록의 모르는 팩 자리는 `unknown pack location <글>` / `알 수 없는 팩 자리: <글>`이다(용어집 7.3절, UXR-L3. 앞에는 `unknown pack place`).
 - **`message_in`.** 시스템의 글은 `OS raw text: ` / `운영체제 원문: ` 뒤에 그대로 선다: `Io`(`<파일> · OS raw text: <글>`), `Save`의 실패 걸음과 남은 임시 파일, 응용 프로그램 폴더 조회(`App folder · <코드> · OS raw text: <글>`). `Malformed`, `Conflict`, `WriteBusy`는 `<파일> · <StoreDetail의 그 언어 글>`이고 `Format`은 `<파일> · <detail>`이다. `hbs_cli`는 같은 갈래를 자기 꼴(`machine_error_in`)로 보인다.
 - **시험.** `tests/storage/words.rs`: `format_errors_of_a_broken_store_file_are_said_in_each_language`, `lock_conflict_and_system_errors_are_said_in_each_language`. `tests/contract`의 `store_errors_are_worded_in_the_language_asked_for`는 새 표지를, `tests/storage`와 `tests/storage/malformed`의 깨진 파일 시험은 `Malformed`를 본다.
+
+## 꾸러미 UXR-W3I · 허가 하나 지우기 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 I)
+
+- **`write::revoke_permit(&StoreRoot, &Name) -> Result<Option<Vec<Permit>>, StoreError>`.** 엔진 호스트의 `permit.manage` `revoke`가 쓴다(`hbs_cli.md`의 「꾸러미 UXR-W3I」). 허가 파일 하나만 다룬다: `read_permits`처럼 writer를 열지 않으므로 다른 네 파일을 읽거나 쓰지 않고, 그 결함이 거두기를 막지 않는다.
+  - 그 id의 허가 하나를 파일에서 지우고 남은 허가를 파일의 차례로 준다(`Some`). 다른 허가는 값 그대로 남는다. 만료된 허가도 거둘 수 있고, 발급(`issue_permit`)과 달리 만료된 허가를 함께 지우지 않는다.
+  - 파일에 없는 id는 `Ok(None)`이다. 먼저 읽어서 찾으므로 그때는 아무것도 쓰지 않는다: 폴더, 쓰기 잠금 파일, 저장 모두 없다. 읽은 뒤 쓰기 차례를 잡기 전에 그 id가 없어졌으면 충돌 오류(`Conflict`)이고 같은 바이트로 다시 저장하지 않는다.
+  - 파일을 읽지 못하거나 쓰지 못하면 그 오류다(4절). 빈 목록이나 `None`으로 바꾸지 않는다.
+- **시험.** `storage::revoking_a_permit_removes_that_one_and_writes_nothing_else`: 허가 셋 가운데 만료된 가운데 것을 거두면 답과 파일이 나머지 둘을 차례대로 지니고, 다른 네 손 파일의 바이트가 그대로이며, 없는 id는 `None`이고 허가 파일의 바이트가 그대로다(저장소 폴더가 없으면 만들지 않는다).

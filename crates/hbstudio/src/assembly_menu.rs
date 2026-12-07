@@ -380,6 +380,10 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(crate::COMMAND_BENCH_PERMIT),
             ),
             (
+                UiPhrase::new("Unattended permits", "무인 실행 허가 목록"),
+                MenuTarget::Command(super::w3i::PERMITS),
+            ),
+            (
                 UiPhrase::new("Reread energization ledger", "통전 기록부 다시 읽기"),
                 MenuTarget::Command(LEDGER_READ),
             ),

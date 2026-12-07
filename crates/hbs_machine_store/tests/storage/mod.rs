@@ -210,6 +210,64 @@ fn the_permits_are_read_from_their_file_alone_and_nothing_is_written() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// `revoke_permit` (package UXR-W3I, ADR 0072 decision 1): of three permits (the hand one, an
+/// expired one, a third) the expired middle one is revoked; the answer and the file hold the
+/// other two in their order with every value as it was, `read_permit` no longer finds it, and
+/// the other four hand files keep their bytes. An id the file does not hold is `None` and writes
+/// nothing: the permit file's bytes stay, and with no store folder none is made. Slips it
+/// catches: removing every permit or the wrong one, pruning the expired ones as issuing does,
+/// a save of the other files, and an unknown id written or answered as revoked.
+#[test]
+fn revoking_a_permit_removes_that_one_and_writes_nothing_else() {
+    let (folder, root) = scratch();
+    assert_eq!(revoke_permit(&root, &name("example_permit")).unwrap(), None);
+    assert!(!root.as_path().exists());
+    put_hand(&root);
+    let mut expired = fixtures::permit();
+    expired.id = name("expired_permit");
+    expired.expires_utc = -1;
+    let mut third = fixtures::permit();
+    third.id = name("third_permit");
+    third.without_watchdog = true;
+    fixtures::write_permit(&root, &expired).unwrap();
+    fixtures::write_permit(&root, &third).unwrap();
+    let others: Vec<(FileKind, Vec<u8>)> = HAND
+        .iter()
+        .filter(|(kind, _)| *kind != FileKind::Permits)
+        .map(|(kind, _)| {
+            (
+                *kind,
+                fs::read(root.as_path().join(kind.filename())).unwrap(),
+            )
+        })
+        .collect();
+    let permits = root.as_path().join(FileKind::Permits.filename());
+    let before = fs::read(&permits).unwrap();
+    assert_eq!(revoke_permit(&root, &name("absent_permit")).unwrap(), None);
+    assert_eq!(fs::read(&permits).unwrap(), before);
+    let left = vec![fixtures::permit(), third.clone()];
+    assert_eq!(
+        revoke_permit(&root, &name("expired_permit")).unwrap(),
+        Some(left.clone())
+    );
+    assert_eq!(read_permits(&root).unwrap(), left);
+    let store = writer(&root);
+    assert_eq!(store.read_permit(&name("expired_permit")).unwrap(), None);
+    assert_eq!(
+        store.read_permit(&name("third_permit")).unwrap(),
+        Some(third)
+    );
+    for (kind, bytes) in others {
+        assert_eq!(
+            fs::read(root.as_path().join(kind.filename())).unwrap(),
+            bytes,
+            "{kind:?}"
+        );
+    }
+    assert_eq!(revoke_permit(&root, &name("expired_permit")).unwrap(), None);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// Catches trusting only the manifest or pack id, and a disable removing another version/place.
 #[test]
 fn trust_is_bound_to_all_listed_bytes_version_and_place() {

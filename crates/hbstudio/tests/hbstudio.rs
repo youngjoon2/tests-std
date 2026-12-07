@@ -121,3 +121,5 @@ mod uxr_w3k;
 mod uxr_w3n;
 // Package UXR-W3H: the bench setup wizard through the assembly (ADR 0072 decision 1).
 mod uxr_w3h;
+// Package UXR-W3I: this PC's unattended permits and a person's revoke (ADR 0072 decision 1).
+mod uxr_w3i;

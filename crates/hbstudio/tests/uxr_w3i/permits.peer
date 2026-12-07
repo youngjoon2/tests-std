@@ -1,0 +1,14 @@
+hbs-transcript 1 control · package UXR-W3I: the permit list asked when it opens, a revoke the person cancelled (nothing sent), a revoke the person confirmed and its answer, a revoke the engine refused with permit_unknown, then the list read again by [Refresh]
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"permit.manage","params":{"operation":"list"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"listed_utc":1900000000,"permits":[{"permit":"example_permit","bench":"example_bench","profile":"example_profile","devices":[{"device":"supply","identity":"matched"}],"expires_utc":2000000000,"expired":false,"without_watchdog":false},{"permit":"expired_permit","bench":"example_bench","profile":"example_profile","devices":[{"device":"supply","identity":"matched"},{"device":"scope","identity":"mismatched"}],"expires_utc":1800000000,"expired":true,"test_bundle":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","without_watchdog":true}]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"permit.manage","params":{"operation":"revoke","permit":"expired_permit"}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"listed_utc":1900000001,"permits":[{"permit":"example_permit","bench":"example_bench","profile":"example_profile","devices":[{"device":"supply","identity":"matched"}],"expires_utc":2000000000,"expired":false,"without_watchdog":false}],"revoked":"expired_permit"}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"permit.manage","params":{"operation":"revoke","permit":"example_permit"}}
+< {"id":"rpc:4","jsonrpc":"2.0","error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"permit_unknown","reason":{"en":"Permit example_permit not found","ko":"허가 example_permit 없음"}}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"permit.manage","params":{"operation":"list"}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"listed_utc":1900000002,"permits":[]}}
+> engine shutdown
+< {"id":"rpc:6","jsonrpc":"2.0","result":{}}

@@ -367,3 +367,10 @@ bench_local
 suite
 stop_on
 arg
+
+# Contract change UXR-C4, package UXR-W3I (ADR 0072 decision 1; hbs_wire.md, section UXR-C4): the
+# members of permit.manage's answer that are common words (permit, bench, profile, devices, device,
+# identity, operation are listed above; expires_utc, test_bundle, without_watchdog are field names).
+expired
+permits
+revoked

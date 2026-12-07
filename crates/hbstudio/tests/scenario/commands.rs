@@ -104,6 +104,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 3
         // UXR-W3H: `벤치: 장비 더하기…` (`assembly_w3h.rs`, not exported).
         + 1
+        // UXR-W3I: `벤치: 무인 실행 허가 목록` (`assembly_w3i.rs`, not exported).
+        + 1
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

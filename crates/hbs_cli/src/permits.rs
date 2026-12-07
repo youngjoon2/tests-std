@@ -11,8 +11,12 @@
 use std::io::Write;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hbs_machine_store::{read::StoreRoot, write as m};
-use hbs_schema::language::{Language, StatusWord};
+use hbs_machine_store::{
+    read::{StoreError, StoreRoot},
+    write as m,
+};
+use hbs_schema::language::{Language, LocalizedText, StatusWord};
+use hbs_wire::{Known, control as c};
 
 use crate::CliError;
 
@@ -95,7 +99,7 @@ fn store_failed_in(lang: Language, error: &hbs_machine_store::read::StoreError) 
 
 /// `time` as Unix seconds on the UTC clock, the second rounded down; `None` when that does not
 /// fit an `i64` (the store's type of `expires_utc`).
-fn now_utc(time: SystemTime) -> Option<i64> {
+pub(crate) fn now_utc(time: SystemTime) -> Option<i64> {
     let seconds = match time.duration_since(UNIX_EPOCH) {
         Ok(after) => i128::from(after.as_secs()),
         Err(before) => {
@@ -293,6 +297,131 @@ pub(crate) fn csv(permits: &[m::Permit], now: Option<i64>) -> String {
     text
 }
 
+/// A refused `permit.manage` request: the error reply's kind, its detail and the host's reason
+/// in both languages.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PermitRefusal {
+    pub kind: c::ErrorKind,
+    pub detail: Option<String>,
+    pub reason: Option<LocalizedText>,
+}
+
+/// `permit.manage` (package UXR-W3I, `hbs_cli.md` "꾸러미 UXR-W3I", `hbs_wire.md` "UXR-C4") with
+/// the store at `root`, judged at `now` (UTC seconds; `None` when the host's clock gives none).
+///
+/// - `list`: every permit of the permit file in its order (`read_permits`, the file alone).
+/// - `revoke`: the one permit of that id removed from the file (`revoke_permit`), the permits
+///   left, and the id. An id the file does not hold is `invalid_request` / `permit_unknown` with
+///   the run's own words for a permit not found, and nothing is written. Revoking neither
+///   disarms a bench nor stops a run: a permit is checked when a run starts.
+/// - A `list` that names a permit, a `revoke` that names none and an operation this host does
+///   not know are refused before the store is read (`bench_request_refused` and the reason).
+/// - A store that cannot be read or written is that error's reply (the table of
+///   `bench::service::control_error`) with the store's words as the reason.
+///
+/// Each answer carries `now` as `listed_utc`, and each permit whether its expiry has passed then
+/// by the engine's rule; without `now` neither (the screen says `알 수 없음`).
+pub(crate) fn manage(
+    action: &c::PermitAction,
+    root: &StoreRoot,
+    now: Option<i64>,
+) -> Result<c::PermitReport, PermitRefusal> {
+    let refused = |reason: LocalizedText| PermitRefusal {
+        kind: c::ErrorKind::InvalidRequest,
+        detail: Some("bench_request_refused".into()),
+        reason: Some(reason),
+    };
+    let stored = |error: StoreError| {
+        let reason = LocalizedText::render(|lang| crate::text::machine_error_in(lang, &error));
+        let (kind, detail) =
+            crate::bench::service::control_error(&CliError::Machine(Box::new(error)));
+        PermitRefusal {
+            kind,
+            detail,
+            reason: Some(reason),
+        }
+    };
+    let (permits, revoked) = match (&action.operation, action.permit.as_deref()) {
+        (Known::Known(c::PermitOperation::List), None) => {
+            (m::read_permits(root).map_err(stored)?, None)
+        }
+        (Known::Known(c::PermitOperation::List), Some(_)) => {
+            return Err(refused(hbs_schema::human_text!(
+                "A permit list names no permit",
+                "허가 목록은 허가 id를 받지 않음"
+            )));
+        }
+        (Known::Known(c::PermitOperation::Revoke), None) => {
+            return Err(refused(hbs_schema::human_text!(
+                "A revoke needs the permit's id",
+                "거두기에 허가 id가 없음"
+            )));
+        }
+        (Known::Known(c::PermitOperation::Revoke), Some(id)) => {
+            let left = match hbs_schema::Name::new(id) {
+                Some(name) => m::revoke_permit(root, &name).map_err(stored)?,
+                // No permit has an id that is no name: nothing to read for it.
+                None => None,
+            };
+            match left {
+                Some(left) => (left, Some(id.to_owned())),
+                None => {
+                    return Err(PermitRefusal {
+                        kind: c::ErrorKind::InvalidRequest,
+                        detail: Some(c::PERMIT_UNKNOWN.into()),
+                        reason: Some(hbs_schema::human_text!(
+                            "Permit {id} not found",
+                            "허가 {id} 없음"
+                        )),
+                    });
+                }
+            }
+        }
+        (Known::Unrecognized(operation), _) => {
+            return Err(refused(hbs_schema::human_text!(
+                "Unknown permit operation {operation}",
+                "모르는 허가 작업 {operation}"
+            )));
+        }
+    };
+    Ok(c::PermitReport {
+        listed_utc: now,
+        permits: permits.iter().map(|permit| entry(permit, now)).collect(),
+        revoked,
+    })
+}
+
+/// One permit of the answer: the same facts as a row of `--format csv`, never the identity
+/// values a device reported or the safety digest.
+fn entry(permit: &m::Permit, now: Option<i64>) -> c::PermitEntry {
+    let binding = &permit.binding;
+    c::PermitEntry {
+        permit: permit.id.as_str().to_owned(),
+        bench: binding.bench.as_str().to_owned(),
+        profile: binding.profile.as_str().to_owned(),
+        devices: binding
+            .identities
+            .iter()
+            .map(|identity| c::PermitDevice {
+                device: identity.device.as_str().to_owned(),
+                identity: Known::Known(match identity.state {
+                    hbs_bench::IdentityState::Matched => c::DeviceIdentity::Matched,
+                    hbs_bench::IdentityState::NotDeclared => c::DeviceIdentity::Undeclared,
+                    hbs_bench::IdentityState::Unverifiable => c::DeviceIdentity::Unverifiable,
+                    hbs_bench::IdentityState::Mismatched { .. } => c::DeviceIdentity::Mismatched,
+                }),
+            })
+            .collect(),
+        expires_utc: permit.expires_utc,
+        expired: expired(permit, now),
+        test_bundle: binding
+            .test_bundle
+            .as_ref()
+            .map(|digest| digest.as_str().to_owned()),
+        without_watchdog: permit.without_watchdog,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Hand-written permits and the hand-written lines they must give, in both languages and in
@@ -440,6 +569,208 @@ mod tests {
             csv(&[], Some(0)),
             "permit_list_version,permit_id,expires_utc,expires_utc_seconds,expired,bench,profile,devices,test_bundle,without_watchdog\r\n"
         );
+    }
+
+    /// The two permits of [`permits`] as the store writes them (contract 51 section 9), by hand.
+    const PERMITS_FILE: &str = concat!(
+        r#"{"store_revision":1,"grants":["#,
+        r#"{"permit_name":"example_permit","safety_fingerprint":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","#,
+        r#""bench_name":"example_bench","profile_name":"example_profile","identity_snapshot":["#,
+        r#"{"device_name":"supply","identity_check":{"identity_variant":"matched"},"identity_report":{"identity_variant":"fields","pairs":[["serial","EXAMPLE0001"]]}},"#,
+        r#"{"device_name":"scope","identity_check":{"identity_variant":"mismatched","gaps":[{"identity_variant":"missing","clue_name":"serial","expected_text":"EXAMPLE0002"}]},"identity_report":{"identity_variant":"absent"}}],"#,
+        r#""test_bundle_digest":null,"expires_utc_seconds":2000000000,"allow_without_watchdog":false},"#,
+        r#"{"permit_name":"second_permit","safety_fingerprint":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","#,
+        r#""bench_name":"other_bench","profile_name":"board_b","identity_snapshot":["#,
+        r#"{"device_name":"relay","identity_check":{"identity_variant":"not_declared"},"identity_report":{"identity_variant":"no_query"}}],"#,
+        r#""test_bundle_digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","expires_utc_seconds":-1,"allow_without_watchdog":true}"#,
+        "]}
+"
+    );
+
+    /// The two permits of [`permits`] in a scratch store, beside the other files of the hand
+    /// store (`fixtures/s3/store/`), so that a write to any of them would show.
+    fn store(prefix: &str) -> (std::path::PathBuf, StoreRoot) {
+        let folder = hbs_testkit::scratch_dir(prefix);
+        let root = StoreRoot::new(folder.join("machine")).unwrap();
+        std::fs::create_dir_all(root.as_path()).unwrap();
+        for (file, bytes) in [
+            (
+                "trust.json",
+                include_bytes!("../../../fixtures/s3/store/trust.json").as_slice(),
+            ),
+            (
+                "locks.json",
+                include_bytes!("../../../fixtures/s3/store/locks.json").as_slice(),
+            ),
+            (
+                "energize.json",
+                include_bytes!("../../../fixtures/s3/store/energize.json").as_slice(),
+            ),
+        ] {
+            std::fs::write(root.as_path().join(file), bytes).unwrap();
+        }
+        std::fs::write(root.as_path().join("permits.json"), PERMITS_FILE).unwrap();
+        (folder, root)
+    }
+
+    fn action(operation: c::PermitOperation, permit: Option<&str>) -> c::PermitAction {
+        c::PermitAction {
+            operation: Known::Known(operation),
+            permit: permit.map(str::to_owned),
+        }
+    }
+
+    /// `permit.manage` on a store of two permits, written by hand here: the list gives both in
+    /// the file's order with the moment and each expiry state by the engine's rule, the
+    /// identity spellings and the bundle as the store holds it; a revoke removes the one asked
+    /// for and answers with the one left and its id; the other store files keep their bytes;
+    /// an id not held is `permit_unknown` with the run's words and leaves the permit file's
+    /// bytes. Catches a revoke of the other permit or of both, a write of another store file,
+    /// the expiry judged against another moment, and an unknown id answered as revoked.
+    #[test]
+    fn the_host_lists_the_permits_and_revokes_the_one_asked_for() {
+        let (folder, root) = store("permit-manage");
+        let other: Vec<(String, Vec<u8>)> = ["trust.json", "locks.json", "energize.json"]
+            .iter()
+            .map(|f| {
+                (
+                    f.to_string(),
+                    std::fs::read(root.as_path().join(f)).unwrap(),
+                )
+            })
+            .collect();
+        let listed = manage(
+            &action(c::PermitOperation::List, None),
+            &root,
+            Some(EXPIRES),
+        )
+        .unwrap();
+        assert_eq!(listed.listed_utc, Some(EXPIRES));
+        assert_eq!(listed.revoked, None);
+        let ids: Vec<_> = listed
+            .permits
+            .iter()
+            .map(|p| (p.permit.as_str(), p.expired, p.expires_utc))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("example_permit", Some(true), EXPIRES),
+                ("second_permit", Some(true), -1)
+            ]
+        );
+        let first = &listed.permits[0];
+        assert_eq!(
+            (first.bench.as_str(), first.profile.as_str()),
+            ("example_bench", "example_profile")
+        );
+        assert_eq!(
+            first
+                .devices
+                .iter()
+                .map(|d| (d.device.as_str(), d.identity.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("supply", Known::Known(c::DeviceIdentity::Matched)),
+                ("scope", Known::Known(c::DeviceIdentity::Mismatched))
+            ]
+        );
+        assert_eq!(
+            listed.permits[1].test_bundle,
+            Some(format!("sha256:{}", "d".repeat(64)))
+        );
+        assert!(listed.permits[1].without_watchdog && !first.without_watchdog);
+        let before = manage(
+            &action(c::PermitOperation::List, None),
+            &root,
+            Some(EXPIRES - 1),
+        )
+        .unwrap();
+        assert_eq!(before.permits[0].expired, Some(false));
+        let permits_file = root.as_path().join("permits.json");
+        let bytes = std::fs::read(&permits_file).unwrap();
+        let unknown = manage(
+            &action(c::PermitOperation::Revoke, Some("absent_permit")),
+            &root,
+            Some(0),
+        )
+        .unwrap_err();
+        assert_eq!(
+            unknown,
+            PermitRefusal {
+                kind: c::ErrorKind::InvalidRequest,
+                detail: Some(c::PERMIT_UNKNOWN.into()),
+                reason: Some(LocalizedText {
+                    english: "Permit absent_permit not found".into(),
+                    korean: "허가 absent_permit 없음".into(),
+                }),
+            }
+        );
+        assert_eq!(std::fs::read(&permits_file).unwrap(), bytes);
+        let revoked = manage(
+            &action(c::PermitOperation::Revoke, Some("example_permit")),
+            &root,
+            None,
+        )
+        .unwrap();
+        assert_eq!(revoked.revoked.as_deref(), Some("example_permit"));
+        assert_eq!(revoked.listed_utc, None);
+        assert_eq!(revoked.permits.len(), 1);
+        assert_eq!(revoked.permits[0].permit, "second_permit");
+        assert_eq!(revoked.permits[0].expired, None);
+        assert_eq!(m::read_permits(&root).unwrap(), permits()[1..].to_vec());
+        for (file, bytes) in other {
+            assert_eq!(
+                std::fs::read(root.as_path().join(&file)).unwrap(),
+                bytes,
+                "{file}"
+            );
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The requests the host refuses before it reads the store, each with its reason, and a
+    /// store it cannot read: its error with the store's words, never an empty list. Catches a
+    /// `list` that takes a permit id, a `revoke` without one that removes something, an
+    /// operation of a later version run as another, and a broken permit file answered as no
+    /// permit.
+    #[test]
+    fn the_host_refuses_what_it_cannot_do_and_says_why() {
+        let (folder, root) = store("permit-manage-refused");
+        let permits_file = root.as_path().join("permits.json");
+        let bytes = std::fs::read(&permits_file).unwrap();
+        for asked in [
+            action(c::PermitOperation::List, Some("example_permit")),
+            action(c::PermitOperation::Revoke, None),
+            c::PermitAction {
+                operation: Known::Unrecognized("renew".into()),
+                permit: Some("example_permit".into()),
+            },
+        ] {
+            let refused = manage(&asked, &root, Some(0)).unwrap_err();
+            assert_eq!(refused.kind, c::ErrorKind::InvalidRequest, "{asked:?}");
+            assert_eq!(refused.detail.as_deref(), Some("bench_request_refused"));
+            assert!(refused.reason.is_some(), "{asked:?}");
+        }
+        assert_eq!(std::fs::read(&permits_file).unwrap(), bytes);
+        std::fs::write(&permits_file, b"{").unwrap();
+        for asked in [
+            action(c::PermitOperation::List, None),
+            action(c::PermitOperation::Revoke, Some("example_permit")),
+        ] {
+            let refused = manage(&asked, &root, Some(0)).unwrap_err();
+            assert_eq!(refused.kind, c::ErrorKind::InvalidRequest, "{asked:?}");
+            assert_eq!(refused.detail.as_deref(), Some("store_format"));
+            let reason = refused.reason.unwrap();
+            assert!(
+                reason.english.contains("permits.json"),
+                "{}",
+                reason.english
+            );
+            assert!(reason.korean.contains("permits.json"), "{}", reason.korean);
+        }
+        assert_eq!(std::fs::read(&permits_file).unwrap(), b"{");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// Seconds before the epoch round down, as the store's whole seconds do.

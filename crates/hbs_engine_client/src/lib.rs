@@ -52,6 +52,11 @@ pub use hbs_wire::control::{
 /// The engine's error reply that `ClientError::Remote` carries, so that a model can name its
 /// kind and its words.
 pub use hbs_wire::control::{ErrorData, ErrorKind as ControlErrorKind, ErrorObject};
+/// UXR-W3I: this PC's unattended permits listed and one revoked (`permit.manage`, `hbs_wire.md`
+/// "UXR-C4").
+pub use hbs_wire::control::{
+    PERMIT_UNKNOWN, PermitAction, PermitDevice, PermitEntry, PermitOperation, PermitReport,
+};
 /// FX-ASK2: a person line asked of the caller's person, its answer and the asking's end
 /// (`hbs_wire.md` 「FX-ASK2 · 사람의 물음과 답」).
 pub use hbs_wire::control::{PersonAnswer, PersonAsked, PersonEnded, PersonLine, PersonReply};

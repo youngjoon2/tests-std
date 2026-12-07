@@ -18,6 +18,10 @@ pub trait BenchControl {
     /// `hbs_wire.md` 29.1). Urgent, as a safety request; a lost answer is not retried.
     fn recover(&mut self, data: &c::BenchRecovery) -> Reply<c::RecoveryReport>;
     fn issue_permit(&mut self, data: &c::BenchPermitRequest) -> Reply<c::BenchObservation>;
+    /// This PC's unattended permits listed, or one revoked (`permit.manage`, UXR-W3I): on the
+    /// connection that takes `pack.manage`, no bench connection needed. A lost answer, a revoke's
+    /// too, is not sent again: listing again says what the store holds.
+    fn manage_permit(&mut self, data: &c::PermitAction) -> Reply<c::PermitReport>;
 }
 
 impl EngineControl {
@@ -87,5 +91,8 @@ impl BenchControl for EngineControl {
 
     fn issue_permit(&mut self, data: &c::BenchPermitRequest) -> Reply<c::BenchObservation> {
         self.bench_reply(c::Method::IssuePermit, data, Lane::Normal)
+    }
+    fn manage_permit(&mut self, data: &c::PermitAction) -> Reply<c::PermitReport> {
+        self.bench_reply(c::Method::PermitManage, data, Lane::Normal)
     }
 }

@@ -105,7 +105,7 @@ pub(crate) fn control_reason(error: &CliError) -> Option<hbs_schema::language::L
     }
 }
 /// Only original input/OS/driver data and contract spellings cross this boundary.
-pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) {
+pub(crate) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) {
     use c::ErrorKind as K;
     use hbs_machine_store::read::StoreError as Machine;
     use hbs_run_store::StoreError as Record;

@@ -607,3 +607,33 @@ fn a_tool_call_with_an_id_over_the_bound_is_refused_before_the_app() {
         r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request_id_limit","data":{"detail":"The request id is 257 bytes of JSON; the bound is 256 bytes"}}}"#
     );
 }
+
+/// Package UXR-W3I (ADR 0072 decision 1, ACC-7.43): revoking an unattended permit is a person's
+/// alone, so the operation table has no tool that names a permit and a call of one is
+/// `unknown_tool` before its arguments are read (the server's reply, contract 59 6.5); the table
+/// keeps its thirty-five tools. Catches a permit tool added to the AI's table or a revoke that
+/// an AI's call would reach.
+#[test]
+fn no_tool_lists_or_revokes_a_permit() {
+    assert_eq!(hbs_wire::operate::OPERATIONS.len(), TOOL_COUNT);
+    assert_eq!(TOOL_COUNT, 35);
+    for spec in hbs_wire::operate::OPERATIONS {
+        assert!(!spec.name.contains("permit"), "{}", spec.name);
+    }
+    for (name, call) in [
+        (
+            "revoke_permit",
+            r#"{"name":"revoke_permit","arguments":{"permit":"example_permit"}}"#,
+        ),
+        ("list_permits", r#"{"name":"list_permits","arguments":{}}"#),
+        (
+            "manage_permit",
+            r#"{"name":"manage_permit","arguments":{"operation":"revoke","permit":3}}"#,
+        ),
+    ] {
+        let refused = operation_of_tool_call(call);
+        assert_eq!(refused, Err(OperateError::UnknownTool(name.to_owned())));
+        let fault = tool_call_fault(&refused.unwrap_err());
+        assert_eq!((fault.code, fault.message), (-32602, "unknown_tool"));
+    }
+}

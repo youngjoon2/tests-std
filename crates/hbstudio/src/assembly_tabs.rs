@@ -1257,6 +1257,9 @@ impl Assembly {
         if self.setup_answer(id, *choice, cx) {
             return;
         }
+        if self.permits_answer(id, *choice, cx) {
+            return;
+        }
         if self.bench_answer(id, *choice, cx) {
             return;
         }

@@ -1052,6 +1052,34 @@ fn serving(
                                 )),
                             }
                         }
+                        // UXR-W3I (`hbs_wire.md` "UXR-C4"): this PC's permits, listed and one
+                        // revoked here at once, on the connection that takes `pack.manage` but not
+                        // through the bench worker: a connected, armed or running bench neither
+                        // waits for it nor is changed by it (a permit is checked when a run starts).
+                        (Some(c::Method::PermitManage), Some(id)) => Some(match (&bench, &root) {
+                            (Some(_), Some(root)) => match body::<c::PermitAction>(&message) {
+                                Err(_) => reject(
+                                    &server,
+                                    id,
+                                    c::ErrorKind::InvalidRequest,
+                                    Some("invalid_body".into()),
+                                ),
+                                Ok(action) => {
+                                    let now = crate::permits::now_utc(std::time::SystemTime::now());
+                                    match crate::permits::manage(&action, root, now) {
+                                        Ok(report) => respond(&server, id, &report),
+                                        Err(refusal) => refuse(
+                                            &server,
+                                            id,
+                                            refusal.kind,
+                                            refusal.detail,
+                                            refusal.reason,
+                                        ),
+                                    }
+                                }
+                            },
+                            _ => reject(&server, id, c::ErrorKind::Unsupported, None),
+                        }),
                         (
                             Some(
                                 method @ (c::Method::ManagePack

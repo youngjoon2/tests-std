@@ -1560,3 +1560,13 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **템플릿 자리.** `main.rs`가 `hbs_workspace::app_places`의 `templates`(실행 파일 옆 `templates`)를 `PackPlaceInputs::with_templates`로 준다.
 - **이름 붙은 한계.** 벤치 쪽(문서 탭)의 [장비 더하기] 단추는 없다: 메뉴, 벤치 패널의 더 보기, 팔레트로 연다. 고르지 않았을 때의 다음 동작(고르기 창 열기)도 없다: 꺼진 이유만 보인다.
 - **시험.** `tests/uxr_w3h/mod.rs`: `the_driver_steps_template_is_placed_and_allowed_through_the_pack_manager`(재생 상대 `template.peer`: 거부된 두기와 행의 이유, 둔 상태, 엔진에 간 `template` 몸, 허용 흐름의 검사, id와 확인 전에는 `enable`이 가지 않음, 확인 뒤 마법사가 드라이버 걸음으로 돌아옴), `the_close_question_is_the_shells_and_the_add_command_needs_the_chosen_files`(물음의 처음 답, [취소]로 돌아온 값, [닫기], 장비 더하기의 꺼진 이유와 더하기 갈래). 열쇠 표: `fixtures/keys.rs`의 `FREE` 124.
+
+## 꾸러미 UXR-W3I: 이 PC의 무인 실행 허가 목록과 거두기 (계약 변경 UXR-C4, ADR 0072의 묶음 I)
+
+`ux.md` 2.3절의 「무인 실행 허가의 목록」의 조립이다(`assembly_w3i.rs`).
+
+- **명령.** `hbstudio.bench.permits` `벤치: 무인 실행 허가 목록` / `Bench: Unattended permits`(자유, 늘 쓸 수 있음). 메뉴 Bench의 `무인 실행 허가 목록`, 벤치 패널 머리의 더 보기, 팔레트다. 등록된 명령은 140개다(확인이 뒤따름 12, 키 없음 3, 자유 125). 기본 키는 없다.
+- **열기.** 목록(`hbs_view_bench::PermitListDialog`)을 셸의 대화 상자 `hbstudio.permits`로 열고 엔진에 `list`를 청한다. 엔진 세션이 없으면 세션을 열고 `Ready`가 되면 청한다(세션이 먼저 끝나면 청하지 않는다). [새로 고침]이 다시 청한다. 스스로 다시 읽지 않는다.
+- **거두기.** 행의 [거두기]가 목록을 층에서 내리고 셸의 물음 `hbstudio.permits.revoke`를 연다: 제목 `무인 실행 허가를 거둠`, 그 행의 줄, 글 `거둔 허가는 되살릴 수 없다. …`, 단추 [취소]와 [거두기], 처음 포커스와 Escape는 [취소]다. [거두기](답 1)만 `Station::request_permits(PermitRequest::Revoke(id))`를 부른다. 어느 답이든 목록이 그대로 돌아오고, 엔진의 답이 오면 목록이 바뀐다. 보내지 못하면 알림 `{id} · 거두기 · 쓸 수 없음({이유})`이다.
+- **사람만.** 거두기는 명령이 아니어서 키 파일과 키 편집기가 키를 줄 동작이 없다. AI 조작에는 그 도구가 없다(계약 59의 표, `hbs_wire.md`의 「꾸러미 UXR-W3I」).
+- **시험.** `tests/uxr_w3i`: `a_person_revokes_a_permit_from_the_list_behind_the_shells_question`(재생 상대 `permits.peer`: 명령이 목록을 열고 `list`를 청함, 물음의 처음 포커스와 Escape가 [취소]이고 Escape는 아무것도 보내지 않음, [거두기]가 그 id의 `revoke`를 보내고 답의 목록이 행을 바꿈, `permit_unknown` 거부의 이유, [새로 고침]의 빈 목록, 벤치는 건드리지 않음), `no_command_and_so_no_key_revokes_a_permit`(허가를 이름에 지닌 명령은 발급(키 없음)과 목록(자유)뿐).
