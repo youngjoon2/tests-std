@@ -4508,10 +4508,12 @@ fn round(
     let mut rounds = iters.to_vec();
     rounds.push(iter);
     let step = rewrite(&node.step, &rounds);
-    // What the round's `let` lines named in an earlier round is not this round's (package
-    // UXR-W3J): a halt shows them not reached until they run again. The walk reads them as before.
+    // What the round's `let` lines and inner loops named in an earlier round is not this round's
+    // (package UXR-W3J, fix rounds 1 and 2): a halt shows them not reached until they run again in
+    // it (an inner loop's variable until its own round). The walk reads them as before. The
+    // loop's own variable is set below, which clears its mark.
     let mut named = Vec::new();
-    lets_of(node, &mut named);
+    names_in(std::slice::from_ref(node), &mut named);
     for slot in named {
         run.slots.begin_round(slot);
     }
@@ -4678,9 +4680,16 @@ fn unfilled(
             Ok(())
         }
         Unfilled::Errored => {
-            section.note_at(rewrite(&node.step, iters));
+            // Only a part that stops notes what stopped it (fix round 2, F3): a cleanup goes on
+            // and never takes the notes.
+            let stops = !ctx.part.goes_on();
+            if stops {
+                section.note_at(rewrite(&node.step, iters));
+            }
             for (step, mode) in lines {
-                section.note_line(step.clone());
+                if stops {
+                    section.note_line(step.clone());
+                }
                 verdict(out, cx, step, mode, errored());
             }
             if let Some(error) = error {

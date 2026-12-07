@@ -852,6 +852,11 @@ fn named(source: Source) -> Inspection {
                 value: Some(spelled(&hbs_schema::Value::Int(2))),
                 ..name("channel", BindingKind::Loop, 7, BindingState::Value)
             },
+            // A copy of the loop variable: a `let` value without an origin (fix round 2, F2).
+            BindingEntry {
+                value: Some(spelled(&hbs_schema::Value::Int(2))),
+                ..name("copy", BindingKind::Let, 8, BindingState::Value)
+            },
             name("current", BindingKind::Let, 10, BindingState::Empty),
             BindingEntry {
                 why: Some(Known::Known(MissingWhy::Failed)),
@@ -926,6 +931,7 @@ fn the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them(cx: &mut TestA
             "이름",
             "이름 · supply · let · 3.30 V · 측정 · 시뮬레이션 · example.hbt · 6줄",
             "이름 · channel · for each · 2 · 없음(계획이 적은 값) · 시뮬레이션 · example.hbt · 7줄",
+            "이름 · copy · let · 2 · 없음(계획이 적은 값) · 시뮬레이션 · example.hbt · 8줄",
             "이름 · current · let · 쓸 수 없음(아직 닿지 않음) · 시뮬레이션 · example.hbt · 10줄",
             "이름 · limit · let · 쓸 수 없음(값을 내지 못함 · 실패) · 시뮬레이션 · example.hbt · 14줄",
             "이름 · reply · let · 쓸 수 없음(값을 내지 못함 · 오류) · 시뮬레이션 · example.hbt · 15줄",
@@ -943,6 +949,7 @@ fn the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them(cx: &mut TestA
             "Names",
             "Names · supply · let · 3.30 V · Measurement · Simulation · example.hbt · line 6",
             "Names · channel · for each · 2 · None (written in the plan) · Simulation · example.hbt · line 7",
+            "Names · copy · let · 2 · None (written in the plan) · Simulation · example.hbt · line 8",
             "Names · current · let · Unavailable (not reached yet) · Simulation · example.hbt · line 10",
             "Names · limit · let · Unavailable (gave no value · failed) · Simulation · example.hbt · line 14",
             "Names · reply · let · Unavailable (gave no value · error) · Simulation · example.hbt · line 15",

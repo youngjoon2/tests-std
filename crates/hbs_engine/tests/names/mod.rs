@@ -324,3 +324,80 @@ fn a_loop_rounds_let_is_not_reached_until_it_runs_in_that_round() {
     let i = t.inspection();
     assert_eq!(volts(&named(&i, "l")).as_deref(), Some("12"));
 }
+
+const NESTED: &str = "uses supply main\n\ntest Nested\n  main.set voltage=12V limit=2A\n  for each a in 1, 2\n    wait 10 ms\n    for each b in 9 V, 12 V\n      let c = $b\n  teardown\n    main.off\n";
+
+/// Fix round 2 (F1): in the outer loop's second round, before its inner loop began again, the
+/// inner loop's variable `b` and the inner `let` `c` are not reached in that round (`Empty`),
+/// not the values the first outer round's last inner round left; the outer variable `a` is the
+/// second round's. The slips: an inner loop's variable of an earlier outer round given as this
+/// round's, the outer variable of the first round.
+#[test]
+fn an_inner_loops_variable_is_not_reached_in_a_new_outer_round() {
+    let (mut t, started) = Trial::open(NESTED, vec![line(6)], |twin| twin);
+    let first = t.drive(started);
+    assert_eq!(first.state, P::AtBreakpoint);
+    let states = |i: &Inspection| {
+        i.bindings
+            .entries
+            .iter()
+            .map(|b| (b.name.as_str().to_owned(), b.state.clone()))
+            .collect::<Vec<_>>()
+    };
+    let int = |n: i128| BindingState::Value {
+        value: Value::Int(n),
+        origin: None,
+        not_known: false,
+        inputs: None,
+    };
+    assert_eq!(
+        states(&t.inspection()),
+        [
+            ("a".to_owned(), int(1)),
+            ("b".to_owned(), BindingState::Empty),
+            ("c".to_owned(), BindingState::Empty),
+        ]
+    );
+    let second = t.command(first.token, A::Continue);
+    assert_eq!(second.state, P::AtBreakpoint);
+    assert_eq!(
+        states(&t.inspection()),
+        [
+            ("a".to_owned(), int(2)),
+            ("b".to_owned(), BindingState::Empty),
+            ("c".to_owned(), BindingState::Empty),
+        ],
+        "the first outer round's inner values"
+    );
+}
+
+const FAIL_THEN: &str = "uses supply main\n\ntest Fails\n  main.set voltage=12V limit=2A\n  main.on\n  expect main.current > 2.5 A\n  teardown\n    main.off\n\ntest After\n  let first = main.voltage\n  let second = main.voltage\n";
+
+/// Fix round 2 (F4), the contract's tests of the cause: after a halt at a failure (its cause
+/// given), the next halt at a breakpoint and the pause after a step have none. The slips: the
+/// cause kept past its halt (the debugger's change not clearing it, or the inspection not
+/// filtering by the phase), a cause given at a breakpoint or a pause.
+#[test]
+fn a_cause_belongs_to_its_failure_halt_only() {
+    let after = StepRef {
+        input: crate::stage_two::file(0),
+        line: 11,
+        path: vec![ScopeSeg::File, ScopeSeg::Test(2)],
+    };
+    let (mut t, started) = Trial::open(FAIL_THEN, vec![after], |twin| twin);
+    let failed = t.drive(started);
+    assert_eq!(failed.state, P::AtFailure);
+    assert!(t.inspection().stopped_by.is_some());
+    let at_break = t.command(failed.token, A::Continue);
+    assert_eq!(at_break.state, P::AtBreakpoint);
+    assert_eq!(at_break.step.as_ref().map(|s| s.line), Some(11));
+    assert_eq!(t.inspection().stopped_by, None);
+    let paused = t.command(at_break.token, A::StepOver);
+    assert_eq!(paused.state, P::Paused);
+    let i = t.inspection();
+    assert_eq!(i.stopped_by, None);
+    assert!(matches!(
+        i.bindings.entries[0].state,
+        BindingState::Value { .. }
+    ));
+}

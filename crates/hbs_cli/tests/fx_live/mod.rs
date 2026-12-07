@@ -528,21 +528,13 @@ const ROUNDS: &str = "uses supply main\n\ntest Rounds\n  setup\n    main.set vol
 /// A name of a halt as the round test compares it: its name, state and value's JSON text.
 type Named = (String, Known<c::BindingState>, Option<String>);
 
-/// Fix round 1 (F1), over the real `hbs.exe engine` and `hbs-sim.exe`: at the breakpoint of the
-/// loop's second round the round's `let` `seen` has not run in that round, so it is sent
-/// `empty` with no value, not the value the first round read; the loop variable `level` is the
-/// second round's `12 V`. The slips: the first round's value sent as the second round's, the
-/// loop variable of the first round.
-#[test]
-fn a_second_rounds_let_is_not_reached_before_it_runs_in_that_round() {
-    if support::supervised(
-        "fx_live::a_second_rounds_let_is_not_reached_before_it_runs_in_that_round",
-    ) {
-        return;
-    }
+/// The names of each breakpoint halt of a debug run of `text` (written to the case's project as
+/// `file`) that asks for the values, with its breakpoint at `line` of its first test, continued at
+/// each halt until the run ends, over the real `hbs.exe engine` and `hbs-sim.exe`.
+fn names_at_breakpoints(file: &str, text: &str, line: u32) -> Vec<Vec<Named>> {
     let (executable, project, output) = case();
-    std::fs::write(project.join("tests/rounds.hbt"), ROUNDS).unwrap();
-    let pinned = pin(&project, "tests/rounds.hbt");
+    std::fs::write(project.join(file), text).unwrap();
+    let pinned = pin(&project, file);
     let mut engine = Engine::launch(&executable, &project);
     let hello = engine.call(
         c::Method::Initialize,
@@ -559,7 +551,7 @@ fn a_second_rounds_let_is_not_reached_before_it_runs_in_that_round() {
     debug.values = Some(true);
     debug.breakpoints = vec![hbs_schema::StepRef {
         input: hbs_schema::Digest::new(&format!("sha256:{}", pinned.sha256)).unwrap(),
-        line: 7,
+        line,
         path: vec![hbs_schema::ScopeSeg::File, hbs_schema::ScopeSeg::Test(1)],
     }];
     let reply = |message: Message| {
@@ -617,6 +609,23 @@ fn a_second_rounds_let_is_not_reached_before_it_runs_in_that_round() {
             other => panic!("{other:?}: {}", message.raw()),
         }
     }
+    engine.shutdown();
+    halts
+}
+
+/// Fix round 1 (F1), over the real `hbs.exe engine` and `hbs-sim.exe`: at the breakpoint of the
+/// loop's second round the round's `let` `seen` has not run in that round, so it is sent
+/// `empty` with no value, not the value the first round read; the loop variable `level` is the
+/// second round's `12 V`. The slips: the first round's value sent as the second round's, the
+/// loop variable of the first round.
+#[test]
+fn a_second_rounds_let_is_not_reached_before_it_runs_in_that_round() {
+    if support::supervised(
+        "fx_live::a_second_rounds_let_is_not_reached_before_it_runs_in_that_round",
+    ) {
+        return;
+    }
+    let halts = names_at_breakpoints("tests/rounds.hbt", ROUNDS, 7);
     let value = Known::Known(c::BindingState::Value);
     let empty = Known::Known(c::BindingState::Empty);
     assert_eq!(halts.len(), 2, "{halts:#?}");
@@ -634,5 +643,35 @@ fn a_second_rounds_let_is_not_reached_before_it_runs_in_that_round() {
             ("seen".to_owned(), empty, None),
         ]
     );
-    engine.shutdown();
+}
+
+/// A loop over two rounds holding a loop over two voltages whose round copies its variable (fix
+/// round 2 of package UXR-W3J): the breakpoint at the wait (line 7) halts in each outer round
+/// before the inner loop runs in it.
+const NESTED: &str = "uses supply main\n\ntest Nested\n  setup\n    main.set voltage=12V limit=2A\n  for each a in 1, 2\n    wait 10 ms\n    for each b in 9 V, 12 V\n      let c = $b\n  teardown\n    main.off\n";
+
+/// Fix round 2 (F1), over the real `hbs.exe engine` and `hbs-sim.exe`: at the breakpoint of the
+/// outer loop's second round the inner loop's variable `b` and its copy `c` are sent `empty`
+/// with no value, not what the first outer round's last inner round left (`12 V`); the outer
+/// variable `a` is `2`. The slips: an inner loop's variable of an earlier outer round sent as this
+/// round's, the outer variable of the first round.
+#[test]
+fn an_inner_loops_names_are_not_reached_in_a_new_outer_round() {
+    if support::supervised("fx_live::an_inner_loops_names_are_not_reached_in_a_new_outer_round") {
+        return;
+    }
+    let halts = names_at_breakpoints("tests/nested.hbt", NESTED, 7);
+    let value = Known::Known(c::BindingState::Value);
+    let empty = Known::Known(c::BindingState::Empty);
+    assert_eq!(halts.len(), 2, "{halts:#?}");
+    for (halt, a) in halts.iter().zip(["\"1\"", "\"2\""]) {
+        assert_eq!(
+            halt,
+            &[
+                ("a".to_owned(), value.clone(), Some(a.to_owned())),
+                ("b".to_owned(), empty.clone(), None),
+                ("c".to_owned(), empty.clone(), None),
+            ]
+        );
+    }
 }

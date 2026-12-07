@@ -415,8 +415,12 @@ fn name_text(
             name.computed_from.as_deref(),
         ),
         (_, Some(Known::Unrecognized(raw))) => unknown_word(lang, raw),
-        // A `let` value the engine gave no origin for.
-        (_, None) if name.value.is_some() => unknown.to_owned(),
+        // A `let` value without an origin copies a name the plan wrote (a loop variable, or a
+        // copy of one): the engine gives an origin to every value a device or a command gave
+        // (fix round 2, F2; `hbs_wire.md` 「꾸러미 UXR-W3J」).
+        (_, None) if name.value.is_some() => lang
+            .label("None (written in the plan)", "없음(계획이 적은 값)")
+            .to_owned(),
         // A state without a value has no origin: its value words say why.
         (_, None) => String::new(),
     };
