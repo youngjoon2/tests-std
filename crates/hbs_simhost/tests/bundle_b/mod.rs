@@ -40,11 +40,14 @@
 //! does not change their order on stdout either is what the `streams` tests above read.
 
 use hbs_testkit::run_bounded;
+use hbs_wire::device::{Empty, Method};
 
 use crate::support::sessions::{
-    Block, Credits, Ended, adapter_lines, blocks, host_lines, inputs_of, replay, session,
+    Block, Credits, Ended, Live, adapter_lines, blocks, host_lines, inputs_of, replay, session,
 };
-use crate::support::{PROGRAM, case_folder, masked_lines, program, store, supervised};
+use crate::support::{
+    PROGRAM, case_folder, masked_lines, panic_message, program, store, supervised,
+};
 
 /// Replays `name` on the inputs of its run in a new folder of the case.
 fn replayed(name: &str, folder: &str, credits: Credits) -> Ended {
@@ -201,5 +204,80 @@ fn the_first_lines_of_s3_cycle_written_at_once_come_out_in_the_order_of_the_sess
     assert_eq!(
         stderr,
         "hbs-sim: eof-safe d1 1 off commanded; output: output=off\nhbs-sim: eof-safe d2 1 bus_off commanded; state: state=off\nhbs-sim: eof-safe end\n"
+    );
+}
+
+/// A simulator that took the first `count` lines of `s3_cycle`, all requests, each answered; the
+/// messages it wrote on its own are not read.
+fn after_the_first_of_s3_cycle(folder: &str, count: usize) -> Live {
+    let cwd = case_folder().join(folder);
+    std::fs::create_dir(&cwd).unwrap();
+    let mut live = Live::on(&cwd, &inputs_of("s3_cycle"));
+    for block in blocks("s3_cycle", session("s3_cycle")).iter().take(count) {
+        assert!(block.is_request(), "{}", block.context);
+        let Some(method) = block.method() else {
+            panic!("{}: a method of the wire", block.context);
+        };
+        let id = live.send(method.as_str(), block.host.field("params"));
+        live.answer(&id);
+    }
+    live
+}
+
+/// Sends `shutdown` and waits for its answer.
+fn shut_down(live: &mut Live) {
+    let id = live.send_body(Method::Shutdown, &Empty {});
+    let answer = live.answer(&id);
+    assert!(answer.field("result").is_some(), "{}", answer.raw());
+}
+
+/// The simulator ends by itself once it answered `shutdown` (`hbs_sim.md` 23): its end is the
+/// session's end, also when it came before the replay looks for what waits after that answer
+/// (here: always, the exit is waited for first). The slip: that end taken as a fault, which
+/// failed a replay whose thread was held up after the answer (GATE-TEST).
+#[test]
+fn an_end_that_came_after_the_answer_to_shutdown_is_the_end_of_the_session() {
+    if supervised(
+        "bundle_b::an_end_that_came_after_the_answer_to_shutdown_is_the_end_of_the_session",
+    ) {
+        return;
+    }
+    let mut live = after_the_first_of_s3_cycle("shutdown", 1);
+    shut_down(&mut live);
+    live.exited();
+    live.settled("shutdown");
+    let ended = live.finish();
+    assert_eq!(ended.code, Some(0), "{}", ended.stderr);
+    assert_eq!(ended.received.len(), 2, "{:?}", ended.received);
+}
+
+/// What the replay still fails on, whatever the timing: a simulator that ended though `shutdown`
+/// was not sent (the exit is waited for first), and a message nobody read when `shutdown` was
+/// answered (the boot frame of `main.on`, written before that request's answer, so it is among
+/// the events once the answer came). The slips: the end taken as the session's whatever came
+/// before it, and what waits after `shutdown` not looked at.
+#[test]
+fn an_end_without_shutdown_and_a_message_left_at_shutdown_fail_the_replay() {
+    if supervised(
+        "bundle_b::an_end_without_shutdown_and_a_message_left_at_shutdown_fail_the_replay",
+    ) {
+        return;
+    }
+    let mut live = after_the_first_of_s3_cycle("ended", 1);
+    live.settled("running");
+    live.close_input();
+    live.exited();
+    let message = panic_message(|| live.settled("ended"));
+    assert!(
+        message.contains("an event the simulator does not cause: Ended(StdoutClosed)"),
+        "{message}"
+    );
+
+    let mut live = after_the_first_of_s3_cycle("message", S3_CYCLE_AT_ONCE);
+    shut_down(&mut live);
+    let message = panic_message(|| live.settled("left"));
+    assert!(
+        message.starts_with("left: a message the session does not have: "),
+        "{message}"
     );
 }

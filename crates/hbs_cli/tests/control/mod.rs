@@ -1008,18 +1008,9 @@ fn call(
     method: c::Method,
     params: &hbs_rpc::RawValue,
 ) -> Message {
-    let mut pending = connection.request(method.as_str(), Some(params)).unwrap();
-    let until = Instant::now() + LIMIT;
-    loop {
-        assert!(
-            Instant::now() < until,
-            "no answer to {method:?} within the limit"
-        );
-        let slice = lease.keep(connection);
-        if let Ok(answer) = wait_until(&mut pending, slice) {
-            return answer.unwrap();
-        }
-    }
+    lease
+        .call(connection, method, params, LIMIT)
+        .unwrap_or_else(|| panic!("no answer to {method:?} within the limit"))
 }
 
 /// The engine's next message, the lease kept; the engine writes nothing on its stderr.

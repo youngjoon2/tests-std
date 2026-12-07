@@ -51,15 +51,9 @@ fn call(
     method: c::Method,
     params: &hbs_rpc::RawValue,
 ) -> Message {
-    let mut pending = connection.request(method.as_str(), Some(params)).unwrap();
-    let until = Instant::now() + LIMIT;
-    loop {
-        assert!(Instant::now() < until, "no answer within the limit");
-        let slice = lease.keep(connection);
-        if let Ok(answer) = wait_until(&mut pending, slice) {
-            return answer.unwrap();
-        }
-    }
+    lease
+        .call(connection, method, params, LIMIT)
+        .unwrap_or_else(|| panic!("no answer within the limit"))
 }
 
 fn launched(executable: &Path, cwd: &Path) -> (Connection, Events) {

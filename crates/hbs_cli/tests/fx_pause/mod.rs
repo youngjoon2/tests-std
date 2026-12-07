@@ -99,22 +99,14 @@ impl Engine {
 
     /// A request and its answer, the lease kept while the answer is awaited.
     fn call(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> Message {
-        let mut pending = self
-            .connection
-            .request(method.as_str(), Some(params))
-            .unwrap();
-        let until = Instant::now() + LIMIT;
-        loop {
-            assert!(
-                Instant::now() < until,
-                "no answer within the limit: {}",
-                String::from_utf8_lossy(&self.stderr)
-            );
-            let slice = self.keep();
-            if let Ok(answer) = wait_until(&mut pending, slice) {
-                return answer.unwrap();
-            }
-        }
+        self.lease
+            .call(&mut self.connection, method, params, LIMIT)
+            .unwrap_or_else(|| {
+                panic!(
+                    "no answer within the limit: {}",
+                    String::from_utf8_lossy(&self.stderr)
+                )
+            })
     }
 
     fn notify(&self, method: c::Method, body: &impl Body) {

@@ -19,8 +19,8 @@ use hbs_catalog::fixtures::{
     digest_std_relay, digest_std_supply,
 };
 use hbs_rpc::{
-    Connection, DevicePolicy, Environment, Event, Events, Id, Intake, Lane, LaunchSpec, Message,
-    MessageKind, PendingResponse, RawValue, Termination, connect_device,
+    Connection, DevicePolicy, EndReason, Environment, Event, Events, Id, Intake, Lane, LaunchSpec,
+    Message, MessageKind, PendingResponse, RawValue, Termination, connect_device,
 };
 use hbs_wire::Known;
 use hbs_wire::device::{
@@ -284,6 +284,11 @@ pub struct Live {
     pending: BTreeMap<Id, PendingResponse>,
     /// How many requests were sent.
     sent: u64,
+    /// The request `shutdown`, once it is sent.
+    shutdown: Option<Id>,
+    /// Whether `shutdown` was answered with its result: the simulator ends by itself from then
+    /// on (`hbs_sim.md` 23).
+    shut_down: bool,
     stderr: hbs_testkit::StreamedStderr,
     /// Every message the simulator wrote, masked, in the order they came.
     pub received: Vec<String>,
@@ -323,6 +328,8 @@ impl Live {
             events,
             pending: BTreeMap::new(),
             sent: 0,
+            shutdown: None,
+            shut_down: false,
             stderr: hbs_testkit::StreamedStderr::default(),
             received: Vec::new(),
         }
@@ -338,6 +345,9 @@ impl Live {
             .unwrap();
         self.sent += 1;
         let id = Id::String(format!("rpc:{}", self.sent));
+        if Method::parse(method) == Some(Method::Shutdown) {
+            self.shutdown = Some(id.clone());
+        }
         self.pending.insert(id.clone(), pending);
         id
     }
@@ -370,8 +380,7 @@ impl Live {
             panic!("no request {id:?} waits for its answer");
         };
         let reply = block_on(pending).unwrap();
-        self.received
-            .push(mask_transcript_line(reply.raw()).unwrap());
+        self.answered(id, &reply);
         reply
     }
 
@@ -382,9 +391,17 @@ impl Live {
             panic!("no request {id:?} waits for its answer");
         };
         let reply = hbs_rpc::wait_until(&mut pending, limit).ok()?.unwrap();
+        self.answered(id, &reply);
+        Some(reply)
+    }
+
+    /// Keeps `reply`, the answer to the request `id`.
+    fn answered(&mut self, id: &Id, reply: &Message) {
         self.received
             .push(mask_transcript_line(reply.raw()).unwrap());
-        Some(reply)
+        if self.shutdown.as_ref() == Some(id) && reply.field("result").is_some() {
+            self.shut_down = true;
+        }
     }
 
     /// The next message the simulator wrote on its own (a notification), waited for.
@@ -402,10 +419,24 @@ impl Live {
         }
     }
 
-    /// Takes the events that came without waiting. A message among them fails: the
-    /// simulator wrote it before the answer just received, where the session has none.
-    pub fn no_message_waits(&mut self, context: &str) {
-        while let Some(event) = self.events.next().now_or_never() {
+    /// Takes the events that came without waiting, after an answer. A message among them fails:
+    /// the simulator wrote it before the answer just received, where the session has none. The
+    /// end of the connection fails too.
+    ///
+    /// After the answer to `shutdown` the simulator ends by itself (`hbs_sim.md` 23), so the end
+    /// of its stdout may be among them or still come (GATE-TEST): it is waited for, and a message
+    /// before it or any other end fails.
+    pub fn settled(&mut self, context: &str) {
+        loop {
+            let next = self.events.next();
+            let event = if self.shut_down {
+                block_on(next)
+            } else {
+                match next.now_or_never() {
+                    Some(event) => event,
+                    None => return,
+                }
+            };
             match event {
                 Some(Event::Message(message)) => {
                     panic!(
@@ -413,10 +444,22 @@ impl Live {
                         message.raw()
                     )
                 }
+                Some(Event::Ended(EndReason::StdoutClosed)) if self.shut_down => {}
                 Some(event) => self.other(event),
+                None if self.shut_down => return,
                 None => panic!("{context}: the connection ended"),
             }
         }
+    }
+
+    /// Closes the simulator's stdin: the end of the input, without `shutdown`.
+    pub fn close_input(&self) {
+        self.connection.close_stdin();
+    }
+
+    /// Waits until the simulator has exited and its end is among the connection's events.
+    pub fn exited(&self) {
+        block_on(self.connection.wait()).unwrap();
     }
 
     /// Waits until the simulator has written `count` stderr lines.
@@ -491,7 +534,8 @@ fn lane(method: &str) -> Lane {
 
 /// Replays a session line by line on a simulator launched on `inputs` (`hbs_sim.md` 26.1): each
 /// host line is sent as a request or a notification, and the simulator lines under it are
-/// awaited in their order and compared ([`assert_line`]); after an answer nothing else may wait.
+/// awaited in their order and compared ([`assert_line`]); after an answer nothing else may wait
+/// ([`Live::settled`]: after the answer to `shutdown`, nothing but the simulator's end).
 /// A request whose answer comes under a later line (the simulator waits for credit, V4) is
 /// answered there. Returns the simulator's end; every request was answered.
 pub fn replay(name: &str, text: &str, inputs: &[Input], cwd: &Path, credits: Credits) -> Ended {
@@ -527,7 +571,7 @@ pub fn replay(name: &str, text: &str, inputs: &[Input], cwd: &Path, credits: Cre
                 MessageKind::Response { id, .. } => {
                     let got = live.answer(id);
                     assert_line(&got, expected, context);
-                    live.no_message_waits(context);
+                    live.settled(context);
                     if let Credits::Ahead(credit) = credits
                         && block.method() == Some(Method::DeviceSubscribe)
                         && let Some(body) = got.field("result")
