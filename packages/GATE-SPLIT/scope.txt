@@ -1,0 +1,10 @@
+# GATE-SPLIT: hbs_cli tests: idle time before cases that run alone, long cases split (tests only)
+base @BASE@
+path crates/hbs_cli/tests/hbs_cli.rs
+path crates/hbs_cli/tests/calc/**
+path crates/hbs_cli/tests/fx_conf/**
+path crates/hbs_cli/tests/pack_commands/**
+path crates/hbs_cli/tests/support/**
+path crates/hbs_cli/tests/bench_run/interactive.rs
+path crates/hbs_cli/tests/bench_run/interactive/**
+crate hbs_cli
