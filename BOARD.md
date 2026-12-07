@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@9e0c6239(GATE-TEST 병합, 전체 gate 도는 중, push는 4ee0bcaa까지) | 도는 것: UXR-W3O g1, GATE-SPAWN g2(Opus)
+updated: 2026-12-07 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@9e0c6239(GATE-TEST 병합, 전체 gate 첫 실행 FAIL: uxr_fin2 시험의 경합, 다시 도는 중, push는 4ee0bcaa까지) | 도는 것: UXR-W3O g1, GATE-SPAWN g2(Opus)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.

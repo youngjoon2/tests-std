@@ -197,3 +197,5 @@
 - main 4ee0bcaa(UXR-W3L) 전체 gate PASS, push함.
 
 - GATE-TEST(489a9e37): 별도 검토 PASS. 경미 F1(새 시험이 1초 창에 기댐. 되돌림을 놓칠 수 있으나 흔들지는 않음), F2(`Unread::abort`의 차례를 보는 시험 없음)는 후속 후보. 검토가 못 본 「gate 출력」은 주도 세션이 보고를 줄여 옮기며 뺀 것이다. 병합 뒤 전체 gate가 판정. `tools/README.md` 「Artifact policy」는 UXR-DOC2.
+
+- main 9e0c6239(GATE-TEST) 전체 gate 첫 실행 FAIL(27.0분): `hbstudio` `uxr_fin2::engine::a_direct_start_whose_bench_or_inputs_moved_ends_with_no_request`, `engine.rs:300` 「엔진 세션이 열려 있음」. 혼자 8번에 1번 실패. 다른 크레이트는 모두 통과(opt-level 1). 코드로 본 원인(돌려서 확인하지 않음): 첫 직행 시작이 끝나면 `fail_with`가 `end_session`을 부르고 세션은 엔진이 끝날 때까지 `Ending`이다. 시험은 `h.settle()`만 하고 실제 엔진의 끝을 기다리지 않아 둘째 시작이 거부된다. 안전 규칙(요청 없이 끝남)은 지켜짐. 고침: 다음 시험 꾸러미(S4·S5, 같은 파일)의 첫 항목. G worktree 둘이 모두 쓰여 지금 띄우지 못함. 판정을 위해 전체 gate를 다시 돌린다. PASS 전에는 push하지 않고 다음 것을 병합하지 않는다.
