@@ -1,5 +1,5 @@
 # UXR-W3J: wave 3 group J (ADR 0072): names and their values at a pause (let, for each) with origin, the stopping verdict of a failure stop, Names and Stop cause sections
-base PENDING
+base 51f3079ad968d49f86939d20e51d914beff11816
 protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 path crates/hbs_engine/**
