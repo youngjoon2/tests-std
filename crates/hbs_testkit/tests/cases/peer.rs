@@ -85,7 +85,15 @@ fn it_replays_a_script_and_journals_what_it_got() {
     );
     // The received lines differ from the script's request lines: the peer does not compare.
     let bounded = layout.run(
-        &["--input", "two words", "\u{d55c}\u{ae00}"],
+        &[
+            "--input",
+            "two words",
+            "\u{d55c}\u{ae00}",
+            "a\"b",
+            "ends in \\",
+            "\\\\\"",
+            "",
+        ],
         b"not the first request\nnot the second request\n",
     );
     assert_eq!(bounded.exit_code, Some(0));
@@ -93,8 +101,12 @@ fn it_replays_a_script_and_journals_what_it_got() {
     assert_eq!(bounded.stderr, b"");
     assert_eq!(
         layout.journal(),
-        "# arg --input\n# arg two words\n# arg \u{d55c}\u{ae00}\nnot the first request\nnot the second request\n"
-            .as_bytes()
+        concat!(
+            "# arg --input\n# arg two words\n# arg \u{d55c}\u{ae00}\n# arg a\"b\n",
+            "# arg ends in \\\n# arg \\\\\"\n# arg \n",
+            "not the first request\nnot the second request\n"
+        )
+        .as_bytes()
     );
     layout.remove();
 }

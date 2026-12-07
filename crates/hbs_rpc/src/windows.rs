@@ -16,12 +16,14 @@ use std::{
 };
 use windows::Win32::{
     Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, HANDLE,
-        INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+        ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS,
+        ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WIN32_ERROR,
     },
     System::{
-        Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+        Diagnostics::ProcessSnapshotting::{
+            HPSS, HPSSWALK, PSS_CAPTURE_THREADS, PSS_THREAD_ENTRY, PSS_WALK_THREADS,
+            PssCaptureSnapshot, PssFreeSnapshot, PssWalkMarkerCreate, PssWalkMarkerFree,
+            PssWalkSnapshot,
         },
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
@@ -30,9 +32,11 @@ use windows::Win32::{
             JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
         },
         Threading::{
-            CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATE_SUSPENDED, INFINITE, OpenProcess,
-            OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-            ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess,
+            GetProcessIdOfThread, INFINITE, OpenProcess, OpenThread,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            ResumeThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+            TerminateProcess, WaitForSingleObject,
         },
     },
 };
@@ -151,6 +155,12 @@ impl Job {
                 finished: Mutex::new(false),
             })
         }
+    }
+    /// Make `child` a member. Every process it creates from then on is one too.
+    fn assign(&self, child: &Child) -> Result<(), Error> {
+        // SAFETY: both handles are open for the call; `child` owns its own.
+        unsafe { AssignProcessToJobObject(raw(&self.handle), HANDLE(child.as_raw_handle())) }
+            .map_err(|e| os("assign owned tree", e))
     }
     fn terminate_and_wait(&self) -> Result<(), Error> {
         self.drain_members(|room| self.list(room))
@@ -375,34 +385,160 @@ impl Owner {
     }
 }
 
-fn resume_initial_thread(pid: u32) -> Result<(), Error> {
-    // Command does not expose the initial thread handle. Snapshot thread IDs,
-    // select only the still-suspended child PID, and open that one thread.
-    // This never enumerates processes or windows, nor looks up executable names.
-    unsafe {
-        let snapshot = owned(
-            CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
-                .map_err(|e| os("snapshot child thread", e))?,
-        );
-        let mut entry = THREADENTRY32 {
-            dwSize: size_of::<THREADENTRY32>() as u32,
-            ..Default::default()
+/// A process snapshot of the threads of one process (Microsoft Learn,
+/// PssCaptureSnapshot). It copies no memory of that process.
+struct ThreadSnapshot(HPSS);
+impl ThreadSnapshot {
+    fn of(child: &Child) -> Result<Self, Error> {
+        let mut snapshot = HPSS::default();
+        // SAFETY: `child` owns the handle Windows gave its creator, which has
+        // every right; the output is a snapshot handle.
+        let status = unsafe {
+            PssCaptureSnapshot(
+                HANDLE(child.as_raw_handle()),
+                PSS_CAPTURE_THREADS,
+                None,
+                &mut snapshot,
+            )
         };
-        Thread32First(raw(&snapshot), &mut entry).map_err(|e| os("read child thread", e))?;
-        loop {
-            if entry.th32OwnerProcessID == pid {
-                let thread = owned(
-                    OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID)
-                        .map_err(|e| os("open child thread", e))?,
-                );
-                if ResumeThread(raw(&thread)) == u32::MAX {
-                    return Err(os("resume child", std::io::Error::last_os_error()));
-                }
-                return Ok(());
+        succeeded("snapshot child threads", status)?;
+        Ok(Self(snapshot))
+    }
+}
+impl Drop for ThreadSnapshot {
+    fn drop(&mut self) {
+        // SAFETY: the snapshot belongs to this process and is freed once. As
+        // with a closed handle, a drop has nobody to tell of a failure.
+        unsafe { PssFreeSnapshot(GetCurrentProcess(), self.0) };
+    }
+}
+
+/// The position of a walk through a snapshot.
+struct WalkMarker(HPSSWALK);
+impl WalkMarker {
+    fn new() -> Result<Self, Error> {
+        let mut marker = HPSSWALK::default();
+        // SAFETY: no allocator asks for the default one; the output is a marker.
+        let status = unsafe { PssWalkMarkerCreate(None, &mut marker) };
+        succeeded("walk child threads", status)?;
+        Ok(Self(marker))
+    }
+}
+impl Drop for WalkMarker {
+    fn drop(&mut self) {
+        // SAFETY: the marker is this value's own and freed once (as above).
+        unsafe { PssWalkMarkerFree(self.0) };
+    }
+}
+
+/// The Pss functions return their error instead of setting the last one.
+fn succeeded(operation: &str, status: u32) -> Result<(), Error> {
+    match WIN32_ERROR(status) {
+        ERROR_SUCCESS => Ok(()),
+        error => Err(os(operation, windows::core::Error::from(error))),
+    }
+}
+
+/// A thread of a child, as its snapshot saw it.
+#[derive(Debug)]
+struct ChildThread {
+    id: u32,
+    suspended: bool,
+}
+
+/// The entry is read through a buffer of whole u64s: aligned like the entry,
+/// and every byte of it is initialized, padding included.
+const THREAD_ENTRY_SLOTS: usize = size_of::<PSS_THREAD_ENTRY>() / size_of::<u64>();
+const _: () = assert!(THREAD_ENTRY_SLOTS * size_of::<u64>() == size_of::<PSS_THREAD_ENTRY>());
+const _: () = assert!(align_of::<PSS_THREAD_ENTRY>() <= align_of::<u64>());
+
+/// The threads of `child` and of no other process. The cost follows that one
+/// process, not the threads that run on the PC.
+fn child_threads(child: &Child) -> Result<Vec<ChildThread>, Error> {
+    let snapshot = ThreadSnapshot::of(child)?;
+    let marker = WalkMarker::new()?;
+    let mut threads = Vec::new();
+    loop {
+        let mut buffer = [0_u64; THREAD_ENTRY_SLOTS];
+        // SAFETY: the snapshot and the marker are open; the byte slice covers
+        // exactly the buffer, which is not used otherwise during the call. A
+        // successful walk wrote one entry, a plain structure for which every
+        // bit pattern is valid, into that aligned buffer.
+        let (status, entry) = unsafe {
+            let bytes = std::slice::from_raw_parts_mut(
+                buffer.as_mut_ptr().cast::<u8>(),
+                size_of::<PSS_THREAD_ENTRY>(),
+            );
+            let status = PssWalkSnapshot(snapshot.0, PSS_WALK_THREADS, marker.0, Some(bytes));
+            (status, buffer.as_ptr().cast::<PSS_THREAD_ENTRY>().read())
+        };
+        if WIN32_ERROR(status) == ERROR_NO_MORE_ITEMS {
+            return Ok(threads);
+        }
+        succeeded("walk child threads", status)?;
+        threads.push(ChildThread {
+            id: entry.ThreadId,
+            suspended: entry.SuspendCount > 0,
+        });
+    }
+}
+
+/// Resume the thread `id` of `child`, which must be suspended.
+fn resume_thread(child: &Child, id: u32) -> Result<(), Error> {
+    // SAFETY: the opened handle is owned here and has the rights each call needs.
+    unsafe {
+        let thread = owned(
+            OpenThread(
+                THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+                false,
+                id,
+            )
+            .map_err(|e| os("open child thread", e))?,
+        );
+        // A thread that is gone frees its identifier for a thread of any
+        // process. The open handle names one thread for good, and the child's
+        // own identifier stays its own while `child` holds its handle.
+        match GetProcessIdOfThread(raw(&thread)) {
+            0 => return Err(os("check child thread", io::Error::last_os_error())),
+            owner if owner != child.id() => {
+                return Err(os("check child thread", "the thread is not the child's"));
             }
-            Thread32Next(raw(&snapshot), &mut entry).map_err(|e| os("find child thread", e))?;
+            _ => {}
+        }
+        match ResumeThread(raw(&thread)) {
+            u32::MAX => Err(os("resume child", io::Error::last_os_error())),
+            0 => Err(os("resume child", "the thread was not suspended")),
+            _ => Ok(()),
         }
     }
+}
+
+/// Resume the thread a child created suspended waits on. Command does not give
+/// that thread's handle, so it is found among the child's own threads. A child
+/// without a suspended thread did not wait: an error, not a start.
+fn resume_initial_thread(child: &Child) -> Result<(), Error> {
+    let waiting = child_threads(child)?
+        .into_iter()
+        .find(|thread| thread.suspended)
+        .ok_or_else(|| os("resume child", "the child has no suspended thread"))?;
+    resume_thread(child, waiting.id)
+}
+
+/// Let a child created suspended run, once `join` made it a member of its job.
+/// When either fails, only this child, which has not run, is ended and reaped.
+fn start_suspended(
+    child: &mut Child,
+    join: impl FnOnce(&Child) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let Err(error) = join(child).and_then(|()| resume_initial_thread(child)) else {
+        return Ok(());
+    };
+    // Include cleanup failures instead of hiding them.
+    let cleanup = child.kill().and_then(|()| child.wait().map(|_| ()));
+    Err(match cleanup {
+        Ok(()) => error,
+        Err(e) => os("cleanup failed suspended launch", format!("{error}; {e}")),
+    })
 }
 
 /// Launch once under the selected lifetime policy; no retry after a failed breakaway.
@@ -429,20 +565,8 @@ pub(crate) fn spawn(
         .creation_flags(flags)
         .spawn()
         .map_err(|e| Error::new(ErrorKind::Spawn, "spawn suspended", e))?;
-    // SAFETY: child cannot create descendants before it is assigned to the job.
-    let start =
-        unsafe { AssignProcessToJobObject(raw(&job.handle), HANDLE(child.as_raw_handle())) }
-            .map_err(|e| os("assign owned tree", e))
-            .and_then(|()| resume_initial_thread(child.id()));
-    if let Err(error) = start {
-        // This branch is reachable only for a managed job, and this PID has never
-        // executed user code. Include cleanup failures instead of hiding them.
-        let cleanup = child.kill().and_then(|()| child.wait().map(|_| ()));
-        return Err(match cleanup {
-            Ok(()) => error,
-            Err(e) => os("cleanup failed suspended launch", format!("{error}; {e}")),
-        });
-    }
+    // The child cannot create descendants before it is a member of the job.
+    start_suspended(&mut child, |child| job.assign(child))?;
     Ok((child, Owner { job: Some(job) }))
 }
 
@@ -518,10 +642,13 @@ mod tests {
     use super::*;
     use hbs_testkit::{Limits, Role, supervise};
     use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
-    use windows::Win32::{
-        Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle},
-        System::Threading::GetCurrentProcess,
+    use windows::Win32::Foundation::{
+        DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle,
     };
+
+    /// Microsoft Learn, Job Object Security and Access Rights: the right to
+    /// query a job, without the right to assign processes to it.
+    const JOB_OBJECT_QUERY: u32 = 0x0004;
 
     const LIMITS: Limits = Limits {
         case: Duration::from_secs(120),
@@ -550,8 +677,11 @@ mod tests {
             HANDLE(self.0.as_raw_handle())
         }
         fn join(&self, job: &Job) -> Result<(), Error> {
-            unsafe { AssignProcessToJobObject(raw(&job.handle), self.handle()) }
-                .map_err(|e| os("assign test member", e))
+            job.assign(&self.0)
+        }
+        /// Whether the child still waits on its initial thread, unresumed.
+        fn waits(&self) -> bool {
+            child_threads(&self.0).unwrap().iter().any(|t| t.suspended)
         }
         fn signaled(&self) -> bool {
             unsafe { WaitForSingleObject(self.handle(), 0) == WAIT_OBJECT_0 }
@@ -783,6 +913,116 @@ mod tests {
         job.terminate_and_wait()?;
         assert!(holder.signaled());
         assert!(inner.signaled());
+        Ok(())
+    }
+
+    #[test]
+    fn a_child_its_job_refuses_never_runs_and_is_the_only_one_ended() -> Result<(), Error> {
+        if supervised(
+            "platform::implementation::tests::a_child_its_job_refuses_never_runs_and_is_the_only_one_ended",
+        ) {
+            return Ok(());
+        }
+        // A handle of the job without the right to assign, so Windows itself
+        // refuses the membership. Catches a child resumed before it joins (it
+        // no longer waits when `join` is called), a refused child left behind
+        // (not signaled), and an ended neighbour.
+        let job = Job::new(false)?;
+        let mut copy = HANDLE::default();
+        // SAFETY: valid handles of this process; the copy is owned below.
+        let refusing = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                raw(&job.handle),
+                GetCurrentProcess(),
+                &mut copy,
+                JOB_OBJECT_QUERY,
+                false,
+                DUPLICATE_HANDLE_OPTIONS(0),
+            )
+            .map_err(|e| os("copy the test job", e))?;
+            Job {
+                handle: owned(copy),
+                finished: Mutex::new(false),
+            }
+        };
+        let (mut refused, neighbour) = (TestChild::start(), TestChild::start());
+        let mut waited = false;
+        let error = start_suspended(&mut refused.0, |child| {
+            waited = child_threads(child)?.iter().any(|t| t.suspended);
+            refusing.assign(child)
+        })
+        .unwrap_err();
+        assert_eq!(error.operation, "assign owned tree");
+        assert!(waited, "the child ran before it joined its job");
+        assert!(refused.signaled());
+        assert!(!neighbour.signaled() && neighbour.waits());
+        assert!(job.list(1)?.ids.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_child_that_did_not_wait_to_join_its_job_is_refused_and_ended() -> Result<(), Error> {
+        if supervised(
+            "platform::implementation::tests::a_child_that_did_not_wait_to_join_its_job_is_refused_and_ended",
+        ) {
+            return Ok(());
+        }
+        // A launch that loses CREATE_SUSPENDED runs its child before the job
+        // owns it. The start sees that nothing waited and fails, so no managed
+        // launch works without the flag. The child runs no test: it reads its
+        // open stdin for as long as it lives.
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "platform::implementation::tests::reads_until_eof",
+                "--skip",
+                READS_UNTIL_EOF,
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW.0);
+        let mut running = TestChild(command.spawn().unwrap());
+        // Held apart from the child: its wait would close it.
+        let stdin = running.0.stdin.take();
+        let job = Job::new(true)?;
+        let error = start_suspended(&mut running.0, |child| job.assign(child)).unwrap_err();
+        assert_eq!(error.operation, "resume child");
+        assert!(running.signaled());
+        drop(stdin);
+        Ok(())
+    }
+
+    const READS_UNTIL_EOF: &str = "hbs_rpc child that reads until eof";
+    #[test]
+    fn reads_until_eof() {
+        if std::env::args().any(|arg| arg == READS_UNTIL_EOF) {
+            io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_thread_of_another_process_is_never_resumed() -> Result<(), Error> {
+        if supervised(
+            "platform::implementation::tests::a_thread_of_another_process_is_never_resumed",
+        ) {
+            return Ok(());
+        }
+        // The identifier of a listed thread that is gone can name a thread of
+        // another process by the time it is opened. Model it with the other
+        // process's own waiting thread. Catches a resume that trusts the
+        // identifier, and a list that holds the threads of other processes.
+        let (child, other) = (TestChild::start(), TestChild::start());
+        let foreign = child_threads(&other.0)?;
+        let own = child_threads(&child.0)?;
+        assert!(own.iter().all(|t| foreign.iter().all(|f| f.id != t.id)));
+        for thread in &foreign {
+            let error = resume_thread(&child.0, thread.id).unwrap_err();
+            assert_eq!(error.operation, "check child thread");
+        }
+        assert!(other.waits() && child.waits());
         Ok(())
     }
 

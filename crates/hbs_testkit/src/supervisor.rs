@@ -534,8 +534,7 @@ mod tests {
             .creation_flags(job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED)
             .spawn()
             .unwrap();
-        owned.assign(member.as_raw_handle()).unwrap();
-        job::resume_initial_thread(member.id()).unwrap();
+        job::start_suspended(&mut member, |member| owned.assign(member.as_raw_handle())).unwrap();
         wait_until_ready(&mut member);
         // From here on only the job knows the member, like a process a program leaves running.
         drop(member);
@@ -551,6 +550,101 @@ mod tests {
             .unwrap();
         assert_ne!(pid, std::process::id());
         fs::remove_file("descendant-live").unwrap();
+    }
+
+    fn waits(child: &std::process::Child) -> bool {
+        job::child_threads(child)
+            .unwrap()
+            .iter()
+            .any(|thread| thread.suspended)
+    }
+
+    #[test]
+    fn a_program_its_job_refuses_never_runs_and_is_the_only_one_ended() {
+        if supervise(
+            "supervisor::tests::a_program_its_job_refuses_never_runs_and_is_the_only_one_ended",
+            OUTER,
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        // Catches a program resumed before it joins its job (it no longer waits when the join is
+        // asked), a refused program left behind (it has not ended) and an ended neighbour.
+        let suspended = || {
+            descendant_command()
+                .creation_flags(job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED)
+                .spawn()
+                .unwrap()
+        };
+        let (mut refused, mut neighbour) = (suspended(), suspended());
+        let mut waited = false;
+        let error = job::start_suspended(&mut refused, |child| {
+            waited = waits(child);
+            Err(io::Error::other("EXAMPLE refusal"))
+        })
+        .unwrap_err();
+        assert!(waited, "the program ran before it joined its job");
+        let message = error.to_string();
+        assert!(
+            message.starts_with("EXAMPLE refusal; it was ended (Ok("),
+            "{message}"
+        );
+        let ended = job::wait_process(refused.as_raw_handle(), Instant::now()).unwrap();
+        assert!(ended);
+        assert!(!Path::new("descendant-live").exists());
+        assert!(waits(&neighbour));
+        neighbour.kill().unwrap();
+        neighbour.wait().unwrap();
+    }
+
+    #[test]
+    fn a_program_that_did_not_wait_to_join_its_job_is_refused_and_ended() {
+        if supervise(
+            "supervisor::tests::a_program_that_did_not_wait_to_join_its_job_is_refused_and_ended",
+            OUTER,
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        // A launch that loses CREATE_SUSPENDED runs its program before the job owns it: the
+        // start sees that nothing waited and fails.
+        let owned = Job::new().unwrap();
+        let mut running = descendant_command().spawn().unwrap();
+        let error = job::start_suspended(&mut running, |child| owned.assign(child.as_raw_handle()))
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("has no suspended thread"), "{message}");
+        let ended = job::wait_process(running.as_raw_handle(), Instant::now()).unwrap();
+        assert!(ended);
+    }
+
+    #[test]
+    fn a_thread_of_another_process_is_never_resumed() {
+        if supervise(
+            "supervisor::tests::a_thread_of_another_process_is_never_resumed",
+            OUTER,
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        // The identifier of a listed thread that is gone can name a thread of another process by
+        // the time it is opened; modelled with the other process's own waiting thread. Catches a
+        // resume that trusts the identifier.
+        let mut children = [(); 2].map(|()| {
+            descendant_command()
+                .creation_flags(job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED)
+                .spawn()
+                .unwrap()
+        });
+        for thread in job::child_threads(&children[1]).unwrap() {
+            let error = job::resume_thread(&children[0], thread.id).unwrap_err();
+            assert!(error.to_string().contains("is not a thread of process"));
+        }
+        assert!(children.iter().all(waits));
+        for child in &mut children {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
     }
 
     #[test]
