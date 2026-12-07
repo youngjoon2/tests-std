@@ -222,3 +222,6 @@
 
 ## UXR-W3O 수정 회차 1 (2026-12-08)
 - 끝 9a643da5, 자기 핵심 gate와 자체 시험 700 PASS(`paths` 포함). 주도 세션이 차이를 읽음: F1~F4, L1 고쳐짐. L1은 사실이었다(엔진이 시험 스레드를 기다림). 병합 504dd113. 정책 파일은 전송 이름을 더한 것뿐이라 병합 뒤 새 gate의 전체 gate로 판정(앞의 판단). 전체 gate는 다른 시험이 돌지 않을 때 GATE-SPAWN·GATE-FIX와 함께 한 번.
+
+- main 504dd113(GATE-SPAWN, GATE-FIX, UXR-W3O) 조용한 전체 gate PASS 19.3분, push함. 시험은 빨라졌다(`hbs_cli` 193 s, `hbstudio` 43 s). 늘어난 것은 컴파일이다: `hbs_wire`·`hbs_rpc`·`hbs_testkit`이 바뀌어 거의 전부를 다시 지었고 컴파일 다섯 번의 합이 약 10.2분(clippy 83+68 s, bins 140+60 s, 시험 263 s)이다. 다음에 볼 것은 컴파일(링커, 되풀이 빌드, 작업 수)이다: GATE-SPLIT 뒤 GATE-BUILD(진단).
+- SIM-REAP(g1)과 GATE-SPLIT(g2)을 504dd113에서 띄움. 범위는 겹치지 않는다.
