@@ -3052,10 +3052,12 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 ### 시뮬레이터 호스트
 
-- `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 구현은 P3-N2다.
+- `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 아직 없다: 꾸러미 P3-N3W 뒤의 시뮬레이터 호스트는 묶음 E를 읽고 거절한다(`hbs_sim.md`의 「P3-N3W」).
 - 집계 읽기는 `device.invoke`(읽기)로 오고 `World::aggregate`의 답의 근거를 `basis`로 싣는다.
 
 ### 세션 메서드의 답 (11.1절의 꼴, 수정 회차 1, 판정 J206의 F4)
+
+지금(P3-N3W) 호스트는 세션 메서드를 보내지 않는다. 코덱만 있고 이 표의 구현은 뒤의 조각이다. 호스트가 짓는 계획, 호출, `command.run`은 묶음 E의 멤버를 쓰지 않으므로 바이트가 그대로다.
 
 호스트가 묶음 E의 답을 엔진에 줄 결과로 옮기는 표다. 오류 답, 기한, 연결의 끝, 쓰지 못한 요청의 행은 11.1절 그대로다(`AdapterRejected`, `NotSent`, `Unknown(AdapterSaidUnknown | Io | Deadline | ReplyLost)`, `PortLost`). 결과의 철자는 기록의 `resource` 줄의 `outcome`이다(`hbs_record.md`의 「기록 판 7」).
 

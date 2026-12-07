@@ -44,10 +44,11 @@ use hbs_rpc::{
 };
 use hbs_schema::Name;
 use hbs_wire::device::{
-    ArgValue, Body, Close, Credit, DeviceOpen, Empty, ErrorData, ErrorKind, ErrorObject,
-    Initialize, Invoke, Mark, MessageClass, Method, OpenMode, PeerInfo, Safe, SafePlan,
-    SafePlanEntry, SimAdvance, Subscribe, value_to_wire,
+    Body, Close, Credit, DeviceOpen, Empty, ErrorData, ErrorKind, ErrorObject, Initialize, Invoke,
+    Mark, MessageClass, Method, OpenMode, PeerInfo, Safe, SafePlan, SafePlanEntry, SimAdvance,
+    Subscribe, value_to_wire,
 };
+use hbs_wire::session::ArgSlot;
 use hbs_wire::{Known, PROTOCOL, RawJson, WireError};
 
 use crate::intake::{self, Received, Subscriptions, Unpassed, Unserved};
@@ -477,6 +478,7 @@ impl Link {
                     target: entry.target.as_str().to_owned(),
                     delay_ms: entry.delay_ms,
                     grace_ms: entry.grace_ms,
+                    session_id: None,
                 })
                 .collect(),
         };
@@ -525,10 +527,12 @@ impl Link {
             return (parts, body);
         };
         let device = device.clone();
-        let args: Result<Vec<(String, ArgValue)>, WireError> = parts
+        let args: Result<Vec<(String, ArgSlot)>, WireError> = parts
             .args
             .iter()
-            .map(|(name, value)| value_to_wire(value).map(|arg| (name.as_str().to_owned(), arg)))
+            .map(|(name, value)| {
+                value_to_wire(value).map(|arg| (name.as_str().to_owned(), arg.into()))
+            })
             .collect();
         let body = args.and_then(|args| {
             Invoke {
@@ -539,6 +543,7 @@ impl Link {
                 channel: Some(device.channel),
                 args,
                 deadline_ms,
+                artifact_dir: None,
             }
             .encode()
         });

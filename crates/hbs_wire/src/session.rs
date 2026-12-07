@@ -3,14 +3,13 @@
 //! to bodies of earlier bundles (a safe plan's session entry and its answer, an aggregate's basis,
 //! the place and the report of a call's artifacts), and a simulation's form of a secret argument.
 //!
-//! The shapes are the contract's plain data and their spellings are real. Their codecs are not in
-//! this package: package P3-N3 adds the methods to [`Method`](crate::device::Method) (the crates
-//! that match it, `hbs_adapter` and the hosts, in the same change), writes and reads these bodies
-//! (`Body`), adds the new members to the bodies of bundles A to D and lists `artifact_dir` among
-//! the transcript's masked fields. The protocol major stays 1 ([`PROTOCOL`](crate::PROTOCOL)).
+//! The codec (`Body`) of these bodies and members is `bodies::session`, the methods are
+//! [`Method`](crate::device::Method)'s. The protocol major stays 1 ([`PROTOCOL`](crate::PROTOCOL)):
+//! a body that uses no member of bundle E is written byte for byte as before. No adapter,
+//! simulator host or engine runs a session yet: each refuses what it receives of the bundle.
 
 use hbs_catalog::session::SessionState;
-use hbs_record::version7::SecretMarker;
+pub use hbs_record::version7::SecretMarker;
 use hbs_schema::{ClockName, TimeInterval};
 
 use crate::Known;
@@ -48,6 +47,22 @@ pub const SESSION_ID_MAX: usize = 64;
 pub enum ArgSlot {
     Value(ArgValue),
     Marker(SecretMarker),
+}
+
+impl ArgSlot {
+    /// The value; `None` for a marker, which holds none.
+    pub fn value(&self) -> Option<&ArgValue> {
+        match self {
+            ArgSlot::Value(value) => Some(value),
+            ArgSlot::Marker(_) => None,
+        }
+    }
+}
+
+impl From<ArgValue> for ArgSlot {
+    fn from(value: ArgValue) -> ArgSlot {
+        ArgSlot::Value(value)
+    }
 }
 
 /// `device.session_start` params: start the declared session `session` of the endpoint as
@@ -168,9 +183,9 @@ pub struct SafeSession {
 mod tests {
     use super::*;
 
-    /// The method names are the contract's, distinct, and none is a method of the bundles before.
-    /// Catches a name typed otherwise than `hbs_wire.md` ("P3-C2") and a bundle-E name that an
-    /// earlier bundle's table already reads.
+    /// The method names are the contract's, distinct, the last five of the device methods in
+    /// their order, and no command method. Catches a name typed otherwise than `hbs_wire.md`
+    /// ("P3-C2") and a method left out of the device table or out of its place.
     #[test]
     fn the_method_names_of_bundle_e_are_the_contracts() {
         assert_eq!(
@@ -185,8 +200,12 @@ mod tests {
         );
         for (at, name) in METHODS.iter().enumerate() {
             assert!(!METHODS[..at].contains(name), "{name}");
-            assert_eq!(crate::device::Method::parse(name), None, "{name}");
             assert_eq!(crate::command::Method::parse(name), None, "{name}");
         }
+        let device = &crate::device::Method::ALL[19..];
+        assert_eq!(
+            device.iter().map(|m| m.as_str()).collect::<Vec<_>>(),
+            METHODS
+        );
     }
 }

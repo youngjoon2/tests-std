@@ -3,6 +3,7 @@
 //! request so a late callback cannot act on the next invocation.
 
 use crate::device::{ArgValue, Direction, Outcome, ValueKind, ValueOut};
+use crate::session::{ArgSlot, ArtifactReport};
 use crate::{Known, RawJson};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,12 +39,15 @@ impl Method {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub command: String,
-    pub args: Vec<(String, ArgValue)>,
+    /// Each a value or, in a simulation run only, the marker of a secret (bundle E).
+    pub args: Vec<(String, ArgSlot)>,
     pub roles: Vec<(String, String)>,
     pub deadline_ms: u64,
+    /// Bundle E: the absolute folder of the command's declared artifacts.
+    pub artifact_dir: Option<String>,
 }
-/// The result of `command.run`: `outcome, outputs, detail?` (contract change P2-C, package
-/// CALC-N1). An output with a device origin carries its time; a computed one does not.
+/// The result of `command.run`: `outcome, outputs, detail?, artifacts?` (contract change P2-C,
+/// package CALC-N1; bundle E). An output with a device origin carries its time; a computed one does not.
 /// `detail` is the pack's word for why an outcome that is not `done` came (a `calc` failure's
 /// reason); a `done` result has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,13 +55,15 @@ pub struct Finished {
     pub outcome: Known<Outcome>,
     pub outputs: Vec<(String, CommandOutput)>,
     pub detail: Option<String>,
+    /// Bundle E: the artifacts the command says it wrote into its `artifact_dir`.
+    pub artifacts: Option<Vec<ArtifactReport>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Invoke {
     pub parent: String,
     pub role: String,
     pub member: String,
-    pub args: Vec<(String, ArgValue)>,
+    pub args: Vec<(String, ArgSlot)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wait {

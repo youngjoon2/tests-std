@@ -99,6 +99,7 @@ fn owner_entry() {
                     target: "off".into(),
                     delay_ms: 0,
                     grace_ms: if case == "grace" { 50 } else { 0 },
+                    session_id: None,
                 })
                 .collect(),
         },
@@ -112,6 +113,7 @@ fn owner_entry() {
             channel: Some("a".into()),
             args: Vec::new(),
             deadline_ms: 5000,
+            artifact_dir: None,
         };
         let pending = adapter
             .request(Method::DeviceInvoke.as_str(), Some(&body.encode().unwrap()))

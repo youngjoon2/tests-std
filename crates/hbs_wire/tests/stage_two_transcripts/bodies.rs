@@ -369,7 +369,7 @@ fn variant_bodies_read_into_their_hand_written_values() {
         .value
         .args
         .iter()
-        .map(|(name, arg)| (name.as_str(), arg.kind.clone()))
+        .map(|(name, arg)| (name.as_str(), arg.value().and_then(|arg| arg.kind.clone())))
         .collect();
     assert_eq!(
         kinds,
@@ -383,11 +383,9 @@ fn variant_bodies_read_into_their_hand_written_values() {
         ]
     );
     let load: Received<Invoke> = decoded(&file, 6, "params");
-    assert_eq!(load.value.args[1].1.value.get(), "true");
-    assert_eq!(
-        load.value.args[1].1.kind,
-        Some(Known::Known(ValueKind::Bool))
-    );
+    let load = crate::bundle_b::argument(&load.value, 1);
+    assert_eq!(load.value.get(), "true");
+    assert_eq!(load.kind, Some(Known::Known(ValueKind::Bool)));
 }
 
 /// The unit table of a run on the demo project: the product table with the demo pack's `rpm`

@@ -9,15 +9,26 @@ use crate::json::{self, Kind, Node};
 use crate::record::MASK;
 
 /// `params.host.version` of an `initialize` request and `result.adapter.version` of a reply
-/// whose `result.adapter` is an object with a `version`.
+/// whose `result.adapter` is an object with a `version`; `params.artifact_dir` of the three
+/// requests that carry the place of a call's artifacts (bundle E).
 pub(crate) fn transcript_line(line: &str) -> Result<String, WireError> {
     let node = json::read(line)?;
     let mut targets = Vec::new();
-    let initialize = member(&node, "method")
-        .and_then(|method| method.string("method").ok())
-        .is_some_and(|method| method == "initialize");
-    if initialize && let Some(version) = within(&node, &["params", "host", "version"]) {
-        targets.push(version);
+    let method = member(&node, "method").and_then(|method| method.string("method").ok());
+    let is = |names: &[&str]| {
+        method
+            .as_deref()
+            .is_some_and(|method| names.contains(&method))
+    };
+    if is(&["initialize"]) {
+        targets.extend(within(&node, &["params", "host", "version"]));
+    }
+    if is(&[
+        crate::device::Method::DeviceSessionStart.as_str(),
+        crate::device::Method::DeviceInvoke.as_str(),
+        crate::command::Method::Run.as_str(),
+    ]) {
+        targets.extend(within(&node, &["params", "artifact_dir"]));
     }
     if let Some(version) = within(&node, &["result", "adapter", "version"]) {
         targets.push(version);

@@ -102,12 +102,13 @@ impl Run<'_> {
                     .iter()
                     .map(|(name, value)| {
                         device::value_to_wire(value)
-                            .map(|value| (name.as_str().into(), value))
+                            .map(|value| (name.as_str().into(), value.into()))
                             .map_err(vector_argument)
                     })
                     .collect::<Result<_, _>>()?,
                 // Leave one second for the adapter's typed deadline answer within the host cap.
                 deadline_ms: 4000,
+                artifact_dir: None,
             },
         })
     }
@@ -645,7 +646,7 @@ impl Run<'_> {
             ));
         }
         if fault == "exception" {
-            let refused = observe::result::<device::Invoked>(&reply)
+            let refused = observe::invoked(&reply)
                 .is_ok_and(|answer| answer.outcome == Known::Known(device::Outcome::Rejected));
             if !refused {
                 return Err(human!(

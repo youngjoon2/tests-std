@@ -397,3 +397,13 @@ current
 conformance
 failures
 vector
+
+# Contract change P3-C2, package P3-N3W (ADR 0061, 0062; hbs_wire.md, section P3-C2): the members of
+# protocol bundle E that are common words (state, seq, samples, lost, bytes, sha256 are listed above;
+# session_id and artifact_dir are field names; session stays out, as the stage 5 note says).
+basis
+span
+artifacts
+sessions
+secret
+sensitive

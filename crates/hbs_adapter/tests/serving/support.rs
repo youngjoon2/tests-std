@@ -149,6 +149,7 @@ pub(super) fn plan(connection: &mut Connection, id: &str, items: &[(&str, &str, 
                         target: (*target).into(),
                         delay_ms: *delay_ms,
                         grace_ms: *grace_ms,
+                        session_id: None,
                     },
                 )
                 .collect(),
@@ -165,6 +166,7 @@ pub(super) fn call(verb: &str, ms: u64) -> device::Invoke {
         channel: Some("a".into()),
         args: Vec::new(),
         deadline_ms: ms,
+        artifact_dir: None,
     }
 }
 pub(super) fn entered(events: &mut Events) {

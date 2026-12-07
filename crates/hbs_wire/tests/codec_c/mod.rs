@@ -52,6 +52,7 @@ fn malformed_device_fields_are_refused_and_post_write_reasons_are_preserved() {
                 detail: None,
             }),
         }],
+        sessions: None,
     };
     assert_eq!(d::SafeDone::decode(&raw(text)).unwrap().value, sent);
     assert_eq!(sent.encode().unwrap().get(), text);
@@ -64,6 +65,7 @@ fn malformed_device_fields_are_refused_and_post_write_reasons_are_preserved() {
             }),
             ..sent.channels[0].clone()
         }],
+        sessions: None,
     };
     assert_eq!(
         empty_detail.encode().unwrap().get(),

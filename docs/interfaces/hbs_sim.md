@@ -1963,3 +1963,14 @@ impl World {
 - **경계.** 전송(`hbs_wire`)의 `detail`은 한 글이다. 호스트 `hbs-sim.exe`는 영어 글을 싣는다. 두 글을 싣는 것은 전송의 계약 변경이다(이름 붙은 한계의 크레이트).
 - **시험.** `src/arguments.rs`의 `the_refusals_of_the_arguments_are_english`: 영어 글은 ASCII이고 한국어 글은 역따옴표 밖에 라틴 글자가 없다.
 
+## P3-N3W · 시뮬레이터 호스트가 받는 묶음 E (꾸러미 P3-N3W)
+
+전송 묶음 E의 코덱이 생겨([hbs_wire.md](hbs_wire.md)의 「P3-C2」) `hbs-sim.exe`가 세션 메서드와 새 멤버를 읽는다. 쌍둥이의 세션(「P3-C1」)을 부르는 일, V7, V8은 아직 없다. 21절과 22절에 다음을 더한다.
+
+- **`device.session_start`.** `params`, 열린 장치, 끝점, 채널을 이 차례로 보고(어긋나면 `rejected`) `unsupported`다. `detail`은 없다.
+- **`device.session_update`, `device.session_read`, `device.session_stop`.** 이 호스트에는 세션이 없으므로 어느 `session_id`도 모른다: `rejected`다. 읽히지 않는 `params`와 열리지 않은 장치도 `rejected`다.
+- **`device.session_event`.** 호스트의 요청이 아니다: 요청으로 오면 `params`를 보지 않고 `unsupported`다.
+- **`device.safe_plan`.** `session_id`가 든 항목이 하나라도 있으면 계획 전체가 `rejected`다. 그 항목의 `target`이 동작의 이름과 같아도 그렇다. 앞에 저장한 계획과 판은 그대로다. 그래서 저장된 계획에는 세션 항목이 없고 `device.safe`의 답에 `sessions`가 없다.
+- **`device.invoke`.** `artifact_dir`이 있으면 `rejected`다(쌍둥이는 아티팩트를 만들지 않는다). 인자에 비밀의 표지가 있으면 `rejected`다(「P3-C1」의 「그 인자가 있는지만 본다」는 뒤의 조각이다).
+- 어느 거절도 세계, 시각, 저장된 계획을 바꾸지 않는다.
+- **시험.** `tests/bundle_e`의 `every_request_of_a_session_is_refused`, `a_safe_plan_that_stops_a_session_is_refused_and_the_stored_plan_stays`, `a_call_with_a_folder_or_a_marker_is_refused_and_nothing_is_done`.

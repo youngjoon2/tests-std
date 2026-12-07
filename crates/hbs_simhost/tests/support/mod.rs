@@ -581,6 +581,7 @@ pub fn plan(device: &str, revision: u64, targets: &[&str]) -> SafePlan {
                 target: (*target).to_owned(),
                 delay_ms: 0,
                 grace_ms: 0,
+                session_id: None,
             })
             .collect(),
     }
@@ -605,10 +606,12 @@ pub fn call(device: &str, member: &str, args: &[(&str, &str, Option<&str>)]) -> 
                         value: raw_json(&format!("\"{value}\"")),
                         unit: unit.map(str::to_owned),
                         kind: None,
-                    },
+                    }
+                    .into(),
                 )
             })
             .collect(),
         deadline_ms: DEADLINE_MS,
+        artifact_dir: None,
     }
 }

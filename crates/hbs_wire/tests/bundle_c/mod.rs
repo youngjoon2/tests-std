@@ -17,7 +17,7 @@ fn bundle_c_methods_have_independent_fixed_lanes() {
         ("tunnel.read", Down, Notification, MessageClass::Normal),
         ("driver.discover", Down, Request, MessageClass::Normal),
     ];
-    let actual: Vec<_> = Method::ALL[13..]
+    let actual: Vec<_> = Method::ALL[13..19]
         .iter()
         .map(|method| {
             (
@@ -29,7 +29,7 @@ fn bundle_c_methods_have_independent_fixed_lanes() {
         })
         .collect();
     assert_eq!(actual, expected);
-    for method in Method::ALL[13..].iter().copied() {
+    for method in Method::ALL[13..19].iter().copied() {
         assert_eq!(Method::parse(method.as_str()), Some(method));
     }
     for name in [
@@ -217,6 +217,7 @@ fn each_optional_member_keeps_its_declared_value() {
                     detail: Some("example".into()),
                 }),
             }],
+            sessions: None,
         },
         r#"{"channels":[{"endpoint":"out","channel":"1","commanded":false,"reason":{"kind":"io","detail":"example"}}]}"#,
     );

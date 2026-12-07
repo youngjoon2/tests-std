@@ -403,6 +403,7 @@ impl<'a> Run<'a> {
                         target: entry.target.as_str().into(),
                         delay_ms: entry.delay_ms,
                         grace_ms: entry.grace_ms,
+                        session_id: None,
                     })
                     .collect(),
             ),

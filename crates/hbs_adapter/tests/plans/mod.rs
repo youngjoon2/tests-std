@@ -76,6 +76,7 @@ fn item(channel: &str, target: &str, delay_ms: u64) -> d::SafePlanEntry {
         target: target.into(),
         delay_ms,
         grace_ms: 0,
+        session_id: None,
     }
 }
 fn plan(device: &str, revision: u64, items: Vec<d::SafePlanEntry>) -> d::SafePlan {
@@ -169,6 +170,45 @@ fn plan_validation_follows_the_hand_cases_and_preserves_previous_plans() {
                 );
             }
         }
+    }
+}
+
+/// Package P3-N3W: a plan that stops a session (`session_id`, bundle E) is refused whole by a
+/// runtime that holds no session, wherever the entry stands and also when its target is the name
+/// of a declared safety verb; the plan stored before stays and is what runs. Catches the entry
+/// executed as a verb, the entry left out of a plan that is then stored, and a refused plan that
+/// takes the revision.
+#[test]
+fn a_plan_that_stops_a_session_is_refused_and_the_stored_plan_runs() {
+    let session = |channel: &str, target: &str| d::SafePlanEntry {
+        session_id: Some("r1".into()),
+        ..item(channel, target, 0)
+    };
+    for items in [
+        vec![session("b", "off")],
+        vec![session("b", "profile"), item("b", "off", 0)],
+        vec![item("b", "off", 0), session("b", "off")],
+    ] {
+        let mut plans = SavedPlans::new();
+        let mut driver = Recording { calls: Vec::new() };
+        plans.opened(&opened("EXAMPLE1")).unwrap();
+        let refused = plans.store(&plan("EXAMPLE1", 1, items.clone()), &driver);
+        kind(refused, d::ErrorKind::Unsupported);
+        let scope = || SafeScope::Device("EXAMPLE1".into());
+        let deadline = || Instant::now() + std::time::Duration::from_secs(1);
+        // Nothing was stored in place of the refused plan.
+        assert!(plans.execute(scope(), &mut driver, deadline()).is_err());
+        plans
+            .store(&plan("EXAMPLE1", 1, vec![item("a", "off", 0)]), &driver)
+            .unwrap();
+        let refused = plans.store(&plan("EXAMPLE1", 2, items), &driver);
+        kind(refused, d::ErrorKind::Unsupported);
+        let done = plans.execute(scope(), &mut driver, deadline()).unwrap();
+        assert_eq!(driver.calls, ["EXAMPLE1:a:off"]);
+        assert_eq!((done[0].1.channels.len(), &done[0].1.sessions), (1, &None));
+        plans
+            .store(&plan("EXAMPLE1", 2, vec![item("a", "off", 0)]), &driver)
+            .unwrap();
     }
 }
 

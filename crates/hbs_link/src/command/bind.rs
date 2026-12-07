@@ -5,6 +5,7 @@ use hbs_schema::{Name, Nanos, UnitTable, Value, ValueType, language::LocalizedTe
 use hbs_wire::{
     Known,
     device::{self, ArgValue, Body, ErrorKind, ValueKind},
+    session::ArgSlot,
 };
 
 fn name(word: &str) -> Result<Name, String> {
@@ -53,7 +54,15 @@ pub fn bind_callback(
                 .map(|(_, role)| role)
                 .ok_or("undeclared_role")?;
             let member = name(&c.member)?;
-            let args = arguments(actual, &member, c.args)?;
+            let mut values = Vec::with_capacity(c.args.len());
+            for (key, arg) in c.args {
+                // `Exchange::receive` lets no marker through.
+                let ArgSlot::Value(value) = arg else {
+                    return Err("invalid_value".to_owned());
+                };
+                values.push((key, value));
+            }
+            let args = arguments(actual, &member, values)?;
             Callback::Invoke {
                 formal,
                 member,

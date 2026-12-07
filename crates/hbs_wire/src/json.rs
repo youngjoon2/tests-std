@@ -308,6 +308,11 @@ impl<'n, 'a> Fields<'n, 'a> {
         }
     }
 
+    /// How many members the object has, known or not.
+    pub(crate) fn len(&self) -> usize {
+        self.members.len()
+    }
+
     /// The member `key`, if the object has it. It is known from now on.
     pub(crate) fn opt(&mut self, key: &str) -> Option<&'n Node<'a>> {
         let members = self.members;

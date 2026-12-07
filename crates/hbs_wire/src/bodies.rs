@@ -14,6 +14,7 @@ use crate::device::{
     Subscribe, Subscribed, Through, ValueKind, ValueOut,
 };
 use crate::json::{self, Fields, Found, Kind, Node, Object};
+use crate::session::ArgSlot;
 use crate::time::{read_interval, write_interval};
 
 /// How one body, or one object inside it, is written and read.
@@ -56,6 +57,7 @@ mod bundle_c;
 mod command;
 mod control;
 mod discovery;
+mod session;
 
 bodies!(
     Initialize,
@@ -322,7 +324,7 @@ impl Shape for SafePlanEntry {
         out.string("target", &self.target);
         out.number("delay_ms", self.delay_ms);
         out.number("grace_ms", self.grace_ms);
-        Ok(())
+        session::write_entry_session(out, &self.session_id)
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -332,6 +334,7 @@ impl Shape for SafePlanEntry {
             target: fields.string("target")?,
             delay_ms: fields.u64("delay_ms")?,
             grace_ms: fields.u64("grace_ms")?,
+            session_id: session::read_entry_session(fields)?,
         })
     }
 }
@@ -449,6 +452,7 @@ impl Shape for Invoke {
                 .try_for_each(|(name, arg)| out.object(name, |out| arg.write(out)))
         })?;
         out.number("deadline_ms", self.deadline_ms);
+        session::write_artifact_dir(out, &self.artifact_dir);
         Ok(())
     }
 
@@ -460,7 +464,7 @@ impl Shape for Invoke {
         let channel = fields.opt_string("channel")?;
         let args = fields.req("args")?;
         let args = fields.named(args, "args", |name, fields| {
-            Ok((name.to_owned(), ArgValue::read(fields)?))
+            Ok((name.to_owned(), ArgSlot::read(fields)?))
         })?;
         Ok(Invoke {
             device,
@@ -470,6 +474,7 @@ impl Shape for Invoke {
             channel,
             args,
             deadline_ms: fields.u64("deadline_ms")?,
+            artifact_dir: session::read_artifact_dir(fields)?,
         })
     }
 }
@@ -513,7 +518,9 @@ impl Shape for Invoked {
             self.values
                 .iter()
                 .try_for_each(|(name, value)| out.object(name, |out| value.write(out)))
-        })
+        })?;
+        session::write_basis(out, &self.basis)?;
+        session::write_artifacts(out, &self.artifacts)
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -522,7 +529,12 @@ impl Shape for Invoked {
         let values = fields.named(values, "values", |name, fields| {
             Ok((name.to_owned(), ValueOut::read(fields)?))
         })?;
-        Ok(Invoked { outcome, values })
+        Ok(Invoked {
+            outcome,
+            values,
+            basis: session::read_basis(fields)?,
+            artifacts: session::read_artifacts(fields)?,
+        })
     }
 }
 
@@ -574,12 +586,14 @@ impl Shape for SafeDone {
             self.channels
                 .iter()
                 .try_for_each(|channel| items.object(|out| channel.write(out)))
-        })
+        })?;
+        session::write_safe_sessions(out, &self.sessions)
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(SafeDone {
             channels: fields.objects("channels", SafeChannel::read)?,
+            sessions: session::read_safe_sessions(fields)?,
         })
     }
 }

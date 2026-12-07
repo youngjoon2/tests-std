@@ -41,6 +41,7 @@ impl Shape for Run {
             Ok(())
         })?;
         out.number("deadline_ms", self.deadline_ms);
+        session::write_artifact_dir(out, &self.artifact_dir);
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -63,11 +64,12 @@ impl Shape for Run {
             args,
             roles,
             deadline_ms,
+            artifact_dir: session::read_artifact_dir(fields)?,
         })
     }
 }
 impl Shape for Finished {
-    /// `outcome, outputs, detail?` (contract change P2-C): the detail of an outcome that is not
+    /// `outcome, outputs, detail?, artifacts?` (contract changes P2-C and P3-C2): the detail of an outcome that is not
     /// `done`; a `done` result has none.
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.string(
@@ -83,7 +85,7 @@ impl Shape for Finished {
             }
             out.string("detail", detail);
         }
-        Ok(())
+        session::write_artifacts(out, &self.artifacts)
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         let outcome = known(fields, "outcome", Outcome::parse)?;
@@ -97,6 +99,7 @@ impl Shape for Finished {
             outcome,
             outputs,
             detail,
+            artifacts: session::read_artifacts(fields)?,
         })
     }
 }

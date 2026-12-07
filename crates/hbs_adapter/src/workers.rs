@@ -240,6 +240,8 @@ fn invoke(device: &mut dyn Device, call: &device::Invoke, deadline: Instant) -> 
     codec::encode(&device::Invoked {
         outcome: Known::Known(result.outcome),
         values,
+        basis: None,
+        artifacts: None,
     })
 }
 

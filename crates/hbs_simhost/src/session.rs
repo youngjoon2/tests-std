@@ -48,6 +48,7 @@ use hbs_wire::device::{
     SimAdvance, SimAdvanced, Subscribe, Subscribed, ValueOut, arg_from_wire, ratings_to_wire,
     value_out_to_wire,
 };
+use hbs_wire::session::{SessionRead, SessionStart, SessionStop, SessionUpdate};
 use hbs_wire::{Known, PROTOCOL, RawJson};
 use std::collections::BTreeMap;
 
@@ -317,6 +318,19 @@ impl Session {
             Method::SimAdvance => self.advance(read(params)?),
             Method::DeviceSubscribe => self.subscribe(read(params)?),
             Method::DeviceMark => self.mark(read(params)?),
+            Method::DeviceSessionStart => self.session_start(read(params)?),
+            Method::DeviceSessionUpdate => {
+                let request: SessionUpdate = read(params)?;
+                Err(self.unknown_session(&request.device, &request.session_id))
+            }
+            Method::DeviceSessionRead => {
+                let request: SessionRead = read(params)?;
+                Err(self.unknown_session(&request.device, &request.session_id))
+            }
+            Method::DeviceSessionStop => {
+                let request: SessionStop = read(params)?;
+                Err(self.unknown_session(&request.device, &request.session_id))
+            }
             // Not requests from the host; `answer` refuses them before this.
             Method::DeviceCredit
             | Method::DeviceEvent
@@ -326,7 +340,31 @@ impl Session {
             | Method::DeviceHealth
             | Method::TunnelWrite
             | Method::TunnelRead
-            | Method::DriverDiscover => Err(Refusal::Unsupported),
+            | Method::DriverDiscover
+            | Method::DeviceSessionEvent => Err(Refusal::Unsupported),
+        }
+    }
+
+    /// `device.session_start`: this host starts no session of a twin yet, so every start of an
+    /// open device is `unsupported`. Nothing changes, also not the world.
+    fn session_start(&self, request: SessionStart) -> Result<Box<RawValue>, Refusal> {
+        let device = open_device(&self.devices, &request.device)?;
+        if request.endpoint != ENDPOINT {
+            return Err(wrong_endpoint(&request.endpoint));
+        }
+        check_channel(request.channel.as_deref(), device, &request.device)?;
+        Err(Refusal::Unsupported)
+    }
+
+    /// The refusal of a call to a session: the device is not open, or it has no such session
+    /// (none was started).
+    fn unknown_session(&self, device: &str, session: &str) -> Refusal {
+        match open_device(&self.devices, device) {
+            Ok(_) => rejected(human_text!(
+                "session {session} of device {device} is not known",
+                "장치 {device}의 모르는 세션: {session}"
+            )),
+            Err(refusal) => refusal,
         }
     }
 
@@ -498,7 +536,9 @@ impl Session {
 
     /// `device.safe_plan`: replaces the device's plan. Every entry is endpoint `twin`, the
     /// device's channel, a verb of the type, and any u64 delay and grace. A stored plan is replaced
-    /// only by a higher revision (`out_of_range` otherwise).
+    /// only by a higher revision (`out_of_range` otherwise). A plan with a session entry is
+    /// refused whole: this host runs no session, so the entry's target is no verb to call, and a
+    /// plan stored without the entry would say the session is stopped by it.
     fn safe_plan(&mut self, request: SafePlan) -> Result<Box<RawValue>, Refusal> {
         let Some(device) = self.devices.get_mut(&request.device) else {
             return Err(not_open(&request.device));
@@ -507,6 +547,13 @@ impl Session {
         let mut entries = Vec::with_capacity(request.plan.len());
         for (index, entry) in request.plan.iter().enumerate() {
             let place = index + 1;
+            if let Some(session) = &entry.session_id {
+                let target = &entry.target;
+                return Err(rejected(human_text!(
+                    "plan entry {place}: it stops session {session} ({target}), and this simulator host runs no session",
+                    "계획 항목 {place}: 세션 {session}({target}) 정지 항목, 이 시뮬레이터 호스트는 세션을 돌리지 않음"
+                )));
+            }
             if entry.endpoint != ENDPOINT {
                 let given = &entry.endpoint;
                 return Err(rejected(human_text!(
@@ -559,6 +606,12 @@ impl Session {
             return Err(wrong_endpoint(&request.endpoint));
         }
         check_channel(request.channel.as_deref(), device, &request.device)?;
+        if request.artifact_dir.is_some() {
+            return Err(rejected(human_text!(
+                "a folder for artifacts is given; a twin makes none",
+                "아티팩트 자리가 있음(쌍둥이는 아티팩트를 만들지 않음)"
+            )));
+        }
         let Some(member) = Name::new(&request.verb) else {
             let verb = &request.verb;
             return Err(rejected(human_text!(
@@ -585,6 +638,12 @@ impl Session {
                 return Err(rejected(human_text!(
                     "{name} is not a parameter of {kind} {member}",
                     "{kind_korean} {member}에 선언되지 않은 인자: {name}"
+                )));
+            };
+            let Some(raw) = raw.value() else {
+                return Err(rejected(human_text!(
+                    "argument {name}: a secret's marker, which this simulator host does not take",
+                    "인자 {name}: 이 시뮬레이터 호스트가 받지 않는 비밀의 표지"
                 )));
             };
             let value = arg_from_wire(raw, &param.value_type, &self.units).map_err(|fault| {
@@ -622,6 +681,8 @@ impl Session {
                 let body = Invoked {
                     outcome: Known::Known(Outcome::Done),
                     values,
+                    basis: None,
+                    artifacts: None,
                 };
                 if changed {
                     encode_after_change(&body)
@@ -634,6 +695,8 @@ impl Session {
             Ok(TwinReply::OutsideRating { .. } | TwinReply::Refused { .. }) => encode(&Invoked {
                 outcome: Known::Known(Outcome::Rejected),
                 values: Vec::new(),
+                basis: None,
+                artifacts: None,
             }),
             Ok(TwinReply::Unsupported) => Err(Refusal::Unsupported),
             Ok(TwinReply::Rejected { detail }) => Err(rejected(human_text!(
@@ -704,7 +767,11 @@ impl Session {
         }
         channels.sort_by_key(|(index, _)| *index);
         let channels = channels.into_iter().map(|(_, channel)| channel).collect();
-        encode_after_change(&SafeDone { channels })
+        encode_after_change(&SafeDone {
+            channels,
+            // No stored plan has a session entry (`safe_plan`).
+            sessions: None,
+        })
     }
 
     /// `device.close`: forgets the device id and its plan and ends its subscriptions (B3). The

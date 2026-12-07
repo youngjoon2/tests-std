@@ -535,6 +535,17 @@ impl EndpointHost {
                 "practice tunnel cannot enumerate local devices",
             ));
         }
+        // A stored session entry makes the answer to `device.safe` one this host does not
+        // understand (`reply::safe_body`), and the host starts no session: such a plan is not
+        // sent, and none is sent with the entry left out.
+        if let ControlRequest::SafePlan(plan) = &request
+            && plan.plan.iter().any(|entry| entry.session_id.is_some())
+        {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "safe plan entry stops a session, which this host does not run",
+            ));
+        }
         if let ControlRequest::Open(open) = &request {
             if self.endpoints[index].tunnel_only
                 && device::TunnelAddress::parse(&open.address).is_none()
@@ -722,6 +733,7 @@ impl EndpointHost {
                             target: entry.target.as_str().to_owned(),
                             delay_ms: entry.delay_ms,
                             grace_ms: entry.grace_ms,
+                            session_id: None,
                         })
                         .collect(),
                 };

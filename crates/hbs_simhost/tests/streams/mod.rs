@@ -777,6 +777,8 @@ fn the_twin_s_rating_refusal_is_the_device_s_refusal_and_an_argument_refusal_is_
             Invoked {
                 outcome: Known::Known(Outcome::Rejected),
                 values: Vec::new(),
+                basis: None,
+                artifacts: None,
             },
             "{args:?}"
         );

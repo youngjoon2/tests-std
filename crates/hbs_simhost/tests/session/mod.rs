@@ -17,6 +17,7 @@ use hbs_wire::device::{
     Invoked, Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlanStored,
     SimAdvance, SimAdvanced, ratings_to_wire,
 };
+use hbs_wire::session::ArgSlot;
 use hbs_wire::{Known, PROTOCOL};
 
 use crate::support::{
@@ -408,7 +409,10 @@ fn a_refused_argument_gets_the_same_answer_whatever_escapes_it_came_with() {
             "set",
             &[("voltage", "", Some("V")), ("limit", "2", Some("A"))],
         );
-        request.args[0].1.value = raw_json(voltage);
+        let ArgSlot::Value(value) = &mut request.args[0].1 else {
+            panic!("a marker");
+        };
+        value.value = raw_json(voltage);
         request
     };
     for (plain, escaped) in [

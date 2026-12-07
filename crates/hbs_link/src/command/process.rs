@@ -209,6 +209,13 @@ fn after_completion(event: &Event) -> Fault {
     )
 }
 
+/// The result of a command with no member this host does not understand. It gives a command no
+/// folder for artifacts (bundle E), so a result that reports some is not understood.
+fn finished(body: &RawValue) -> Option<Finished> {
+    let done = Finished::decode(body).ok()?;
+    (done.unknown_fields.is_empty() && done.value.artifacts.is_none()).then_some(done.value)
+}
+
 impl PackProcess {
     /// Launch only with a previously admitted, pinned executable and pack folder.
     /// This future must be raced with the parent deadline by the host.
@@ -320,12 +327,10 @@ impl PackProcess {
                     let body = message
                         .field("result")
                         .ok_or_else(|| CompletionError::Malformed(raw.clone()))?;
-                    let done = Finished::decode(body)
-                        .map_err(|_| CompletionError::Malformed(raw.clone()))?;
-                    if !done.unknown_fields.is_empty() {
-                        return Err(CompletionError::Malformed(raw));
+                    match finished(body) {
+                        Some(done) => Ok((done, raw)),
+                        None => Err(CompletionError::Malformed(raw)),
                     }
-                    Ok((done.value, raw))
                 });
             return Poll::Ready(ProcessEvent::Finished { invocation, result });
         }
@@ -450,6 +455,28 @@ mod tests {
             fault.words.text(English).to_owned(),
             fault.words.text(Korean).to_owned(),
         )
+    }
+
+    /// Package P3-N3W: a command's result that reports artifacts is not understood, since the
+    /// host gave the command no folder; the results without them are. The hand lines are bundle
+    /// E's and bundle D's. Catches the report dropped and the command taken as done.
+    #[test]
+    fn a_result_that_reports_artifacts_is_not_understood() {
+        let read = |line: &str| {
+            let body = RawValue::from_string(line.to_owned()).unwrap();
+            let decoded = Finished::decode(&body).unwrap().value;
+            (decoded.artifacts.is_some(), finished(&body).is_some())
+        };
+        let line = include_str!("../../../../fixtures/s15/bundle_e/variants.lines")
+            .lines()
+            .nth(20)
+            .unwrap();
+        assert_eq!(read(line), (true, false), "{line}");
+        let line = include_str!("../../../../fixtures/s11/calc/variants.lines")
+            .lines()
+            .nth(1)
+            .unwrap();
+        assert_eq!(read(line), (false, true), "{line}");
     }
 
     #[test]

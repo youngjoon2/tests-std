@@ -16,6 +16,7 @@ fn requested(line: &str) -> Option<String> {
         .value;
     let mut operation = call.verb;
     for (field, value) in call.args {
+        let value = value.value().unwrap();
         operation.push_str(&format!(
             " {field}={}{}",
             value.value.get().trim_matches('"'),

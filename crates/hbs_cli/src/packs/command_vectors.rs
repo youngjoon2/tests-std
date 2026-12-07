@@ -486,6 +486,7 @@ mod tests {
                 .map(|(name, output)| (name.to_owned(), output))
                 .collect(),
             detail: detail.map(str::to_owned),
+            artifacts: None,
         }
     }
 

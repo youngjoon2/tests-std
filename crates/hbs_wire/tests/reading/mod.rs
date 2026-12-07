@@ -497,7 +497,12 @@ fn what_cannot_be_read_back_as_written_is_not_written() {
     assert!(!unencodable(&open(Known::Unrecognized(
         "standby".to_owned()
     ))));
-    let invoked = |outcome, values| Invoked { outcome, values };
+    let invoked = |outcome, values| Invoked {
+        outcome,
+        values,
+        basis: None,
+        artifacts: None,
+    };
     let one = |origin, clock| vec![("v".to_owned(), out(origin, clock))];
     let known_out = || {
         one(
@@ -534,7 +539,8 @@ fn what_cannot_be_read_back_as_written_is_not_written() {
                 value: RawJson::new(raw("\"1\"")),
                 unit: None,
                 kind: None,
-            },
+            }
+            .into(),
         )
     };
     let invoke = Invoke {
@@ -545,6 +551,7 @@ fn what_cannot_be_read_back_as_written_is_not_written() {
         channel: None,
         args: vec![arg(), arg()],
         deadline_ms: 1,
+        artifact_dir: None,
     };
     assert!(unencodable(&invoke));
     // An identity that is there is an object; `null` is the one that is not.

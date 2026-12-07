@@ -644,6 +644,7 @@ mod tests {
             channel: Some("ep1".into()),
             args: Vec::new(),
             deadline_ms: 400,
+            artifact_dir: None,
         };
         let cases: Vec<(Fault, &str)> = vec![
             (
@@ -789,6 +790,7 @@ mod tests {
             target: target.into(),
             delay_ms: 0,
             grace_ms: 0,
+            session_id: None,
         };
         let SafeItemOutcome::NotCommanded(reason) = backend.safe_item("d9", &item("halt"), end)
         else {

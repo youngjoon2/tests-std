@@ -6,6 +6,7 @@ fn item(channel: &str, verb: &str) -> device::SafePlanEntry {
         target: verb.into(),
         delay_ms: 0,
         grace_ms: 0,
+        session_id: None,
     }
 }
 #[test]

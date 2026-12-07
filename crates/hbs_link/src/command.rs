@@ -103,7 +103,7 @@ impl Exchange {
         };
         let params = raw.ok_or_else(|| refuse("invalid_body".into()))?;
         macro_rules! decode {
-            ($t:ty,$variant:ident) => {{
+            ($t:ty) => {{
                 let received = <$t>::decode(params).map_err(|_| refuse("invalid_body".into()))?;
                 if !received.unknown_fields.is_empty() {
                     return Err(refuse("unknown_field".into()));
@@ -111,13 +111,20 @@ impl Exchange {
                 if received.value.parent != *parent {
                     return Err(refuse("parent_mismatch".into()));
                 }
-                CallbackBody::$variant(received.value)
+                received.value
             }};
         }
         let body = match method {
-            Method::Invoke => decode!(hbs_wire::command::Invoke, Invoke),
-            Method::Wait => decode!(hbs_wire::command::Wait, Wait),
-            Method::Record => decode!(hbs_wire::command::Record, Record),
+            Method::Invoke => {
+                let call = decode!(hbs_wire::command::Invoke);
+                // A callback's argument is a value: this host resolves no secret's marker.
+                if call.args.iter().any(|(_, arg)| arg.value().is_none()) {
+                    return Err(refuse("invalid_body".into()));
+                }
+                CallbackBody::Invoke(call)
+            }
+            Method::Wait => CallbackBody::Wait(decode!(hbs_wire::command::Wait)),
+            Method::Record => CallbackBody::Record(decode!(hbs_wire::command::Record)),
             Method::Run => return Err(refuse("unknown_callback".into())),
         };
         if self.pending.is_some() {
@@ -149,6 +156,40 @@ impl Exchange {
 mod tests {
     use super::*;
     use hbs_engine::command::Invocation;
+    /// Package P3-N3W: a callback whose argument is a secret's marker is refused as a body this
+    /// host does not read, and leaves no callback pending. Catches the marker let through to the
+    /// device call, and a refused callback that blocks the next one.
+    #[test]
+    fn a_callback_with_a_marker_for_an_argument_is_refused() {
+        use hbs_wire::device::Body;
+        use hbs_wire::session::{ArgSlot, SecretMarker};
+        let line = include_str!("../../../fixtures/s5/control/command.transcript")
+            .lines()
+            .filter_map(|line| line.strip_prefix("< "))
+            .next()
+            .unwrap();
+        let plain = Message::parse(line.as_bytes()).unwrap();
+        let params = plain.field("params").unwrap();
+        let mut call = hbs_wire::command::Invoke::decode(params).unwrap().value;
+        call.args.push((
+            "key".to_owned(),
+            ArgSlot::Marker(SecretMarker::Stored(
+                hbs_schema::Name::new("diag_key").unwrap(),
+            )),
+        ));
+        let marked = line.replace(params.get(), call.encode().unwrap().get());
+        let marked = Message::parse(marked.as_bytes()).unwrap();
+        let mut exchange = Exchange::default();
+        exchange
+            .begin(Invocation(1), &Id::String("rpc:2".into()))
+            .unwrap();
+        assert_eq!(
+            exchange.receive(&marked).unwrap_err().detail,
+            "invalid_body"
+        );
+        assert!(exchange.receive(&plain).is_ok());
+    }
+
     #[test]
     fn retired_parents_cannot_act_or_consume_a_new_callback_id() {
         let file = include_str!("../../../fixtures/s5/control/command.transcript");

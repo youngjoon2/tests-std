@@ -1,4 +1,24 @@
 use super::*;
+use hbs_wire::session;
+
+/// A call a driver of this runtime can carry out: every argument a value, and no folder for
+/// artifacts. A bench adapter is never sent a secret's marker, and a folder taken and left empty
+/// would read as a call that made none of its artifacts.
+fn value_call(call: &device::Invoke) -> Result<(), DeviceError> {
+    if let Some((name, _)) = call.args.iter().find(|(_, arg)| arg.value().is_none()) {
+        return Err(codec::error(
+            ErrorKind::Rejected,
+            format!("argument is a secret's marker, not a value: {name}"),
+        ));
+    }
+    if call.artifact_dir.is_some() {
+        return Err(codec::error(
+            ErrorKind::Unsupported,
+            "artifacts are not served by the product adapter",
+        ));
+    }
+    Ok(())
+}
 
 impl Session {
     pub(super) fn incoming(&mut self, incoming: Incoming) {
@@ -93,6 +113,7 @@ impl Session {
             }
             Method::DeviceInvoke => {
                 let call: device::Invoke = codec::decode(message)?;
+                value_call(&call)?;
                 let safe_only = self.mode(&call.device)? == OpenMode::SafeOnly;
                 let deadline = self.deadline(incoming.received, call.deadline_ms)?;
                 (
@@ -177,6 +198,27 @@ impl Session {
                 );
                 return Ok(());
             }
+            // Bundle E: no driver of this runtime declares a session and it holds none.
+            Method::DeviceSessionStart => {
+                let request: session::SessionStart = codec::decode(message)?;
+                self.normal(&request.device)?;
+                return Err(codec::error(
+                    ErrorKind::Unsupported,
+                    format!("session is not declared: {}", request.session),
+                ));
+            }
+            Method::DeviceSessionUpdate => {
+                let request: session::SessionUpdate = codec::decode(message)?;
+                return Err(self.unknown_session(&request.device, &request.session_id));
+            }
+            Method::DeviceSessionRead => {
+                let request: session::SessionRead = codec::decode(message)?;
+                return Err(self.unknown_session(&request.device, &request.session_id));
+            }
+            Method::DeviceSessionStop => {
+                let request: session::SessionStop = codec::decode(message)?;
+                return Err(self.unknown_session(&request.device, &request.session_id));
+            }
             _ => {
                 return Err(codec::error(
                     ErrorKind::Unsupported,
@@ -201,6 +243,17 @@ impl Session {
             operation,
         );
         Ok(())
+    }
+
+    /// The refusal of a call to a session: the device is not open, or it has no such session.
+    fn unknown_session(&self, device: &str, session: &str) -> DeviceError {
+        match self.mode(device) {
+            Ok(_) => codec::error(
+                ErrorKind::Rejected,
+                format!("session is not known: {session}"),
+            ),
+            Err(error) => error,
+        }
     }
 
     fn notification(&mut self, method: Method, incoming: &Incoming) -> Result<(), DeviceError> {
