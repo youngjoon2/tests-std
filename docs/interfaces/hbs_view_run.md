@@ -429,7 +429,7 @@ impl RunPanel {
 - **줄로 가기.** 열리지 않은 파일의 서 있는 행은 `BreakpointListEvent::GoToFile { file, line, text }`를 낸다(조립이 그 파일을 그 줄로 연다). 위치를 잃은 행은 그대로 거절이다.
 - **지우기와 모두 지우기.** 남은 행은 자리와 행을 지은 판으로 지운다. 모두 지우기의 물음은 꺼 둔 것과 남은 것도 세고, 답은 남은 것의 판이 그대로일 때만 열린 문서의 모음과 남은 것을 함께 지운다.
 - **실행 중.** 남은 것이 바뀌면(`KeptBreakpointsChanged`) 실행의 모음을 F9와 같은 길로 다시 보낸다. 다시 지은 모음의 노드가 엔진이 받은 것과 같으면(실행의 입력 파일이 열려 남은 것을 받았을 뿐) 요청을 보내지 않고 그것을 받은 모음으로 둔다.
-- **위치를 잃은 중단점의 알림.** 디버그 실행의 시작이 모음을 푼 뒤 `RunBreakpoints::lost`가 0보다 크면 패널이 알림 하나를 낸다: `위치를 잃은 중단점 {n}개는 멈추지 않음` / `{n} breakpoints whose location is lost will not stop`(1이면 `breakpoint`). 시작은 그대로 간다(`LaunchEvent::Notice`). 계획 재생은 이 알림을 내지 않는다(보고의 「계약과 다른 점」).
+- **위치를 잃은 중단점의 알림.** 디버그 실행의 시작이 모음을 푼 뒤 `RunBreakpoints::lost`가 0보다 크면 패널이 알림 하나를 낸다: `위치를 잃은 중단점 {n}개는 멈추지 않음` / `{n} breakpoints whose location is lost will not stop`(1이면 `breakpoint`). 시작은 그대로 간다(`LaunchEvent::Notice`). 뒤에 바뀜(꾸러미 UXR-T1): 계획 재생의 시작도 같은 알림을 낸다(끝의 절).
 - 시험: `tests/run/fx_brk.rs`의 `space_turns_the_selected_breakpoint_off_and_on_in_its_place`, `a_closed_files_kept_breakpoints_are_listed_and_turned_off`, `hbstudio`의 `tests/fx_brk/w3m.rs`, `tests/fx_brk/debug.rs`의 `a_closed_group_files_breakpoint_stops_and_one_turned_off_does_not`.
 
 ## 꾸러미 UXR-W3J: Inspect의 `이름`과 `멈춘 까닭` (계약 변경 UXR-C4, `ux.md` 7.2, ADR 0072의 묶음 J)
@@ -437,7 +437,7 @@ impl RunPanel {
 - **멈춘 까닭.** 상태가 `at-failure`이고 시작이 값을 청한(들여다보기에 `bindings`가 있는) 멈춤에서 Inspect 탭의 맨 위(읽기 표 위)에 선다. 첫 줄 `멈춘 까닭 · {실패|오류} · {파일} · {n}줄`(줄이 없으면 `줄 알 수 없음`), 판정 줄이 없으면 ` · 세부는 결과의 그 줄에 있음`. 판정 줄마다 `멈춘 까닭 · {판정과 이유} · 관측 {값} · {출처} · {원천} · {시계} · {구간} · {파일} · {n}줄`(없는 것은 `알 수 없음`). `stopped_by`가 없으면 `멈춘 까닭 · 알 수 없음(엔진이 알리지 않음)`. 판정 줄은 `INSPECTION_ROWS_MAX`까지, 넘친 수는 `멈춘 까닭 · 외 {n}개`다.
 - **이름.** 들여다보기의 줄 목록에서 준비된 관측자 뒤, 역할 읽기 앞이다. 머리 `이름`(툴팁: 이름의 값에는 시각이 없다는 글), 이름마다 `이름 · {이름} · {let|for each} · {값 또는 쓸 수 없음(이유)}[ · {출처}] · {원천} · {파일} · {n}줄`. 이유: `아직 닿지 않음`, `값을 내지 못함 · 실패`, `값을 내지 못함 · 오류`, `민감한 읽기 · 값 가림`. 모름 낱말은 ` · 알 수 없음`이 곁에 붙는다. 반복 변수와 출처 없는 `let` 값(반복 변수의 복사, 수정 회차 2)의 출처는 `없음(계획이 적은 값)`, 계산 값은 `hbs_runs::origin_text_in`의 꼴. 값이 없는 상태에는 출처 칸이 없다. `NAME_ROWS_MAX`(엔진의 상한 64)까지 보이고 넘친 수는 `이름 · 외 {n}개`, 이름이 없으면 `이름 없음`, 시작이 청하지 않았으면 `이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)`.
 - 멈춤이 아니면 두 구역 모두 없다(지금처럼 들여다보기 전체가 없다). 화면은 값을 계산하거나 다시 견주지 않는다: 엔진이 보낸 철자를 그대로 보인다.
-- **하지 않은 것.** `ux.md` 7.2의 표 꼴(칸)과 Enter·두 번 누르기의 줄로 가기, Ctrl+C 복사는 하지 않았다. 행은 지금의 들여다보기 줄과 같은 읽기 전용 줄이다(남은 것).
+- 뒤에 바뀜(꾸러미 UXR-T1): 두 구역은 칸이 있는 표이고 줄로 가기와 복사가 있다(끝의 절). 위의 줄들은 `inspection()`의 글로 남고, 판정 줄의 글에 `기대 {원문 식}`이 들었다.
 - 시험: `tests/run/fx_live.rs`의 `the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them`, `what_the_engine_did_not_give_is_unknown_and_a_running_run_has_no_section`. 앞 시험 셋은 청하지 않은 멈춤의 `이름 · 알 수 없음(…)` 줄을 더해 고쳤다.
 
 ## 꾸러미 UXR-W3L: 출력 탭의 콘솔 (계약 변경 UXR-C4, `ux.md` 7.2 「콘솔」, ADR 0072의 묶음 L)
@@ -448,3 +448,26 @@ impl RunPanel {
 - **키.** 줄을 누르면 골라지고 Ctrl+C가 그 원문을 복사한다. 위·아래·Page Up·Page Down·Home·End가 고른 줄을 옮긴다. 고른 줄은 받은 차례의 번호로 기억해 밀려난 뒤에도 다른 줄을 가리키지 않는다. Tab 자리는 요약 열의 나눔 막대 뒤다.
 - **표면.** `RunPanel::output_scrollbar(&self, cx: &App)`(콘솔이 제 엔티티가 되어 `cx`를 받는다).
 - 시험: `tests/run/uxr_w3l.rs`의 여섯(`every_kept_line_is_in_the_list_and_only_those_in_view_are_drawn`, `new_lines_follow_at_the_end_and_leave_a_reader_in_place`, `the_first_row_says_how_many_lines_are_no_longer_kept`, `a_line_is_chosen_and_copied_as_received`, 화면 배율의 `the_end_is_followed_at_every_display_scale`와 `a_reader_stays_in_place_where_rows_snap_to_device_pixels`), `src/console.rs`의 `a_lines_tooltip_says_when_its_batch_was_observed_and_on_which_clock`.
+
+## 꾸러미 UXR-T1: 멈춤의 표, 줄로 가기, 복사, 재생의 알림 (`ux.md` 7.2)
+
+```rust
+pub enum InspectRowKind { Stop, Verdict, Name }                                   // + Copy
+pub struct InspectRow { pub kind: InspectRowKind, pub cells: Arc<[SharedString]>, pub text: SharedString,
+    pub step: Option<StepRef> }
+impl RunPanel {
+    pub fn inspect_rows(&self, cx: &App) -> Arc<[InspectRow]>;
+    pub fn inspect_selected(&self, cx: &App) -> Option<usize>;
+    pub fn go_to_inspected(&mut self, row: usize, cx) -> Result<(), RunPanelError>;
+}
+// ReplayStart에 pub lost: usize
+```
+
+- **행과 칸.** `show`가 들여다보기와 함께 짓고 그리는 동안 계산하지 않는다. `Stop`은 칸 하나(까닭과 줄), `Verdict`는 일곱(판정, 기대, 관측, 출처, 원천, 시계와 구간, 줄), `Name`은 다섯(이름과 종류, 값, 출처, 원천, 줄)이다. `text`가 행 전체의 글이고 칸의 툴팁과 Ctrl+C의 글이다. 계산 값의 출처 칸은 `계산`이고 입력의 출처는 `text`에 있다(근원 값을 모르면 그 사실은 칸에도 남는다). 값이 없는 이름의 출처 칸은 비어 있다.
+- **그리기.** Inspect 탭의 맨 위에 `멈춘 까닭`, `이름`의 차례로 선다(`src/inspect_rows.rs`). `멈춘 까닭 · 알 수 없음(…)`, `이름 · 알 수 없음(…)`, `이름 없음`은 지금처럼 한 줄이다. `외 {n}개`는 구역의 끝 줄이고 고를 수 없다. 행의 수는 엔진의 상한 64와 `INSPECTION_ROWS_MAX`로 묶여 있어 가상 목록이 아니다(탭의 한 세로 스크롤 안에 선다).
+- **고르기.** 두 구역이 하나를 나눠 쓴다. 키트 목록의 키와 누르기다. 멈춤이 바뀌어도 같은 행(종류, 줄, 이름)에 남는다. 키로 고른 행은 탭 안에 보이게 스크롤한다. Tab 자리는 출력 탭의 콘솔 다음이다.
+- **줄로 가기.** Enter와 두 번 누르기가 `go_to_inspected`다. 실행 입력 가운데 그 다이제스트의 파일 하나와 그 실행이 읽은 글로 `Navigator::request_line`을 청한다(결과의 줄로 가기와 같은 길이라 조립이 위치 이력에 쌓는다). 거절은 `쓸 수 없음(줄 알 수 없음 | 파일 알 수 없음 | 실행한 바이트 없음)`, 닿지 못한 답은 `{파일} · {n}줄 · {까닭}`의 알림이다.
+- **기대.** 디버그 실행을 처음 볼 때 그 실행의 글(`hbs_workspace::RunTexts`)을 배경에서 한 번 읽어 실행이 끝날 때까지 지닌다. `기대` 칸은 그 글의 그 줄이다. 없으면 `쓸 수 없음(실행한 바이트 없음)`, 읽는 동안 `찾는 중`이다.
+- **재생의 알림.** `start_replay`가 재생을 받으면 `lost`가 0보다 클 때 디버그 시작과 같은 글을 한 번 낸다.
+- 목록의 표식: 꺼 둔 중단점은 `GutterMark::Off`, 위치를 잃은 것은 `Unresolved`다.
+- 시험: `tests/run/uxr_t1.rs`, 조립의 `tests/uxr_t1`(줄로 가기와 위치 이력), `tests/fx_replay`의 `the_replays_start_says_the_breakpoints_whose_location_is_lost`, `tests/fx_live`(실제 엔진의 `기대`).

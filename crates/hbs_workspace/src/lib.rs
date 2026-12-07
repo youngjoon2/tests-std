@@ -104,6 +104,8 @@ mod project;
 mod project_check;
 mod registry;
 mod run_inputs;
+mod run_texts;
+pub use run_texts::{RunTextSources, RunTexts};
 mod scan;
 pub mod scenario_file;
 mod suite;

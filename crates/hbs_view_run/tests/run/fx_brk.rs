@@ -423,6 +423,8 @@ fn deleted_outside_and_lost_breakpoints_stay_with_their_fact(cx: &mut TestAppCon
         }
     ));
     assert_eq!(row.target, BreakpointTarget::Lost);
+    // Its own mark, not the one of a breakpoint turned off (package UXR-T1).
+    assert_eq!(row.mark, hbs_ui::debug_display::GutterMark::Unresolved);
     assert_eq!(row.place.as_ref(), "selected.hbt");
     assert_eq!(
         row.state.as_ref().map(|(t, _)| t.as_ref()),
@@ -508,7 +510,7 @@ fn space_turns_the_selected_breakpoint_off_and_on_in_its_place(cx: &mut TestAppC
     assert_eq!(
         (mark, target),
         (
-            hbs_ui::debug_display::GutterMark::Unresolved,
+            hbs_ui::debug_display::GutterMark::Off,
             BreakpointTarget::Off
         )
     );

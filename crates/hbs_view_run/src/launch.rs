@@ -235,7 +235,7 @@ struct Opening {
     mode: Option<bool>,
     extras: Extras,
 }
-/// The one line a debug start says when breakpoints of its input files are on and stand on no
+/// The one line a debug start or a plan replay's start says when breakpoints of its input files are on and stand on no
 /// line (package UXR-W3M, `ux.md` 7.2): `위치를 잃은 중단점 {n}개는 멈추지 않음` /
 /// `{n} breakpoints whose location is lost will not stop` (singular for one).
 pub(crate) fn lost_breakpoints(count: usize) -> hbs_schema::language::LocalizedText {

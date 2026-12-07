@@ -113,6 +113,8 @@ pub use hbs_engine_client::{
     HeldBy, HeldEntry, HeldKind, Inspection, ManualCompletion, ObserverEntry, ObserverMode,
     TargetEntry,
 };
+/// One input of a computed name ([`BindingEntry::computed_from`]).
+pub use hbs_record::version5::ComputedInput;
 
 /// Within a saved test file.
 #[derive(Clone, Debug, PartialEq, Eq)]

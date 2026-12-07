@@ -922,6 +922,11 @@ pub struct DocumentEditor {
     /// The run marker the pointer is over, with its tooltip's words (`None` when the owner gave
     /// none), asked of the owner when the pointer came onto it (not while drawing).
     hovered_run_mark: Option<(usize, Option<SharedString>)>,
+    /// The words of the breakpoint marks' tooltips by row ([`DocumentEditor::set_mark_words`]),
+    /// moved with the edits as the marks are.
+    mark_words: Arc<BTreeMap<usize, SharedString>>,
+    /// The row of the breakpoint mark the pointer is over.
+    hovered_mark: Option<usize>,
     selection: Selection,
     /// The composition, held in the kit's row buffer (46.10).
     composition: Option<Composing>,
@@ -1063,6 +1068,18 @@ pub struct LineMenuRequest {
 }
 impl EventEmitter<LineMenuRequest> for DocumentEditor {}
 impl EventEmitter<RunMarkerPressed> for DocumentEditor {}
+impl EventEmitter<GutterMenuRequest> for DocumentEditor {}
+
+/// A press of the right button on a breakpoint's mark in the gutter (package UXR-T1, `ux.md` 7.2:
+/// the menu of the gutter's mark): the owner answers with `show_context_menu`. The press is
+/// anywhere in the gutter of a row with a mark, but for the run marker's column. `generation` is
+/// the one the row was painted for. The text has the focus, so that the menu's keys work; the
+/// caret does not move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GutterMenuRequest {
+    pub generation: u64,
+    pub row: usize,
+}
 
 /// A press on the run marker of a `test` line (package UXR-TEST, `ux.md` 4.8 「실행 표지」): the
 /// left button asks the owner to run the line's test, the right button for the marker's menu.
@@ -1247,6 +1264,8 @@ impl DocumentEditor {
             run_column: None,
             run_mark_tooltip: None,
             hovered_run_mark: None,
+            mark_words: Arc::default(),
+            hovered_mark: None,
             selection: Selection::caret(start),
             composition: None,
             run: None,
@@ -1683,6 +1702,48 @@ impl DocumentEditor {
         });
         cx.notify();
     }
+    /// The words of the breakpoint marks' tooltips by row, in the window's language, for this
+    /// exact generation (package UXR-T1, `ux.md` 7.2: the word of a breakpoint turned off is in
+    /// its mark's tooltip). A row without words has no tooltip. `false`: another generation,
+    /// nothing changes. The owner gives them with the marks (`set_debug_gutter`).
+    pub fn set_mark_words(
+        &mut self,
+        generation: u64,
+        words: Arc<BTreeMap<usize, SharedString>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        if self.mark_words != words {
+            self.mark_words = words;
+            cx.notify();
+        }
+        true
+    }
+    /// The row of the breakpoint mark the pointer is over and its tooltip's words.
+    pub fn hovered_mark_words(&self) -> Option<(usize, SharedString)> {
+        let row = self
+            .hovered_mark
+            .filter(|r| self.breakpoints.contains_key(r))?;
+        Some((row, self.mark_words.get(&row)?.clone()))
+    }
+    /// The row of the breakpoint mark whose gutter is under `position` as last painted; not in
+    /// the run marker's column.
+    fn mark_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let gutter = self.frame.gutter.filter(|g| g.contains(&position))?;
+        let left = self.run_column.map_or(gutter.left(), |(_, right)| right);
+        if position.x < left {
+            return None;
+        }
+        let row = self
+            .frame
+            .rows
+            .iter()
+            .find(|r| r.bounds.contains(&position))?
+            .row;
+        self.breakpoints.contains_key(&row).then_some(row)
+    }
     /// The row of the run marker under `position` in the last painted gutter, when there is one.
     fn run_marker_at(&self, position: Point<Pixels>) -> Option<usize> {
         let (left, right) = self.run_column?;
@@ -1999,6 +2060,12 @@ impl DocumentEditor {
             self.breakpoints
                 .iter()
                 .filter_map(|(&row, &mark)| Some((moved(row)?, mark)))
+                .collect(),
+        );
+        self.mark_words = Arc::new(
+            self.mark_words
+                .iter()
+                .filter_map(|(&row, words)| Some((moved(row)?, words.clone())))
                 .collect(),
         );
         self.debug_position = self.debug_position.and_then(moved);
@@ -2778,6 +2845,16 @@ impl DocumentEditor {
         {
             return;
         }
+        // The right button on a breakpoint's mark asks for that line's menu; the caret stays.
+        if self.gutter_clicks
+            && let (Some(row), Some(generation)) =
+                (self.mark_at(event.position), self.painted_gutter)
+        {
+            window.focus(&self.focus, cx);
+            input_focus::register_input(window, cx.weak_entity(), cx);
+            cx.emit(GutterMenuRequest { generation, row });
+            return;
+        }
         let Some(offset) = self.offset_at(event.position, window, cx) else {
             return;
         };
@@ -2848,6 +2925,11 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) {
         self.hover_run_mark(event.position, cx);
+        let mark = self.mark_at(event.position);
+        if mark != self.hovered_mark {
+            self.hovered_mark = mark;
+            cx.notify();
+        }
         if self.dragging
             && event.pressed_button == Some(MouseButton::Left)
             && self.composition.is_none()

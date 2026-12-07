@@ -427,3 +427,7 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 - 다시 내보냄: `BindingEntry`, `BindingKind`, `BindingState`, `MissingWhy`, `StopCause`, `StoppedBy`, `StoppedVerdict`, `INSPECTION_ENTRIES_MAX`, `ArgValue`(`hbs_engine_client::ManualArgument`), `ValueKind`. `fixtures::spelled(&Value)`는 뷰 시험의 손 값을 전송의 꼴로 짓는다.
 - 들여다보기는 지금처럼 `DebugChanged::inspection`과 다시 온 들여다보기가 바꾼다. 모델은 값을 고치거나 채우지 않는다.
 - 시험: `tests/runs/values.rs`(손 대본 `values.transcript`의 재생: 일지의 시작이 `values`를 실음, 중단점과 실패의 이름, 까닭).
+
+## 꾸러미 UXR-T1
+
+- 다시 내보냄: `ComputedInput`(`hbs_record::version5`, `BindingEntry::computed_from`의 항목).

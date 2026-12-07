@@ -1352,14 +1352,55 @@ pub(super) fn render(
     )
     .children(strip)
     .children(menu)
-    .children(run_mark_tip(editor, entity_for_tip))
+    .children(run_mark_tip(editor, entity_for_tip.clone()))
+    .children(mark_tip(editor, entity_for_tip))
+}
+
+/// The place of the breakpoint mark the pointer is over, with its words as its tooltip (package
+/// UXR-T1, `ux.md` 7.2): a box over the row's gutter after the run marker's column, laid out from
+/// the last paint. It takes no press.
+fn mark_tip(
+    editor: &DocumentEditor,
+    entity: gpui::Entity<DocumentEditor>,
+) -> Option<gpui::AnyElement> {
+    let (row, words) = editor.hovered_mark_words()?;
+    let root = editor.view.root?;
+    let gutter = editor.frame.gutter?;
+    let left = editor.run_column.map_or(gutter.left(), |(_, right)| right);
+    let bounds = editor.frame.rows.iter().find(|r| r.row == row)?.bounds;
+    let appearance = editor.appearance.clone();
+    Some(
+        div()
+            .id("editor-mark-tip")
+            .debug_selector(|| "editor-mark-tip".to_owned())
+            .absolute()
+            .left(left - root.left())
+            .top(bounds.top() - root.top())
+            .w(gutter.right() - left)
+            .h(bounds.size.height)
+            .tooltip(move |_, cx| {
+                let (entity, words) = (entity.clone(), words.clone());
+                let appearance = appearance.clone();
+                cx.new(|cx| {
+                    GutterTip::new(
+                        entity,
+                        words,
+                        DocumentEditor::hovered_mark_words,
+                        appearance,
+                        cx,
+                    )
+                })
+                .into()
+            })
+            .into_any_element(),
+    )
 }
 
 /// The place of the run marker the pointer is over, with the owner's words as its tooltip
 /// (package UXR-RUN2, `ux.md` 4.8 「실행 표지」): a box over the marker in the gutter, laid out
 /// from the last paint. Its words were asked when the pointer came onto the marker, and again
 /// when the owner refreshed them ([`DocumentEditor::refresh_run_mark_tooltip`]); nothing is asked
-/// here. The open tooltip follows the editor's words ([`RunMarkTip`], package UXR-FIN). It takes
+/// here. The open tooltip follows the editor's words ([`GutterTip`], package UXR-FIN). It takes
 /// no press: the marker's own press is the widget's.
 fn run_mark_tip(
     editor: &DocumentEditor,
@@ -1386,26 +1427,36 @@ fn run_mark_tip(
                 let entity = entity.clone();
                 let appearance = appearance.clone();
                 let words = words.clone();
-                cx.new(|cx| RunMarkTip::new(entity, words, appearance, cx))
-                    .into()
+                cx.new(|cx| {
+                    GutterTip::new(
+                        entity,
+                        words,
+                        DocumentEditor::hovered_run_mark,
+                        appearance,
+                        cx,
+                    )
+                })
+                .into()
             })
             .into_any_element(),
     )
 }
 
-/// The open tooltip of a run marker (review UXR-RUN2 F2, package UXR-FIN): the editor's words
-/// for the hovered marker, followed while it is open. When the owner's refreshed words differ,
-/// the tooltip shows the new ones; it never keeps words the editor no longer holds.
-struct RunMarkTip {
+/// The open tooltip of a run marker (review UXR-RUN2 F2, package UXR-FIN) or a breakpoint's mark
+/// (package UXR-T1): the editor's words for the hovered one (`hovered`), followed while it is
+/// open. When the owner's refreshed words differ, the tooltip shows the new ones; it never keeps
+/// words the editor no longer holds.
+struct GutterTip {
     shown: SharedString,
     tip: gpui::Entity<Tooltip>,
     _editor: gpui::Subscription,
 }
 
-impl RunMarkTip {
+impl GutterTip {
     fn new(
         editor: gpui::Entity<DocumentEditor>,
         words: SharedString,
+        hovered: fn(&DocumentEditor) -> Option<(usize, SharedString)>,
         appearance: gpui::Entity<crate::UiAppearance>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -1415,7 +1466,7 @@ impl RunMarkTip {
             cx.new(|cx| Tooltip::new(words, appearance, cx))
         };
         let observed = cx.observe(&editor, move |this, editor, cx| {
-            let Some((_, words)) = editor.read(cx).hovered_run_mark() else {
+            let Some((_, words)) = hovered(editor.read(cx)) else {
                 return;
             };
             if words != this.shown {
@@ -1433,7 +1484,7 @@ impl RunMarkTip {
     }
 }
 
-impl gpui::Render for RunMarkTip {
+impl gpui::Render for GutterTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.tip.clone()
     }

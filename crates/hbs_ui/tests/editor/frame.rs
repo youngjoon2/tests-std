@@ -788,6 +788,90 @@ d"
     assert_eq!(shown[4], [None, Some(Position)]);
 }
 
+/// Package UXR-T1 (`ux.md` 7.2): the right button in the gutter of a row with a breakpoint mark
+/// asks the owner for that mark's menu and leaves the caret where it is; on a row without a mark
+/// it asks for the text's menu. The pointer over the mark's gutter has the owner's words for the
+/// row as its tooltip, over the row's text or a row without words none, and the words move with
+/// the typed text as the mark does. Catches the text's menu on a mark, a mark's menu on another
+/// row, a caret moved by the press, a tooltip of another row, and words left on a row the mark
+/// left.
+#[gpui::test]
+fn a_breakpoint_mark_has_its_menu_and_its_words(cx: &mut TestAppContext) {
+    use hbs_ui::debug_display::GutterMark::*;
+    use hbs_ui::editor::{DocumentEditor, GutterMenuRequest, LineMenuRequest};
+    use std::{cell::RefCell, collections::BTreeMap, sync::Arc};
+    let mut editor = Editor::new(cx, lines(&["a", "b", "c", "d"]), &[]);
+    let part = editor.harness.part.clone();
+    let marks = editor
+        .harness
+        .record::<DocumentEditor, GutterMenuRequest>(&part);
+    let texts = Rc::new(RefCell::new(0));
+    let count = texts.clone();
+    let _text = editor.harness.cx.update(|_, cx| {
+        cx.subscribe(&part, move |_, _: &LineMenuRequest, _| {
+            *count.borrow_mut() += 1
+        })
+    });
+    editor.harness.update(|widget, _, cx| {
+        widget.enable_breakpoint_clicks();
+        let generation = widget.generation();
+        let set = BTreeMap::from([(1, Off), (2, Breakpoint)]);
+        assert_eq!(
+            widget.set_debug_gutter(generation, Arc::new(set), None, cx),
+            Ok(true)
+        );
+        let words = Arc::new(BTreeMap::from([(1, "중단점 꺼 둠".into())]));
+        assert!(widget.set_mark_words(generation, words.clone(), cx));
+        assert!(!widget.set_mark_words(generation + 1, words, cx));
+    });
+    editor.settle();
+    let shown = frame(&mut editor);
+    assert_eq!(shown.rows[1].debug_marks, [Some(Off), None]);
+    let gutter = shown.gutter.unwrap();
+    let spot = |row: usize| point(gutter.left() + px(4.), shown.rows[row].bounds.center().y);
+    let right = |editor: &mut Editor, at| {
+        let cx = &mut editor.harness.cx;
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        editor.settle();
+    };
+    editor.select(Selection::caret(6));
+    right(&mut editor, spot(1));
+    assert_eq!(
+        marks.take(),
+        [GutterMenuRequest {
+            generation: 0,
+            row: 1
+        }]
+    );
+    assert_eq!(*texts.borrow(), 0);
+    assert_eq!(editor.selection(), Selection::caret(6));
+    right(&mut editor, spot(0));
+    assert_eq!((marks.take().len(), *texts.borrow()), (0, 1));
+    // The tooltip's place over the mark's gutter.
+    let hover = |editor: &mut Editor, at| {
+        editor
+            .harness
+            .cx
+            .simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+        editor.settle();
+        editor.harness.cx.debug_bounds("editor-mark-tip")
+    };
+    let words = |editor: &mut Editor| editor.harness.read(|widget, _| widget.hovered_mark_words());
+    let tip = hover(&mut editor, spot(1)).unwrap_or_else(|| panic!("no tooltip place"));
+    assert!(within(tip, gutter), "{tip:?} in {gutter:?}");
+    assert_eq!(words(&mut editor), Some((1, "중단점 꺼 둠".into())));
+    assert!(hover(&mut editor, spot(2)).is_none());
+    assert!(hover(&mut editor, shown.rows[1].bounds.center()).is_none());
+    // A line break above moves the mark and its words one row down.
+    editor.select(Selection::caret(1));
+    editor.harness.key("enter");
+    editor.settle();
+    assert!(hover(&mut editor, spot(1)).is_none());
+    hover(&mut editor, spot(2));
+    assert_eq!(words(&mut editor), Some((2, "중단점 꺼 둠".into())));
+}
+
 /// Package UXR-RUN2 (`ux.md` 4.8 「실행 표지」: the marker's tooltip is the action's name and why it
 /// is off): the pointer over a run marker asks the owner for that row's words once and puts a
 /// place with them as its tooltip over the marker in the gutter; over another marker it asks for

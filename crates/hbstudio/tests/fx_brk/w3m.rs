@@ -78,6 +78,108 @@ fn choose(h: &mut AppHarness, doc: DocumentId, at: usize) {
     panic!("the menu never reached item {at}");
 }
 
+/// The point in the gutter of the 1-based `line` of `doc` as last drawn.
+fn gutter_spot(h: &mut AppHarness, doc: DocumentId, line: usize) -> gpui::Point<gpui::Pixels> {
+    h.main_window().draw();
+    let frame = editor::frame(h, doc);
+    let gutter = frame.editor().gutter.expect("a gutter");
+    let row = frame
+        .editor()
+        .rows
+        .iter()
+        .find(|row| row.row + 1 == line)
+        .expect("a painted row");
+    // Past the run markers' column, where the line number stands.
+    gpui::point(gutter.right() - gpui::px(20.), row.bounds.center().y)
+}
+
+/// The words of the menu the right button opens in the gutter of the 1-based `line` of `doc`.
+fn gutter_menu(h: &mut AppHarness, doc: DocumentId, line: usize) -> Vec<String> {
+    let at = gutter_spot(h, doc, line);
+    let mut main = h.main_window();
+    main.cx
+        .simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    main.cx
+        .simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    main.draw();
+    h.settle();
+    editor::menu_labels(h, doc)
+}
+
+/// Package UXR-T1, acceptance 4 (`ux.md` 7.2): the right button on a breakpoint's mark in the
+/// gutter opens the menu of that breakpoint, in each language, which turns it off and on with the
+/// keyboard, whatever line the caret is on and whatever had the focus; the mark changes shape with
+/// it, and the word of the one turned off is the mark's tooltip. On a line without a breakpoint
+/// there is no such item. Catches the menu of the caret's line, an item that turns another line's
+/// breakpoint, a menu the keys do not reach, the same mark on and off, and a mark without its
+/// word.
+#[gpui::test]
+fn the_gutter_marks_menu_turns_its_lines_breakpoint_off_and_on(cx: &mut TestAppContext) {
+    for (code, off, on, word) in [
+        ("ko", "중단점 끄기", "중단점 켜기", "중단점 꺼 둠"),
+        (
+            "en",
+            "Disable breakpoint",
+            "Enable breakpoint",
+            "Breakpoint off",
+        ),
+    ] {
+        let scratch = ScratchApp::new(&format!("uxr-t1-gutter-{code}"));
+        let language = format!("language = '{code}'\n");
+        scratch.write(&scratch.settings_file(), language.as_bytes());
+        let inputs = crate::support::engine::install(&scratch);
+        scratch.write(&scratch.project_path(KEEP), TEXT.as_bytes());
+        let mut h = launch(cx, &scratch, inputs);
+        f9(&mut h, &scratch, KEEP, 2);
+        f9(&mut h, &scratch, KEEP, 3);
+        let keep = open_now(&h, &scratch, KEEP).expect("keep.hbt is open");
+        let text = editor::text(&h, keep);
+        let [two, three] = [2, 3].map(|n| editor::line_id(&text, n));
+        // The caret is on line 3; the menu is line 2's.
+        assert_eq!(gutter_menu(&mut h, keep, 2), [off]);
+        editor::press(&mut h, "enter");
+        h.settle();
+        assert_eq!(
+            entries(&h, keep),
+            [Breakpoint::Off(two), Breakpoint::Set(three)]
+        );
+        assert_eq!(gutter(&mut h, &scratch, KEEP, 1), Some(GutterMark::Off));
+        assert_ne!(gutter(&mut h, &scratch, KEEP, 2), Some(GutterMark::Off));
+        let at = gutter_spot(&mut h, keep, 2);
+        // The mark's tooltip after its delay. No panel is open to show the word elsewhere.
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(word).into_boxed_str());
+        let mut main = h.main_window();
+        assert!(main.cx.debug_bounds(selector).is_none());
+        for dx in [0., 1.] {
+            let at = at + gpui::point(gpui::px(dx), gpui::px(0.));
+            main.cx
+                .simulate_mouse_move(at, None::<gpui::MouseButton>, gpui::Modifiers::none());
+            main.draw();
+        }
+        main.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        main.draw();
+        assert!(main.cx.debug_bounds(selector).is_some(), "{word}");
+        drop(main);
+        assert_eq!(gutter_menu(&mut h, keep, 2), [on]);
+        editor::press(&mut h, "enter");
+        h.settle();
+        assert_eq!(
+            entries(&h, keep),
+            [Breakpoint::Set(two), Breakpoint::Set(three)]
+        );
+        // A line without a breakpoint: the text's menu, without the item.
+        let menu = gutter_menu(&mut h, keep, 4);
+        assert!(
+            !menu.is_empty() && !menu.iter().any(|item| item == off || item == on),
+            "{menu:?}"
+        );
+        drop(h);
+        scratch.finish();
+    }
+}
+
 /// ACC-7.47, first two sentences, with the list's `space` and F9 (`ux.md` 7.1, 7.2): two
 /// breakpoints of a file, one turned off with `space` in the list, stay when the file's tab
 /// closes (the list shows them from the project's kept breakpoints) and come back on their lines,
@@ -116,10 +218,7 @@ fn breakpoints_stay_through_a_closed_tab_and_a_restart(
     );
     let off = Some("중단점 꺼 둠".to_owned());
     assert_eq!(shown(&h)[1], ("tests/keep.hbt · 4줄".into(), off.clone()));
-    assert_eq!(
-        gutter(&mut h, &scratch, KEEP, 3),
-        Some(GutterMark::Unresolved)
-    );
+    assert_eq!(gutter(&mut h, &scratch, KEEP, 3), Some(GutterMark::Off));
     // The tab closes: the list keeps both rows, the one turned off still off.
     close(&mut h, keep);
     assert_eq!(open_now(&h, &scratch, KEEP), None);

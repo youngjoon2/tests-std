@@ -74,7 +74,7 @@ impl UiStyle {
     /// The focus line around a selected row. Only the list, tree or table that holds the focus
     /// draws it (review L14): `focused` is that owner's answer. The selected background stays
     /// in every owner.
-    pub(crate) fn paint_selected_row_outline(
+    pub fn paint_selected_row_outline(
         self,
         bounds: gpui::Bounds<gpui::Pixels>,
         focused: bool,

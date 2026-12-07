@@ -453,8 +453,9 @@ pub(crate) fn page_rows(viewport: Option<Bounds<Pixels>>, row_height: f32) -> us
 /// The row a list key moves a selection to, as in the kit's list: `down` from no selection
 /// is the first row and `up` the last; `home` and `end` are the ends; `pagedown` and
 /// `pageup` move by `page` rows from the selection (or the first row) and stop at the ends.
-/// `None` for another key and for an empty list. Shared by the table and the tree.
-pub(crate) fn list_key_target(
+/// `None` for another key and for an empty list. Shared by the table, the tree and an owner's
+/// own rows (the run panel's inspection, package UXR-T1).
+pub fn list_key_target(
     key: &str,
     selected: Option<usize>,
     count: usize,

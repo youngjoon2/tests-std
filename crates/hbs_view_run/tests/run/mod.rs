@@ -25,6 +25,9 @@ mod second_stop;
 mod slot_g;
 // Package SUITE-G: the run settings and the panel of a run suite (ADR 0058).
 mod suite_g;
+// Package UXR-T1: the names and the stop cause as rows.
+#[cfg(feature = "fixtures")]
+mod uxr_t1;
 mod uxr_w3l;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};

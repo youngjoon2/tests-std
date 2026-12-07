@@ -150,6 +150,15 @@ pub struct RunPanel {
     docked_tools: bool,
     /// The inspection of the run's halt (FX-LIVE), made in `show`; empty unless halted.
     inspection: crate::inspection::InspectionView,
+    /// The sections `멈춘 까닭` and `이름` of the Inspect tab (package UXR-T1).
+    inspect_rows: Entity<crate::inspect_rows::InspectRows>,
+    /// The source the debug run under way ran (package UXR-T1), read once for each run.
+    run_texts: Option<RunSource>,
+    /// The jump to a row's line that waits for its answer, and the words of that line.
+    going: Option<(
+        hbs_workspace::NavRequestId,
+        hbs_schema::language::LocalizedText,
+    )>,
     summary_scroll: gpui::ScrollHandle,
     summary_bar: hbs_ui::scrollbar::Scrollbar,
     inspect_vertical_scroll: gpui::ScrollHandle,
@@ -200,6 +209,13 @@ pub struct RunPanel {
     /// from while no width was dragged.
     summary_painted: std::rc::Rc<std::cell::Cell<f32>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The source of one run: its texts once the background executor read them.
+struct RunSource {
+    run: hbs_runs::RunId,
+    texts: Option<Arc<hbs_workspace::RunTexts>>,
+    _read: gpui::Task<()>,
 }
 
 /// Why the direct start's entries `[run, debug]` cannot start now, as the host judged it
@@ -319,6 +335,15 @@ pub fn create_run_panel(
         // After the splitter (FX-ASK3 F2: a place of its own).
         let console =
             cx.new(|cx| crate::console::Console::new(a.clone(), tab_index + PERSON_TAB + 8, cx));
+        // After the console.
+        let inspect_rows = cx.new(|cx| {
+            crate::inspect_rows::InspectRows::new(
+                a.clone(),
+                inspect_vertical_scroll.clone(),
+                tab_index + PERSON_TAB + 9,
+                cx,
+            )
+        });
         let summary_split = cx.new(|cx| {
             hbs_ui::split::Splitter::new(
                 hbs_ui::split::SplitAxis::Horizontal,
@@ -330,6 +355,18 @@ pub fn create_run_panel(
             )
         });
         let mut subs = subs;
+        subs.push(cx.subscribe(
+            &inspect_rows,
+            |v: &mut RunPanel, _, row: &crate::inspect_rows::RowActivated, cx| {
+                if let Err(error) = v.go_to_inspected(row.0, cx) {
+                    v.notice(crate::words(|lang| error.text(lang)), cx);
+                }
+            },
+        ));
+        subs.push(cx.subscribe(
+            &s.navigator,
+            |v: &mut RunPanel, _, e: &hbs_workspace::NavLineEvent, cx| v.line_answered(e, cx),
+        ));
         subs.push(cx.subscribe(
             &summary_split,
             |v: &mut RunPanel, _, changed: &hbs_ui::split::SplitChanged, cx| {
@@ -358,6 +395,9 @@ pub fn create_run_panel(
             }),
             docked_tools: false,
             inspection: Default::default(),
+            inspect_rows,
+            run_texts: None,
+            going: None,
             inspection_bar: hbs_ui::scrollbar::Scrollbar::new(
                 hbs_ui::scrollbar::ScrollAxis::Horizontal,
                 inspection_scroll.clone(),
@@ -466,6 +506,101 @@ impl RunPanel {
     /// <필드> · <값> · <출처> · <원천> · 나이 <n> · <시계> 시계`). Empty while the run is not halted.
     pub fn inspection(&self) -> Arc<[(SharedString, Icon)]> {
         self.inspection.lines.clone()
+    }
+    /// The rows of the sections `멈춘 까닭` and `이름` of the run's halt (package UXR-T1, `ux.md`
+    /// 7.2), as the Inspect tab draws them; empty while the run is not halted.
+    pub fn inspect_rows(&self, cx: &App) -> Arc<[crate::InspectRow]> {
+        self.inspect_rows.read(cx).rows().clone()
+    }
+    /// The selected row of [`Self::inspect_rows`]: what Enter goes to and Ctrl+C copies.
+    pub fn inspect_selected(&self, cx: &App) -> Option<usize> {
+        self.inspect_rows.read(cx).selected()
+    }
+    /// Goes to the line of the row `row` of [`Self::inspect_rows`] (Enter and a double press):
+    /// the file the run read and, in its text now, the line the run ran, as the results go to a
+    /// recorded line. The host opens it and keeps the place before in the location history. A
+    /// line the engine did not give, a file no input of the run has, and a line whose source as
+    /// the run read it is not held are refused with their reason: no other line is gone to.
+    pub fn go_to_inspected(
+        &mut self,
+        row: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        let rows = self.inspect_rows.read(cx).rows().clone();
+        let (Some(row), Some(run)) = (rows.get(row), self.snapshot.current.clone()) else {
+            return Ok(());
+        };
+        let refused = |english: &'static str, korean: &'static str| {
+            Err(error(crate::words(|lang| lang.label(english, korean))))
+        };
+        let Some(step) = &row.step else {
+            return refused("line unknown", "줄 알 수 없음");
+        };
+        let Some(path) = crate::input_path(&run.request, &step.input) else {
+            return refused("file unknown", "파일 알 수 없음");
+        };
+        let texts = self.run_texts.as_ref().and_then(|of| of.texts.as_ref());
+        let Some(text) = texts.and_then(|texts| texts.text(&step.input)).cloned() else {
+            let why = crate::inspection::NO_BYTES;
+            return refused(why.english, why.korean);
+        };
+        let place = crate::words(|lang| crate::line_place(lang, &run.request, step));
+        let line = step.line;
+        let number = self
+            .services
+            .navigator
+            .update(cx, |n, cx| n.request_line(path, text, line, cx));
+        self.going = Some((number, place));
+        Ok(())
+    }
+    /// The host's answer to a jump of [`Self::go_to_inspected`]: one that did not reach its line
+    /// is said with the line and the host's reason.
+    fn line_answered(&mut self, event: &hbs_workspace::NavLineEvent, cx: &mut Context<Self>) {
+        let hbs_workspace::NavLineEvent::Answered { number, result } = event else {
+            return;
+        };
+        let Some((_, place)) = self.going.take_if(|(going, _)| going == number) else {
+            return;
+        };
+        if let Err(why) = result {
+            let said = hbs_schema::language::LocalizedText {
+                english: format!("{} · {}", place.english, why.english),
+                korean: format!("{} · {}", place.korean, why.korean),
+            };
+            self.notice(said, cx);
+        }
+    }
+    /// Reads the source of the debug run under way once, when the run is first seen: what the
+    /// run ran, kept whatever the documents become after (AGENTS.md 2, 4).
+    fn follow_run_texts(&mut self, run: Option<&hbs_runs::RunView>, cx: &mut Context<Self>) {
+        let Some(run) = run.filter(|r| r.debug.is_some() && r.phase != Phase::Ended) else {
+            self.run_texts = None;
+            return;
+        };
+        if self.run_texts.as_ref().is_some_and(|of| of.run == run.id) {
+            return;
+        }
+        let id = run.id;
+        let files = std::iter::once(&run.request.file).chain(run.request.inputs.iter());
+        let sources = hbs_workspace::RunTextSources::capture(
+            self.services.documents.read(cx),
+            files.map(|f| (f.path.clone(), f.digest.clone())),
+        );
+        let read = cx.background_spawn(async move { sources.read() });
+        let task = cx.spawn(async move |this, cx| {
+            let texts = read.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(of) = this.run_texts.as_mut().filter(|of| of.run == id) {
+                    of.texts = Some(Arc::new(texts));
+                    let _ = this.show(this.snapshot.clone(), cx);
+                }
+            });
+        });
+        self.run_texts = Some(RunSource {
+            run: id,
+            texts: None,
+            _read: task,
+        });
     }
     /// The Output tab's vertical bar as last painted (BB3-FIX-REST): `None` while the tab is
     /// not shown or its lines fit it.
@@ -797,8 +932,13 @@ impl RunPanel {
         let monitor = current.and_then(|r| crate::inspection::monitor_of(r, &st));
         self.console
             .update(cx, |c, cx| c.show(current.map(|r| r.id), monitor, cx));
+        self.follow_run_texts(current, cx);
+        let texts = self.run_texts.as_ref().and_then(|of| of.texts.as_deref());
         let inspection = current.map_or_else(Default::default, |r| {
-            crate::inspection::lines(lang, r, &st, self.registry.as_deref())
+            crate::inspection::lines(lang, r, &st, self.registry.as_deref(), texts)
+        });
+        self.inspect_rows.update(cx, |list, cx| {
+            list.show(inspection.rows.clone(), inspection.more.clone(), cx)
         });
         self.inspection = inspection;
         // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
@@ -1703,6 +1843,11 @@ impl Render for RunPanel {
                     ),
             )
             .child(self.summary_bar.element(style));
+        let stop_table = self
+            .inspection
+            .rows
+            .first()
+            .is_some_and(|row| row.kind == crate::InspectRowKind::Stop);
         let details = div()
             .debug_selector(|| "run-tabs-column".into())
             .flex_1()
@@ -1774,11 +1919,13 @@ impl Render for RunPanel {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            // UXR-W3J: the section `멈춘 까닭` heads the tab (ux 7.2).
+                            // UXR-W3J: the section `멈춘 까닭` heads the tab (ux 7.2); one line
+                            // when the engine reported no cause, else the table (UXR-T1).
                             .children(
                                 self.inspection.lines[..self.inspection.stop_rows]
                                     .iter()
                                     .enumerate()
+                                    .filter(|_| !stop_table)
                                     .map(|(i, (t, _))| {
                                         div().flex_none().px(style.metrics.start_line()).child(
                                             hbs_ui::TruncatedLabel::new(
@@ -1790,6 +1937,9 @@ impl Render for RunPanel {
                                         )
                                     }),
                             )
+                            .when(!self.inspection.rows.is_empty(), |d| {
+                                d.child(self.inspect_rows.clone())
+                            })
                             .when(
                                 !self.inspection.readings.is_empty()
                                     || !self.inspection.unknown_targets.is_empty(),
@@ -1809,6 +1959,7 @@ impl Render for RunPanel {
                                     .enumerate()
                                     .filter(|(i, _)| {
                                         *i >= self.inspection.stop_rows
+                                            && !self.inspection.name_lines.contains(i)
                                             && !self
                                                 .inspection
                                                 .unknown_targets
@@ -1827,17 +1978,6 @@ impl Render for RunPanel {
                                         )
                                         .secondary()
                                         .color(hbs_ui::theme::Token::TextMuted);
-                                        // The head of `이름` says that a name's value has no
-                                        // time (UXR-W3J).
-                                        let label = match self
-                                            .inspection
-                                            .tooltips
-                                            .iter()
-                                            .find(|(at, _)| *at == i)
-                                        {
-                                            Some((_, tip)) => label.with_tooltip(tip.clone()),
-                                            None => label,
-                                        };
                                         div()
                                             .flex_none()
                                             .px(style.metrics.start_line())

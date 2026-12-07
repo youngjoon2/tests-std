@@ -3027,6 +3027,8 @@ impl DocumentEditor {
 
 중단점·옮겨짐·위치 잃음·현재 위치는 각각 ●·◈·○·▶ 모양과 테마 토큰을 갖는다. 약한 대비에서도 모양을 구분한다. 띠는 최대 4096개 표본의 공유 스냅샷이다. 값 없음은 끊김으로 표시하고 양쪽을 잇지 않는다. 비유한 실수는 오류다.
 
+뒤에 바뀜(꾸러미 UXR-T1): 위치 잃음 `Unresolved`의 모양은 `?`이고 `○`는 꺼 둔 중단점 `Off`의 모양이다(끝의 절). 여백 표시는 일곱이다.
+
 뒤에 바뀜: 여백 표시 `GutterMark`는 여섯이다. `Pending`(`…`)과 `Unavailable`(`×`)이 더 있고, 둘의 토큰은 `Unresolved`와 같은 `Token::Hint`다. 원문 뷰(`hbs_view_source`의 `src/gutter.rs`)와 실행 패널(`hbs_view_run`의 `src/breakpoints.rs`)이 작업 공간의 `BreakpointTarget::Pending`을 `Pending`에, `BreakpointTarget::Cleanup`과 `BreakpointTarget::Unavailable`을 `Unavailable`에 놓는다. 여섯 모양이 서로 다른 것은 `src/debug_display.rs`의 단위 시험이 본다(main `26af609`).
 
 ### 표시한 글의 프레임 기록
@@ -3415,3 +3417,22 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 ## 꾸러미 UXR-FIN2: 목록의 오른쪽 단추 시험
 
 - 시험 없던 갈래(계약 정리 UXR-C3의 6): `src/list.rs`의 `the_right_button_selects_the_row_and_asks_for_its_menu`(메뉴를 허락한 `VirtualList`에서 오른쪽 단추가 행을 고르고 그 행의 메뉴를 청함, 꺼진 항목은 고를 수 없고 `Enter`가 행과 함께 고름을 보냄, `Shift+F10`이 고른 행의 메뉴를 청함). 동작은 그대로다.
+
+## 꾸러미 UXR-T1: 중단점 표식의 모양, 메뉴, 툴팁 (`ux.md` 7.2)
+
+```rust
+// debug_display: GutterMark에 Off(꺼 둔 중단점)
+// editor
+pub struct GutterMenuRequest { pub generation: u64, pub row: usize }   // DocumentEditor의 사건
+impl DocumentEditor {
+    pub fn set_mark_words(&mut self, generation: u64, words: Arc<BTreeMap<usize, SharedString>>, cx) -> bool;
+    pub fn hovered_mark_words(&self) -> Option<(usize, SharedString)>;
+}
+// table: pub fn list_key_target(key, selected, count, page) -> Option<usize>(전에는 키트 안의 것)
+// UiStyle::paint_selected_row_outline(전에는 키트 안의 것)
+```
+
+- **모양.** `GutterMark::Off`는 `○`, `Unresolved`(위치 잃음)는 `?`다. 토큰은 둘 다 `Token::Hint`다. 일곱 모양이 서로 다르다(`src/debug_display.rs`의 단위 시험).
+- **메뉴.** gutter 누르기를 켠 편집기에서 중단점 표식이 있는 줄의 gutter(실행 표지의 칸은 빼고)를 오른쪽 단추로 누르면 `GutterMenuRequest`를 낸다. 글의 메뉴 요청은 내지 않고 캐럿을 옮기지 않는다. 글이 포커스를 가져 메뉴의 키가 듣는다. 조합 중에는 아무 일도 없다. 표식이 없는 줄은 지금처럼 글의 메뉴다. 주인은 `show_context_menu`로 답한다.
+- **툴팁.** 주인이 준 줄의 글이 그 줄의 표식 위(gutter의 폭, 실행 표지의 칸은 빼고)의 툴팁이다. 글은 표식처럼 편집을 따라 옮겨진다. 글이 없는 줄에는 툴팁이 없고, 자리는 누르기를 받지 않는다. 열린 툴팁은 글이 바뀌면 따라 바뀐다.
+- 시험: `tests/editor/frame.rs`의 `a_breakpoint_mark_has_its_menu_and_its_words`.

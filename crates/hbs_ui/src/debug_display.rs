@@ -6,9 +6,12 @@ use std::sync::Arc;
 pub enum GutterMark {
     Breakpoint,
     Relocated,
+    /// A breakpoint whose location is lost.
     Unresolved,
     Pending,
     Unavailable,
+    /// A breakpoint turned off: the empty mark (package UXR-T1, `ux.md` 7.2).
+    Off,
     Position,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,9 +26,10 @@ impl GutterMark {
         match self {
             Self::Breakpoint => "●",
             Self::Relocated => "◈",
-            Self::Unresolved => "○",
+            Self::Unresolved => "?",
             Self::Pending => "…",
             Self::Unavailable => "×",
+            Self::Off => "○",
             Self::Position => "▶",
         }
     }
@@ -33,7 +37,7 @@ impl GutterMark {
         match self {
             Self::Breakpoint => Token::Error,
             Self::Relocated => Token::Warning,
-            Self::Unresolved | Self::Pending | Self::Unavailable => Token::Hint,
+            Self::Unresolved | Self::Pending | Self::Unavailable | Self::Off => Token::Hint,
             Self::Position => Token::IconAccent,
         }
     }
@@ -247,9 +251,12 @@ mod tests {
             GutterMark::Unresolved,
             GutterMark::Pending,
             GutterMark::Unavailable,
+            GutterMark::Off,
             GutterMark::Position,
         ]
         .map(GutterMark::glyph);
-        assert_eq!(shapes, ["●", "◈", "○", "…", "×", "▶"]);
+        // On, moved, lost, pending, refused, turned off, the position: no two alike, so the
+        // three states of a breakpoint (on, off, lost) are told apart without colour.
+        assert_eq!(shapes, ["●", "◈", "?", "…", "×", "○", "▶"]);
     }
 }

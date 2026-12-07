@@ -2545,3 +2545,17 @@ pub struct AppPlaces { /* 앞의 것 */ pub templates: Arc<Path> }              
 - **읽기.** `read_addition_texts`는 DUT 프로필과 공용 층을 입력 한도(`DutLayer`, `Bench`)로 읽고 로컬 층은 `BenchLocal`로(없으면 `None`) 읽는다. `given`에 있는 경로는 그 글(열린 문서의 글)을 쓴다. `gitignore_lists_local_layer`는 프로젝트 뿌리의 `.gitignore`에 줄 `*.bench.local.toml`이 글자 그대로(CR 하나는 줄 끝) 있는지만 본다. 파일이 없으면 `Ok(false)`다. 쓰지 않는다.
 - **실린 템플릿.** `read_templates`는 앱 폴더 `templates`의 폴더마다 `pack.toml`을 매니페스트 한도로 읽어 `decode_manifest`로 해석한다(폴더 이름 차례). `pack.toml`이 없는 폴더는 템플릿이 아니고, 읽지 못한 매니페스트는 `unreadable`에 이유와 함께 남는다. `of_type(kind)`는 그 타입을 구현한다고 선언한 드라이버의 템플릿이다. 레지스트리의 읽기는 템플릿 자리를 읽지 않는다: 자리는 `PackPlaceInputs::with_templates`로 받아 `Registries::templates_place`로 마법사에 줄 뿐이다.
 - **시험.** `tests/bench_wizard`: `a_new_bench_is_written_in_two_layers_with_the_address_local`(손 기준 `fixtures/s16/bench_wizard/new`, 두 언어, `layered.cases`), `a_device_added_to_a_bench_changes_only_its_lines`(`add`, `add-layered`, 줄 비교), `an_addition_refuses_a_device_or_role_that_is_there`, `the_plan_is_written_as_shown_and_only_over_the_text_it_was_made_from`(저장 안 된 편집, 바뀐 파일, 그대로인 글), `the_gitignore_line_is_read_as_written`, `the_templates_are_read_from_their_manifests`. `src/bench_setup.rs`의 `the_line_comparison_names_each_changed_line_once`.
+
+## 꾸러미 UXR-T1: 실행이 읽은 글 (`ux.md` 7.2 「멈춘 까닭」)
+
+```rust
+impl RunTextSources {
+    pub fn capture(documents: &Documents, inputs: impl IntoIterator<Item = (Arc<Path>, Digest)>) -> RunTextSources;
+    pub fn read(self) -> RunTexts;   // 막는다: 배경 실행기에서
+}
+impl RunTexts { pub fn text(&self, digest: &Digest) -> Option<&Arc<TextDocument>>; pub fn line(&self, step: &StepRef) -> Option<&str>; }
+```
+
+- 실행 입력 가운데 테스트와 그룹 파일(`.hbt`)의 글을 다이제스트로 지닌다. 열린 문서의 글이 먼저고, 없으면 디스크의 파일이다. 바이트의 다이제스트가 실행의 것과 같은 글만 그 실행의 글이다: 고친 문서나 바뀐 파일은 아무 글도 주지 않는다.
+- `line`은 그 줄의 글에서 앞뒤 공백을 뺀 것이다. 글이나 줄이 없으면 `None`이다.
+- 시험: `hbs_view_run`의 `tests/run/uxr_t1.rs`의 `the_expected_source_is_the_runs_and_never_a_later_text`.

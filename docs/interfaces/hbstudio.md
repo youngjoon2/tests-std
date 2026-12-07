@@ -1583,3 +1583,9 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **id 칸의 포커스.** 패널의 `AllowReady`에 id 칸으로 포커스를 옮기는 것은 팩 관리자가 가운데에 보이고 겹침 층이 없을 때뿐이다(`packs_shown`): 검사를 기다리는 사이에 다른 탭으로 갔으면 포커스를 빼앗지 않는다. 벤치 설정 마법사의 [허용…]도 같은 길이다.
 - **허용.** 확인 창은 앞의 `PackConfirmation` 그대로다: 취소가 처음이고 Escape다.
 - **시험.** `tests/uxr_w3o`의 `a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says`(재생 상대, 손 대화록 `fixtures/s16/control/pack-flow.transcript`와 `pack-flow.lines`. 설치 대화상자의 칸에 다른 폴더를 남긴 채 목록에서 고른 팩으로 지난다), `a_run_in_progress_turns_the_conformance_test_off`. 장면 도구의 그림은 엔진을 띄우지 않는 `uc12-packs`(상세 머리의 [폴더 검사])뿐이다. 바뀐 파일과 적합성 결과의 구역은 엔진의 답이 있어야 해서 찍지 않았다: 장면 도구가 엔진의 PC 저장소 자리를 바꿔 쥐지 않는다.
+
+## 꾸러미 UXR-T1: 멈춘 자리의 줄로 가기, 재생의 알림 (`ux.md` 7.2)
+
+- 실행 패널의 이름 행과 멈춘 까닭의 줄에서 청한 `NavLineEvent::Requested`는 결과의 것과 같은 길이다: 앞 자리를 위치 이력에 쌓고(`remember_place`) 그 파일을 열어 실행이 읽은 글의 줄을 지금 문서에서 찾는다. 닿지 못한 까닭은 패널이 알린다.
+- 계획 재생을 열 때 푼 중단점의 `RunBreakpoints::lost`를 `ReplayStart::lost`로 준다. 알림은 패널이 낸다.
+- 시험: `tests/uxr_t1`, `tests/fx_replay`의 `the_replays_start_says_the_breakpoints_whose_location_is_lost`.

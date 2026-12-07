@@ -860,9 +860,9 @@ fn mark_of(target: &BreakpointTarget) -> GutterMark {
         BreakpointTarget::Moved { .. } => GutterMark::Relocated,
         BreakpointTarget::Pending => GutterMark::Pending,
         BreakpointTarget::Cleanup | BreakpointTarget::Unavailable(_) => GutterMark::Unavailable,
-        // The empty mark: a turned-off breakpoint, and one with no line (`ux.md` 7.2); the
-        // state word tells the two apart, not the shape alone.
-        BreakpointTarget::Lost | BreakpointTarget::Off => GutterMark::Unresolved,
+        BreakpointTarget::Lost => GutterMark::Unresolved,
+        // The empty mark of a breakpoint turned off (`ux.md` 7.2).
+        BreakpointTarget::Off => GutterMark::Off,
     }
 }
 

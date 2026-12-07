@@ -95,6 +95,7 @@ impl SourceView {
             self.debug_note = None;
             self.editor
                 .update(cx, |e, cx| {
+                    e.set_mark_words(generation, Arc::default(), cx);
                     e.set_debug_gutter(generation, Arc::default(), None, cx)
                 })
                 .ok();
@@ -112,6 +113,7 @@ impl SourceView {
                 .or_else(|| plan.and_then(|line| doc.text.line(line)?.number.checked_sub(1)));
             let (rows, reason) = shown();
             let mut marks = BTreeMap::new();
+            let mut words = BTreeMap::new();
             let mut notes = Vec::new();
             for bp in rows.iter() {
                 if let Some(origin) = bp.row {
@@ -125,11 +127,16 @@ impl SourceView {
                         BreakpointTarget::Cleanup | BreakpointTarget::Unavailable(_) => {
                             GutterMark::Unavailable
                         }
-                        // The empty mark of a breakpoint turned off (`ux.md` 7.2); its word is in
-                        // the document group's breakpoint notice.
-                        BreakpointTarget::Lost | BreakpointTarget::Off => GutterMark::Unresolved,
+                        BreakpointTarget::Lost => GutterMark::Unresolved,
+                        // The empty mark of a breakpoint turned off (`ux.md` 7.2).
+                        BreakpointTarget::Off => GutterMark::Off,
                     };
                     marks.insert(origin, mark);
+                    // The state's word is the mark's tooltip (`ux.md` 7.2), and it is in the
+                    // document group's breakpoint notice.
+                    if let Some(word) = bp.target.reason_in(lang) {
+                        words.insert(origin, gpui::SharedString::from(word));
+                    }
                 }
             }
             for bp in rows.iter() {
@@ -149,10 +156,10 @@ impl SourceView {
                 notes.push(reason.message_in(lang));
             }
             let note = (!notes.is_empty()).then(|| notes.join(" · "));
-            (Arc::new(marks), row, rows, note)
+            (Arc::new(marks), Arc::new(words), row, rows, note)
         });
         cx.spawn(async move |this, cx| {
-            let (marks, row, rows, note) = work.await;
+            let (marks, words, row, rows, note) = work.await;
             let _ = this.update(cx, |this, cx| {
                 if !this
                     .gutter_work
@@ -162,10 +169,14 @@ impl SourceView {
                     return;
                 }
                 this.gutter_work = None;
-                match this
-                    .editor
-                    .update(cx, |e, cx| e.set_debug_gutter(generation, marks, row, cx))
-                {
+                let taken = this.editor.update(cx, |e, cx| {
+                    let taken = e.set_debug_gutter(generation, marks, row, cx);
+                    if taken == Ok(true) {
+                        e.set_mark_words(generation, words, cx);
+                    }
+                    taken
+                });
+                match taken {
                     Ok(true) => {
                         this.debug_rows = rows;
                         this.debug_note = note.map(Into::into);

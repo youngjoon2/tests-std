@@ -524,6 +524,58 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     scratch.finish();
 }
 
+/// Package UXR-T1, acceptance 5 (`ux.md` 7.2): two breakpoints of the test file, one on and one
+/// turned off, lose their lines while its tab is closed. The start of the plan replay says once,
+/// in the debug run's words, that the one that is on will not stop; its steps say nothing more.
+/// Without a lost breakpoint the start says nothing. Catches a replay that starts in silence, a
+/// count of the one turned off, and a notice at each step.
+#[gpui::test]
+fn the_replays_start_says_the_breakpoints_whose_location_is_lost(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("uxr-t1-replay");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let inputs = crate::support::engine::install(&scratch);
+    let mut h = launch(cx, &scratch, inputs);
+    choose_dut(&mut h, &scratch);
+    let lost = |h: &AppHarness| -> Vec<String> {
+        editor::notices(h)
+            .into_iter()
+            .map(|(_, text)| text)
+            .filter(|text| text.contains("위치를 잃은 중단점"))
+            .collect()
+    };
+    // Lines 18 and 29 are the tests' `about` lines: their text does not change the plan.
+    f9(&mut h, &scratch, hand::TEST_PATH, 18);
+    f9(&mut h, &scratch, hand::TEST_PATH, 29);
+    let boot = document_of(&h, &scratch, hand::TEST_PATH);
+    let off = editor::line_id(&editor::text(&h, boot), 29);
+    let documents = h.read(|a, _| a.models().documents().clone());
+    documents
+        .update(&mut h.cx, |d, cx| {
+            d.set_breakpoint_enabled(boot, off, false, cx)
+        })
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    open_replay(&mut h);
+    assert!(replay(&h).is_some());
+    assert_eq!(lost(&h), Vec::<String>::new());
+    press(&mut h, "shift-f5");
+    editor::focus_view(&mut h, boot);
+    press(&mut h, "ctrl-w");
+    let path = scratch.project_path(hand::TEST_PATH);
+    let text = String::from_utf8(scratch.read(&path).unwrap()).unwrap();
+    scratch.write(&path, text.replace("  about ", "  about x ").as_bytes());
+    let boot = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
+    editor::focus_view(&mut h, boot);
+    open_replay(&mut h);
+    assert!(replay(&h).is_some());
+    let one = ["위치를 잃은 중단점 1개는 멈추지 않음"];
+    assert_eq!(lost(&h), one);
+    press(&mut h, "f10");
+    press(&mut h, "f10");
+    assert_eq!(lost(&h), one);
+    drop(h);
+    scratch.finish();
+}
+
 /// Goal 3 (judgment 3 of the brief): a record walk takes the debug keys and the position from a
 /// plan replay, as a run does. Opening a record moves no walk and leaves the replay; F11 with
 /// the results panel focused walks the record (the record comes before the replay in the keys'

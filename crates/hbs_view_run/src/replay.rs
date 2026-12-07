@@ -34,6 +34,10 @@ pub struct ReplayStart {
     /// The file of each input of the plan by its digest: the file of a place, which the
     /// position line names and the host reveals the place in.
     pub inputs: Arc<[(Digest, Arc<Path>)]>,
+    /// How many breakpoints of the plan's files are on and stand on no line
+    /// (`RunBreakpoints::lost`): the start says it, as a debug run's does (package UXR-T1,
+    /// `ux.md` 7.2).
+    pub lost: usize,
 }
 
 /// What the panel shows of its plan replay ([`RunPanel::replay`]), made when the replay or
@@ -268,6 +272,7 @@ impl RunPanel {
                 lang.label("A plan replay is open", "계획 재생이 열려 있음")
             })));
         }
+        let lost = start.lost;
         let mut replaying = Replaying::new(start);
         let documents = self.services.documents().read(cx);
         let changes: Vec<BasisChange> = replaying
@@ -293,6 +298,9 @@ impl RunPanel {
         }
         self.replaying = Some(replaying);
         self.settle_replay(None, cx);
+        if lost > 0 {
+            self.notice(crate::launch::lost_breakpoints(lost), cx);
+        }
         Ok(())
     }
 
