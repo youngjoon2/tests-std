@@ -1,8 +1,10 @@
 # UXR-W3J 보고
 - rev: 24 | package: UXR-W3J | status: done
-- branch: pkg/UXR-W3J | commit: cf5ae1341d578c6b031dcc5f45ecc8755c256349 | gate: PASS
+- branch: pkg/UXR-W3J | commit: 12eabc53cf71043d663c62f7597025605c702ed2 | gate: PASS
 
 ## 변경 요약
+- **F1(수정 회차 1) — 고침.** 반복의 새 회차가 시작하면(`walk.rs`의 `round`) 그 반복 노드 안의 `let` 슬롯에 "앞 회차의 것" 표시를 켜고(`Slots::begin_round`), 이 회차에서 그 슬롯이 쓰이면(`Slots::set`) 끈다. 들여다보기(`binding_state`)는 표시가 켜진 슬롯을 `Empty`(아직 닿지 않음)로 싣는다: 앞 회차의 값이나 까닭을 싣지 않는다. 걷기가 슬롯을 읽는 방식은 그대로다(표시는 들여다보기만 읽음). 반복 변수는 그 회차의 값이다. 규칙은 `hbs_engine.md`의 「꾸러미 UXR-W3J」에 적었다. 시험: 엔진 `names::a_loop_rounds_let_is_not_reached_until_it_runs_in_that_round`(둘째 회차의 `let` 앞 중단점에서 `Empty`, 반복 변수 12 V, 그 줄을 넘으면 12 V. 변이: 표시를 켜지 않으면 첫 회차의 9 V가 보여 실패함을 돌려 확인하고 되돌림), 실제 엔진 `hbs_cli` `fx_live::a_second_rounds_let_is_not_reached_before_it_runs_in_that_round`(`hbs.exe engine` + `hbs-sim.exe`, 두 회차의 중단점에서 `seen`이 `empty`이고 값 없음, `level`은 `"9"`, `"12"`), 단위 시험 `a_slot_is_its_names_state_and_a_sensitive_one_gives_no_value`에 앞 회차 값·까닭이 `Empty`가 되는 줄을 더함.
+- 요청 2(순서 기대)는 이름 붙은 한계로 문서에 적었다. 3·4는 판정대로 후속.
 - **ADR 0072 묶음 J(멈춘 값) — 함.** 근거: `hbs_wire.md`·`hbs_engine.md`의 「UXR-C4」, `ux.md` 7.2, DEB-8, ACC-7.44. 확인: 아래 「수용 기준별 근거」의 시험 전부, 핵심 gate PASS. 그림: 못 찍음(아래 「GUI 실물 확인」).
 - **엔진(`hbs_engine`).** `Inspection`에 `bindings: Bounded<BindingEntry>`와 `stopped_by: Option<StoppedBy>`(계약의 표면 그대로, 판정 줄 사본은 `hbs_record::VerdictEvent`).
   - 이름: `Walk::names`가 멈춘 자리의 테스트(준비·본문·정리, 부른 그룹 포함)와 그 파일의 파일 준비·정리가 이름 붙인 `let`과 `for each` 슬롯을 계획 차례로 모은다(파일 준비·정리에서는 파일 범위만, 묶음 범위에서는 묶음만, 핸들 없음). 상태는 슬롯 그대로이고 `PlanSlot::sensitive`면 늘 `Sensitive`(값 없음).
@@ -63,7 +65,7 @@ ACC-7.44 문장마다(시험 이름 · 잡는 변이):
 
 ## 계약과 다른 점, 남은 것
 - `stopped_by`를 `wire-fields.txt`가 아니라 `wire-keys.txt`에 넣었다(위 이유).
-- 확인 못 한 것의 답: (1) 멈춘 엔진은 판정 줄 값을 쥐지 않았다 → 장부로 넓혔다. (2) 반복 다음 회차에 앞 회차의 `let` 슬롯은 **남는다**(`round`는 반복 변수만 채움): 그 회차의 `let` 줄 전 멈춤은 앞 회차 값을 `Value`로 보이고 화면은 회차를 붙이지 않는다. 계약대로 쥔 상태 그대로지만 사람이 이번 회차 값으로 읽을 수 있다 → 리드 판단 요청. (3) 멈추게 한 줄은 판정 줄·동작·읽기·이름 없음 멈춤에서 안다. 적힌 줄이 없는 길이면 `step`이 없다.
+- 확인 못 한 것의 답: (1) 멈춘 엔진은 판정 줄 값을 쥐지 않았다 → 장부로 넓혔다. (2) 반복 다음 회차에 앞 회차의 `let` 슬롯은 걷기에서 남는다(`round`는 반복 변수만 채움). 수정 회차 1에서 멈춤의 사본은 그 회차에서 돈 값만 싣게 했다(F1). (3) 멈추게 한 줄은 판정 줄·동작·읽기·이름 없음 멈춤에서 안다. 적힌 줄이 없는 길이면 `step`이 없다.
 - 이름 붙은 한계: 순서 기대의 멈춤은 그 기대의 머리 줄 단계로 적힌다(`close_events`가 `line.step`으로 `note_stop`): 결정한 판정이 머리 줄이 아닌 순서 줄이면 사본에 그 줄이 없다.
 - 민감한 읽기는 엔진이 아직 돌리지 않는다(`fit.rs` `NOT_IN_THIS_STAGE`): `Sensitive`는 단위 시험과 전송 손 기준만 본다.
 - 화면: `ux.md` 7.2의 칸 표, Enter·두 번 누르기로 줄 가기, Ctrl+C 복사, `기대` 칸의 원문 식은 하지 않았다(판정 행처럼 원문을 쥐지 않음). 판정 줄은 `INSPECTION_ROWS_MAX`(8)까지.
@@ -73,7 +75,7 @@ ACC-7.44 문장마다(시험 이름 · 잡는 변이):
 없음.
 
 ## 문서에 고칠 것
-- `docs/spec/ux.md` 7.2 「멈춘 자리의 이름」: 구현은 칸 표가 아니라 한 줄(`이름 · {이름} · {let|for each} · {값}[ · 출처] · {원천} · {파일} · {n}줄`), Enter·두 번 누르기·Ctrl+C 없음. 민감은 `쓸 수 없음(민감한 읽기 · 값 가림)`(P3-C4 낱말이 생기면 바꿈). 값 없는 상태에는 출처 칸 없음. 반복 회차의 앞 값이 남는다는 사실.
+- `docs/spec/ux.md` 7.2 「멈춘 자리의 이름」: 구현은 칸 표가 아니라 한 줄(`이름 · {이름} · {let|for each} · {값}[ · 출처] · {원천} · {파일} · {n}줄`), Enter·두 번 누르기·Ctrl+C 없음(UXR-TAIL). 민감은 `쓸 수 없음(민감한 읽기 · 값 가림)`(P3-C4 뒤). 값 없는 상태에는 출처 칸 없음. 반복의 회차 안에서 아직 돌지 않은 `let`은 `쓸 수 없음(아직 닿지 않음)`(수정 회차 1의 규칙, `hbs_engine.md`).
 - `docs/spec/ux.md` 7.2 「멈춘 까닭」: 판정 줄의 꼴(`{판정} · 관측 {값} · {출처} · {원천} · {시계} · {구간} · {파일} · {n}줄`, `기대` 원문 식 없음), 줄을 모르면 `줄 알 수 없음`.
 - `docs/interfaces/hbs_wire.md` 「UXR-C4」의 정책 줄: `stopped_by`는 `wire-keys.txt`.
 - `docs/interfaces/hbs_engine.md` 「UXR-C4」의 「상태」(계약만)와 「확인 못 함」 세 줄: 「꾸러미 UXR-W3J」로 닫힘(새 절에 적음, 앞 절은 고치지 않음).
@@ -81,9 +83,6 @@ ACC-7.44 문장마다(시험 이름 · 잡는 변이):
 - 기능 사양서·코드 지도: 엔진의 판정 줄 장부(`inspect.rs` `VerdictLedger`), `Walk::names`, `RunBridge::with_values`, `Runs::name_debug_halts`, 뷰의 `stop_lines`/`name_lines`.
 
 ## 리드에게 요청
-1. 반복 다음 회차 전 멈춤에서 앞 회차의 `let` 값이 `Value`로 보이는 것: 엔진이 회차 시작에 그 루프 안의 `let` 슬롯을 비우게 할지(계약 변경), 화면이 그대로 둘지 판단.
-2. 순서 기대의 결정 줄을 사본에 넣는 것(이름 붙은 한계로 둘지 후속으로 고칠지).
-3. Inspect 이름 구역의 칸 표·줄 가기·복사(`ux.md` 7.2 [요구])를 후속 꾸러미(UXR-TAIL 등)에.
-4. 민감한 값의 가림 낱말은 P3-C4가 정하면 화면 글을 바꿀 것.
+없음(앞 회차의 요청 1~4는 `fix.md`의 판정대로 처리했다).
 
-REPORT UXR-W3J cf5ae1341d578c6b031dcc5f45ecc8755c256349 gate=PASS
+REPORT UXR-W3J 12eabc53cf71043d663c62f7597025605c702ed2 gate=PASS
