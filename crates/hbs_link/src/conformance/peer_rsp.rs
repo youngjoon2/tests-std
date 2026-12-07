@@ -4,6 +4,7 @@
 //! are its own computation from the public specification (the GDB manual, appendix "Remote
 //! Protocol"): it calls no codec of the driver (`hbs_driver_gdb`) and no target layout reader
 //! (`hbs_files::debugger_layout`), and it runs no code (L-CONF-RSP-RUN).
+use crate::conformance::Said;
 use hbs_bench::descriptor::rsp::{BreakpointKind, ResetServer, VirtualTarget as Declared};
 
 /// At most this many bytes in the body of a received packet.
@@ -55,7 +56,7 @@ impl RunState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Refused {
     pub(super) word: &'static str,
-    pub(super) text: String,
+    pub(super) text: Said,
 }
 
 struct Block {
@@ -98,7 +99,7 @@ pub(super) struct VirtualTarget {
     framing: Framing,
     /// While set, the target sends no stop reply (the error case `no_stop_reply`).
     withhold_stops: bool,
-    notes: Vec<String>,
+    notes: Vec<Said>,
     noted: usize,
 }
 
@@ -190,7 +191,7 @@ impl VirtualTarget {
     }
 
     /// The notes of packets outside the list since the last call.
-    pub(super) fn take_notes(&mut self) -> Vec<String> {
+    pub(super) fn take_notes(&mut self) -> Vec<Said> {
         std::mem::take(&mut self.notes)
     }
 
@@ -631,7 +632,7 @@ impl VirtualTarget {
     /// the RSP rules (`conformance.md`, the table of safety): the interrupt for `halt` on a
     /// running or detached target, the packet `D` for `disconnect` on a halted one, and with
     /// `answered` the acknowledgment of the target's reply packet. No codec of the driver.
-    pub(super) fn safe_bytes(&self, verb: &str, answered: bool) -> Result<Vec<u8>, String> {
+    pub(super) fn safe_bytes(&self, verb: &str, answered: bool) -> Result<Vec<u8>, Said> {
         let mut bytes = match (verb, self.run) {
             ("halt", RunState::Running | RunState::Detached) => vec![3],
             ("disconnect", RunState::Halted) => frame(b"D"),
@@ -650,16 +651,17 @@ impl VirtualTarget {
     }
 }
 
-fn refused(word: &'static str, text: String) -> Refused {
+fn refused(word: &'static str, text: Said) -> Refused {
     Refused { word, text }
 }
 
-fn bound(what: String) -> Refused {
+fn bound(what: Said) -> Refused {
     refused(
         "bound",
         human!(
-            "peer: RSP bound exceeded: {what}",
-            "상대: RSP 상한을 넘었다: {what}"
+            |lang| "peer: RSP bound exceeded: {}",
+            "상대: RSP 상한을 넘었다: {}",
+            what.text(lang)
         ),
     )
 }

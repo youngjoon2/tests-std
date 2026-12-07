@@ -44,6 +44,7 @@ fn blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed()
         place: hbs_catalog::PackPlace::Project,
         digest,
         development_folder: None,
+        listed_files: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();

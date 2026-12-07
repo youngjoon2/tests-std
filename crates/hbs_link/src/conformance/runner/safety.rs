@@ -1,5 +1,6 @@
 use super::super::{connection::LIMIT, peer_frame as frame, select_parameters};
 use super::{Run, observe};
+use crate::conformance::Said;
 use hbs_engine::CallKind;
 use hbs_schema::{ClockName, Name, Value};
 use hbs_wire::device::{self, Method};
@@ -8,7 +9,7 @@ use std::time::Duration;
 /// Contract 34r reports one EOF line for each stored item, in plan order, and an end
 /// line. Commanded-with-reason is still only a command report; the tunnel bytes and the
 /// independent twin's readback are checked elsewhere.
-fn eof_trace(raw: &[u8], device: &str, plan: &[device::SafePlanEntry]) -> Result<(), String> {
+fn eof_trace(raw: &[u8], device: &str, plan: &[device::SafePlanEntry]) -> Result<(), Said> {
     const PREFIX: &str = "hbs-adapter: eof-safe ";
     let device = device.replace('\r', "␍").replace('\n', "␊");
     let mut lines = raw
@@ -52,7 +53,7 @@ impl Run<'_> {
         &mut self,
         revision: u64,
         plan: Vec<device::SafePlanEntry>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let device = self
             .opened
             .as_ref()
@@ -82,7 +83,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn declared_plan(&mut self, revision: u64, grace_ms: u64) -> Result<(), String> {
+    pub(super) fn declared_plan(&mut self, revision: u64, grace_ms: u64) -> Result<(), Said> {
         let opened = self.opened.as_ref().ok_or_else(|| {
             human!(
                 "declared safe plan before open",
@@ -116,7 +117,7 @@ impl Run<'_> {
             }
         }
         if self.kind.safe.is_empty() {
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "the type declares no safe action; an explicit empty part of the device plan",
                 "타입이 안전 동작을 선언하지 않는다. 장비 계획에 빈 몫을 명시한다",
             ));
@@ -124,7 +125,7 @@ impl Run<'_> {
         self.store_plan(revision, plan)
     }
 
-    pub(super) fn prime_safety(&mut self) -> Result<(), String> {
+    pub(super) fn prime_safety(&mut self) -> Result<(), Said> {
         let target = self
             .kind
             .safe
@@ -163,7 +164,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn twin_safe(&mut self) -> Result<(), String> {
+    fn twin_safe(&mut self) -> Result<(), Said> {
         let Some(safe_verb) = self
             .kind
             .safe
@@ -192,7 +193,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn safe(&mut self) -> Result<(), String> {
+    pub(super) fn safe(&mut self) -> Result<(), Said> {
         let device = self
             .opened
             .as_ref()
@@ -247,7 +248,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn inputs(&self, channel: &str) -> Result<Vec<(Name, Value)>, String> {
+    pub(super) fn inputs(&self, channel: &str) -> Result<Vec<(Name, Value)>, Said> {
         let mut values = select_parameters(
             &self.request.declarations.target,
             &self.request.declarations.units,
@@ -276,7 +277,7 @@ impl Run<'_> {
 
     /// The written frames from `start` are the saved plan's bytes in order. `numbered` is the
     /// last Modbus TCP transaction before them: each safe request takes the next (32.5.1).
-    fn check_safe_bytes(&self, start: usize, numbered: u16) -> Result<(), String> {
+    fn check_safe_bytes(&self, start: usize, numbered: u16) -> Result<(), Said> {
         let descriptor = self.descriptor()?;
         let framing = &descriptor.framing;
         let frames = &self.driver.writes[start..];
@@ -370,7 +371,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn confirm_safe(&mut self, after_eof: bool) -> Result<(), String> {
+    fn confirm_safe(&mut self, after_eof: bool) -> Result<(), Said> {
         let readings = self
             .kind
             .readings
@@ -417,7 +418,7 @@ impl Run<'_> {
             return self.observe_run_state();
         }
         if readings.is_empty() {
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Form only: no provided level reading can confirm the declared safe verbs; the proof of bytes and order stays",
                 "형식만 본다: 선언한 안전 동작을 확인할 제공 읽기가 없다. 바이트와 차례의 증명은 남는다",
             ));
@@ -527,7 +528,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn eof_case(&mut self, blocked: bool, grace: bool) -> Result<(), String> {
+    pub(super) fn eof_case(&mut self, blocked: bool, grace: bool) -> Result<(), Said> {
         let limit = self
             .eof_limit
             .ok_or_else(|| human!("EOF deadline is not declared", "EOF 기한이 선언되지 않았다"))?;

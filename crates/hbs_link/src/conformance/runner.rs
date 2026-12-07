@@ -1,15 +1,16 @@
 use super::{
-    Capability, ConformanceReport, ConformanceRequest, RspTarget, StepFailure, StepNote, TestPeer,
-    TypeCase, Vector, VectorResult, VectorStep,
+    Capability, ConformanceReport, ConformanceRequest, FailureDetail, RspTarget, StepFailure,
+    StepNote, TestPeer, TypeCase, Vector, VectorResult, VectorStep,
     connection::{BytePeer, Child},
     judge, observations as observe,
     peer::Peer,
     peer_rsp::VirtualTarget,
 };
+use crate::conformance::Said;
 use hbs_bench::descriptor::Descriptor;
 use hbs_engine::CallKind;
 use hbs_rpc::{Environment, LaunchSpec, Message, Termination};
-use hbs_schema::{Detail, Name, Value};
+use hbs_schema::{Name, Value, language::Language};
 use hbs_wire::device::{self, Body};
 use std::time::Duration;
 
@@ -86,7 +87,7 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
             return Err(crate::LinkError {
                 kind: crate::LinkErrorKind::InvalidVector,
                 loss: None,
-                detail: human!(
+                detail: here!(
                     "vector type is not declared",
                     "벡터의 타입이 선언되지 않았다"
                 ),
@@ -132,10 +133,13 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
             let cleanup = driver_cleanup.and(twin_cleanup);
             if let Err(detail) = cleanup {
                 if let Some(failure) = &mut result.failure {
-                    failure.detail.text = Some(match failure.detail.text.take() {
-                        Some(text) => human!("{text}; cleanup: {detail}", "{text}; 정리: {detail}"),
-                        None => human!("cleanup: {detail}", "정리: {detail}"),
-                    });
+                    let text = &failure.detail.text;
+                    failure.detail.text = human!(
+                        |lang| "{}; cleanup: {}",
+                        "{}; 정리: {}",
+                        text.text(lang),
+                        detail.text(lang)
+                    );
                 } else {
                     result.completed_steps = vector.steps.len() - 1;
                     result.failure = Some(failure(
@@ -160,7 +164,7 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
 fn failure(
     vector: &Vector,
     step: usize,
-    text: String,
+    text: Said,
     sent: Vec<u8>,
     received: Vec<u8>,
 ) -> StepFailure {
@@ -169,9 +173,9 @@ fn failure(
         kind: vector.kind.clone(),
         capability: vector.capability.clone(),
         step,
-        detail: Detail {
+        detail: FailureDetail {
             kind: "conformance_failed".into(),
-            text: Some(text),
+            text,
         },
         sent,
         received,
@@ -184,7 +188,7 @@ impl<'a> Run<'a> {
         vector: &'a Vector,
         kind: &'a TypeCase,
         position: usize,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Said> {
         let spec = LaunchSpec {
             executable: request.executable.clone(),
             cwd: request.pack_dir.clone(),
@@ -244,7 +248,7 @@ impl<'a> Run<'a> {
     }
 
     /// The byte descriptor of the request; the RSP virtual target has none.
-    fn descriptor(&self) -> Result<&'a Descriptor, String> {
+    fn descriptor(&self) -> Result<&'a Descriptor, Said> {
         let request: &'a ConformanceRequest = self.request;
         match &request.peer {
             TestPeer::Descriptor(descriptor) => Ok(descriptor.as_ref()),
@@ -265,7 +269,7 @@ impl<'a> Run<'a> {
     }
 
     /// The notes of the RSP virtual target (packets outside its list) as notes of this step.
-    fn peer_notes(&mut self) -> Result<(), String> {
+    fn peer_notes(&mut self) -> Result<(), Said> {
         if self.rsp().is_none() {
             return Ok(());
         }
@@ -275,27 +279,29 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// A value of a vector as its wire text and unit, as the protocol sends it.
-    fn shown(value: &Value) -> String {
+    /// A value of a vector as its wire text and unit, as the protocol sends it; one it cannot
+    /// send by the codec's words in `lang`.
+    fn shown(value: &Value, lang: Language) -> String {
         match device::value_to_wire(value) {
             Ok(arg) => match arg.unit {
                 Some(unit) => format!("{} {unit}", arg.value.get()),
                 None => arg.value.get().to_owned(),
             },
-            Err(error) => error.message_in(crate::text::language()),
+            Err(error) => error.message_in(lang),
         }
     }
 
-    fn note(&mut self, text: impl Into<String>) {
+    fn note(&mut self, text: Said) {
         self.notes.push(StepNote {
             vector: self.vector.id.clone(),
             kind: self.vector.kind.clone(),
+            capability: self.vector.capability.clone(),
             step: self.step,
-            text: text.into(),
+            text,
         });
     }
 
-    fn exchange<B: Body>(&mut self, method: device::Method, body: &B) -> Result<Message, String> {
+    fn exchange<B: Body>(&mut self, method: device::Method, body: &B) -> Result<Message, Said> {
         let mut pending = self.driver.request(method, body)?;
         self.driver.wait(&mut pending, true)
     }
@@ -304,7 +310,7 @@ impl<'a> Run<'a> {
         &mut self,
         method: device::Method,
         body: &B,
-    ) -> Result<Message, String> {
+    ) -> Result<Message, Said> {
         let twin = self.twin.as_mut().ok_or_else(|| {
             human!(
                 "independent twin has not been opened",
@@ -343,14 +349,14 @@ impl<'a> Run<'a> {
     }
 
     /// The observation of the exchange an expectation step looks at.
-    fn preceding(&self) -> Result<&Last, String> {
+    fn preceding(&self) -> Result<&Last, Said> {
         self.last
             .as_ref()
             .ok_or_else(|| human!("no preceding exchange", "앞선 교환이 없다"))
     }
 
     /// The response of that exchange.
-    fn response(last: &Last) -> Result<&Message, String> {
+    fn response(last: &Last) -> Result<&Message, Said> {
         last.reply.as_ref().ok_or_else(|| {
             human!(
                 "preceding action has no response",
@@ -373,7 +379,7 @@ impl<'a> Run<'a> {
         });
     }
 
-    fn step(&mut self, action: &VectorStep) -> Result<(), String> {
+    fn step(&mut self, action: &VectorStep) -> Result<(), Said> {
         match action {
             VectorStep::Handshake(protocol) => self.handshake(*protocol),
             VectorStep::Open => self.open(),
@@ -415,11 +421,7 @@ impl<'a> Run<'a> {
                         "형식만 보는 단계에 타입 있는 값이나 이유가 없다"
                     ));
                 }
-                self.note(hbs_schema::human_format!(
-                    crate::text::language(),
-                    "Form only: {reason}",
-                    "형식만 본다: {reason}"
-                ));
+                self.note(human!("Form only: {reason}", "형식만 본다: {reason}"));
                 Ok(())
             }
             VectorStep::ExpectBytes { bytes, source } => {

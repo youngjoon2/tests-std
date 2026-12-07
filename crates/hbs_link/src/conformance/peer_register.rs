@@ -3,10 +3,11 @@
 //! is cut into its bytes most significant first, grouped into 16-bit words, the words put in
 //! the declared word order and the two bytes of each word in the declared byte order. A
 //! quantity is the whole number of steps it is, exactly; nothing is rounded or wrapped.
+use crate::conformance::Said;
 use hbs_bench::template::{Order, Register, RegisterLayout, RegisterWidth};
 use hbs_schema::{Quantity, Unit};
 
-fn width(layout: &RegisterLayout) -> Result<usize, String> {
+fn width(layout: &RegisterLayout) -> Result<usize, Said> {
     if !layout.consistent() {
         return Err(human!(
             "peer: register orders do not fit its width",
@@ -45,7 +46,7 @@ fn positions(layout: &RegisterLayout, count: usize) -> Vec<usize> {
 }
 
 /// The register bytes of the integer `value`, refused outside the declared width and sign.
-pub(super) fn bytes(value: i128, layout: &RegisterLayout) -> Result<Vec<u8>, String> {
+pub(super) fn bytes(value: i128, layout: &RegisterLayout) -> Result<Vec<u8>, Said> {
     let count = width(layout)?;
     let bits = u32::try_from(count * 8)
         .map_err(|_| human!("peer: register width", "상대: 레지스터의 폭을 셀 수 없다"))?;
@@ -79,7 +80,7 @@ pub(super) fn bytes(value: i128, layout: &RegisterLayout) -> Result<Vec<u8>, Str
 }
 
 /// The integer the register bytes carry; a reply of another width is refused.
-pub(super) fn integer(wire: &[u8], layout: &RegisterLayout) -> Result<i128, String> {
+pub(super) fn integer(wire: &[u8], layout: &RegisterLayout) -> Result<i128, Said> {
     let count = width(layout)?;
     if wire.len() != count {
         return Err(human!(
@@ -101,14 +102,14 @@ pub(super) fn integer(wire: &[u8], layout: &RegisterLayout) -> Result<i128, Stri
 }
 
 /// The whole number of steps the quantity is in the register's unit, exactly.
-pub(super) fn count(value: &Quantity, unit: &Unit, register: &Register) -> Result<i128, String> {
+pub(super) fn count(value: &Quantity, unit: &Unit, register: &Register) -> Result<i128, Said> {
     let converted = value
         .convert(unit)
         .map_err(|error| {
             human!(
-                "peer: register quantity: {}",
+                |lang| "peer: register quantity: {}",
                 "상대: 레지스터의 양: {}",
-                crate::words::quantity_fault_in(&error, crate::text::language())
+                crate::words::quantity_fault_in(&error, lang)
             )
         })?
         .value;

@@ -1,8 +1,8 @@
 //! Protocol conformance for an explicitly trusted command. The host returns
 //! declared, typed memory stimuli and has no device connection or address.
 //!
-//! The reason of a failed vector is in the console's language (package FU3-ENG E3): the host's
-//! own words, a connection's fault by its words ([`Fault::words`]), the transport's, the
+//! The reason of a failed vector is in both languages (package FU3-ENG E3, UXR-W3O; the console
+//! shows its own): the host's own words, a connection's fault by its words ([`Fault::words`]), the transport's, the
 //! engine's and the command's own text as written, and no `Debug` form of another crate's
 //! value (E4). What the run host gives its record of the same faults is the fault's detail,
 //! unchanged (`command/host.rs`).
@@ -28,7 +28,10 @@ use hbs_schema::{
     ClockName, Decimal, EffectClass, Name, Nanos, Origin, Quantity, TimeInterval, Value, ValueType,
     language::LocalizedText,
 };
-use hbs_wire::device::{ErrorKind, Outcome};
+use hbs_wire::{
+    control::{ConformanceDetail, ConformanceFailure, ConformanceNote},
+    device::{ErrorKind, Outcome},
+};
 use std::{
     io::Write,
     time::{Duration, Instant},
@@ -43,23 +46,169 @@ macro_rules! why {
     };
 }
 
-/// A connection's fault in the console's language.
-fn said(fault: Fault) -> String {
-    fault.words.text(crate::presentation::language()).to_owned()
+/// A connection's fault in both languages.
+fn said(fault: Fault) -> LocalizedText {
+    fault.words
 }
 
-/// The host's words in the console's language.
-fn console(words: LocalizedText) -> String {
-    words.text(crate::presentation::language()).to_owned()
+/// What the test of a code command found (package UXR-W3O): the console's lines and the control
+/// answer's values are made from it.
+pub(super) struct CommandFound {
+    pack: String,
+    digest: String,
+    what: What,
 }
+enum What {
+    /// The memory conformance of `command`: how many simulated device replies it took, or why it
+    /// failed.
+    Memory {
+        command: String,
+        result: Result<usize, LocalizedText>,
+    },
+    /// The hand computation vectors' case `number` (from 1) of `command`.
+    Case {
+        command: String,
+        number: usize,
+        result: Result<(), LocalizedText>,
+    },
+    /// The program of the hand computation vectors did not end as it must.
+    End { why: LocalizedText },
+}
+/// Where a code command's failure and note stand in the control answer: its pack, its command and
+/// this word for the capability (a command has no capability of a driver), with the vector named
+/// `memory` (memory conformance) or `hand_case` (a hand computation case, its step the case's
+/// place from 0).
+const COMMAND: &str = "command";
+const MEMORY: &str = "memory";
+const HAND_CASE: &str = "hand_case";
+
+impl CommandFound {
+    /// The console line.
+    pub(super) fn print(&self, out: &mut dyn Write) -> Result<(), CliError> {
+        let lang = crate::presentation::language();
+        let digest = &self.digest;
+        line(
+            out,
+            match &self.what {
+                What::Memory {
+                    command,
+                    result: Ok(n),
+                } => format!(
+                    "{command} {digest} passed · {}",
+                    memory_words(*n).text(lang)
+                ),
+                What::Memory {
+                    command,
+                    result: Err(why),
+                } => format!("{command} {digest} failed · {}", why.text(lang)),
+                What::Case {
+                    command,
+                    number,
+                    result: Ok(()),
+                } => {
+                    crate::console_format!("{} case {} passed", "{} 사례 {} 통과", command, number)
+                }
+                What::Case {
+                    command,
+                    number,
+                    result: Err(why),
+                } => crate::console_format!(
+                    "{} case {} failed · {}",
+                    "{} 사례 {} 실패 · {}",
+                    command,
+                    number,
+                    why.text(lang)
+                ),
+                What::End { why } => crate::console_format!(
+                    "{} hand computation vectors failed · {}",
+                    "{} 손 계산 벡터 실패 · {}",
+                    self.pack,
+                    why.text(lang)
+                ),
+            },
+        )
+    }
+    /// The control answer's failure, or the note of the memory conformance passed. A passed hand
+    /// case says nothing there: the verdict says it.
+    pub(super) fn collect(
+        &self,
+        failures: &mut Vec<ConformanceFailure>,
+        notes: &mut Vec<ConformanceNote>,
+    ) {
+        let (subject, vector, step, why) = match &self.what {
+            What::Memory {
+                command,
+                result: Ok(n),
+            } => {
+                let words = memory_words(*n);
+                notes.push(ConformanceNote {
+                    driver: self.pack.clone(),
+                    capability: COMMAND.into(),
+                    text: LocalizedText::render(|lang| format!("{command}: {}", words.text(lang))),
+                });
+                return;
+            }
+            What::Case { result: Ok(()), .. } => return,
+            What::Memory {
+                command,
+                result: Err(why),
+            } => (command, MEMORY, 0, why),
+            What::Case {
+                command,
+                number,
+                result: Err(why),
+            } => (command, HAND_CASE, number.saturating_sub(1) as u64, why),
+            What::End { why } => (&self.pack, HAND_CASE, 0, why),
+        };
+        failures.push(ConformanceFailure {
+            driver: self.pack.clone(),
+            device_type: subject.clone(),
+            capability: COMMAND.into(),
+            vector: vector.into(),
+            step,
+            detail: ConformanceDetail {
+                kind: "conformance_failed".into(),
+                text: why.clone(),
+            },
+            sent: None,
+            received: None,
+        });
+    }
+}
+
+/// What the memory conformance of a command did: the simulated device replies it took, and
+/// whether the lost-reply vector applied.
+fn memory_words(n: usize) -> LocalizedText {
+    LocalizedText::render(|lang| {
+        let lost = if n == 0 {
+            lang.label("Not applicable", "해당 없음")
+        } else {
+            lang.label("Passed", "통과")
+        };
+        let replies = crate::text::plural(n, "reply", "replies");
+        hbs_schema::human_format!(
+            lang,
+            "memory conformance · {n} simulated device {replies} · lost-reply vector {lost}",
+            "메모리 적합성 · 장비 호출 모의 응답 {n}건 · 응답 유실 벡터 {lost}"
+        )
+    })
+}
+
+/// Where what each command test found goes.
+type Sink<'a> = dyn FnMut(&CommandFound) -> Result<(), CliError> + 'a;
 
 pub(super) fn run(
     pack: &Pack,
     install: &Install,
     root: &StoreRoot,
     reg: &Registry,
-    out: &mut dyn Write,
+    sink: &mut Sink<'_>,
 ) -> Result<bool, CliError> {
+    let found = |what| CommandFound {
+        pack: pack.manifest.id.as_str().into(),
+        digest: pack.digest.as_str().into(),
+        what,
+    };
     let (pinned, entry) = pinned_for_test(pack, install, root)?;
     let cases = hand_cases(pack)?;
     let mut passed = true;
@@ -69,27 +218,19 @@ pub(super) fn run(
         };
         let result = (|| {
             let id = hbs_schema::TypeId::parse(&c.id.value)
-                .ok_or_else(|| console(why!("invalid command id", "명령 id가 올바르지 않다")))?;
+                .ok_or_else(|| why!("invalid command id", "명령 id가 올바르지 않다"))?;
             let CommandLookup::Found(def) = reg.command(&id.name) else {
-                return Err(console(why!(
+                return Err(why!(
                     "missing or ambiguous command",
                     "명령이 없거나 하나로 정해지지 않는다"
-                )));
+                ));
             };
             if def.id.as_text() != c.id.value {
-                return Err(console(why!(
-                    "command major differs",
-                    "명령의 주 판이 다르다"
-                )));
+                return Err(why!("command major differs", "명령의 주 판이 다르다"));
             }
-            let (spec, _pin) = command::launch(&pinned, entry.as_ref(), &c.run).map_err(console)?;
+            let (spec, _pin) = command::launch(&pinned, entry.as_ref(), &c.run)?;
             let mut peer = hbs_rpc::wait_until(&mut Box::pin(PackProcess::open(spec)), LIMIT)
-                .map_err(|_| {
-                    console(why!(
-                        "command initialize deadline",
-                        "명령 초기화의 기한이 지났다"
-                    ))
-                })?
+                .map_err(|_| why!("command initialize deadline", "명령 초기화의 기한이 지났다"))?
                 .map_err(said)?;
             // A computed command's arguments are those of its first hand case that expects a
             // value, when the pack has one: the pack's own stated conformance input.
@@ -105,34 +246,18 @@ pub(super) fn run(
                 exercise(&mut peer, Invocation(2), def, reg, stated, true)?;
             }
             peer.finish_test(LIMIT).map_err(said)?;
-            Ok::<_, String>(first)
+            Ok::<_, LocalizedText>(first)
         })();
-        match result {
-            Ok(n) => line(out, {
-                let lost = if n == 0 {
-                    crate::presentation::label("Not applicable", "해당 없음")
-                } else {
-                    crate::presentation::label("Passed", "통과")
-                };
-                let replies = crate::text::plural(n, "reply", "replies");
-                crate::console_format!(
-                    "{} {} passed · memory conformance · {n} simulated device {replies} · lost-reply vector {lost}",
-                    "{} {} passed · 메모리 적합성 · 장비 호출 모의 응답 {n}건 · 응답 유실 벡터 {lost}",
-                    c.id.value,
-                    pack.digest.as_str()
-                )
-            })?,
-            Err(e) => {
-                passed = false;
-                line(
-                    out,
-                    format!("{} {} failed · {e}", c.id.value, pack.digest.as_str()),
-                )?;
-            }
-        }
+        passed &= result.is_ok();
+        sink(&found(What::Memory {
+            command: c.id.value.clone(),
+            result,
+        }))?;
     }
     if !cases.is_empty() {
-        passed &= hand_vectors(pack, &pinned, entry.as_ref(), reg, &cases, out)?;
+        passed &= hand_vectors(pack, &pinned, entry.as_ref(), reg, &cases, &mut |what| {
+            sink(&found(what))
+        })?;
     }
     Ok(passed)
 }
@@ -188,7 +313,7 @@ fn hand_vectors(
     entry: Option<&TrustEntry>,
     reg: &Registry,
     cases: &[Case],
-    out: &mut dyn Write,
+    sink: &mut dyn FnMut(What) -> Result<(), CliError>,
 ) -> Result<bool, CliError> {
     let mut passed = true;
     // The open connection and the run declaration it was started with: one per pack, opened
@@ -196,44 +321,19 @@ fn hand_vectors(
     let mut open: Option<(hbs_bench::RunSpec, PackProcess)> = None;
     for (index, case) in cases.iter().enumerate() {
         let number = index + 1;
-        match hand_case(pack, pinned, entry, reg, case, number, &mut open) {
-            Ok(()) => line(
-                out,
-                crate::console_format!(
-                    "{} case {} passed",
-                    "{} 사례 {} 통과",
-                    case.command,
-                    number
-                ),
-            )?,
-            Err(why) => {
-                passed = false;
-                line(
-                    out,
-                    crate::console_format!(
-                        "{} case {} failed · {}",
-                        "{} 사례 {} 실패 · {}",
-                        case.command,
-                        number,
-                        console(why)
-                    ),
-                )?;
-            }
-        }
+        let result = hand_case(pack, pinned, entry, reg, case, number, &mut open);
+        passed &= result.is_ok();
+        sink(What::Case {
+            command: case.command.clone(),
+            number,
+            result,
+        })?;
     }
     if let Some((_, peer)) = open
         && let Err(fault) = peer.finish_test(LIMIT)
     {
         passed = false;
-        line(
-            out,
-            crate::console_format!(
-                "{} hand computation vectors failed · {}",
-                "{} 손 계산 벡터 실패 · {}",
-                pack.manifest.id.as_str(),
-                said(fault)
-            ),
-        )?;
+        sink(What::End { why: said(fault) })?;
     }
     Ok(passed)
 }
@@ -494,27 +594,27 @@ impl<'a> Vector<'a> {
         reg: &'a Registry,
         stated: Option<&Case>,
         loss: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, LocalizedText> {
         let CommandKind::Code { roles, .. } = &def.kind else {
-            return Err(console(why!(
+            return Err(why!(
                 "command declaration is not code",
                 "명령의 선언이 코드 명령이 아니다"
-            )));
+            ));
         };
         let mut types = Vec::new();
         for (name, declared) in roles {
             let TypeLookup::Found(kind) = reg.lookup(declared) else {
-                return Err(console(why!(
+                return Err(why!(
                     "unbound conformance role {}",
                     "적합성에 묶이지 않은 역할 {}",
                     name.as_str()
-                )));
+                ));
             };
             types.push((name.clone(), kind.id.clone()));
         }
         let selected = match stated {
             // The pack's stated input: the arguments of its hand case, typed as declared.
-            Some(case) => command_vectors::typed(def, case, reg).map_err(console)?,
+            Some(case) => command_vectors::typed(def, case, reg)?,
             None => {
                 let regular = def
                     .params
@@ -522,9 +622,8 @@ impl<'a> Vector<'a> {
                     .filter(|p| !matches!(p.value_type, ValueType::Role(_)))
                     .cloned()
                     .collect::<Vec<_>>();
-                // Both answer in the console's language already.
                 hbs_link::conformance::select_parameters(
-                    &projection::params(&regular, reg.units()).map_err(console)?,
+                    &projection::params(&regular, reg.units())?,
                     reg.units(),
                 )?
                 .into_iter()
@@ -533,10 +632,10 @@ impl<'a> Vector<'a> {
             }
         };
         let hbs_catalog::CommandOrigin::Pack(pack) = &def.origin else {
-            return Err(console(why!(
+            return Err(why!(
                 "command provider is not a pack",
                 "명령을 주는 쪽이 팩이 아니다"
-            )));
+            ));
         };
         let launch = Launch {
             invocation: id,
@@ -746,10 +845,10 @@ fn exercise(
     reg: &Registry,
     stated: Option<&Case>,
     loss: bool,
-) -> Result<usize, String> {
+) -> Result<usize, LocalizedText> {
     let mut v = Vector::new(id, def, reg, stated, loss)?;
     let start = Instant::now();
-    let deadline = || console(why!("command deadline", "명령의 기한이 지났다"));
+    let deadline = || why!("command deadline", "명령의 기한이 지났다");
     peer.start(id, &values::run(&v.launch, v.now).map_err(said)?)
         .map_err(said)?;
     for _ in 0..MAX_EVENTS {
@@ -761,44 +860,35 @@ fn exercise(
             ProcessEvent::Closed(fault) => return Err(said(fault)),
             ProcessEvent::Detail(fault) => {
                 let event = said(fault);
-                return Err(console(why!(
-                    "unexpected command protocol event: {}",
+                return Err(hbs_schema::human_text!(
+                    |lang| "unexpected command protocol event: {}",
                     "예상하지 않은 명령 프로토콜의 사건: {}",
-                    event
-                )));
+                    event.text(lang)
+                ));
             }
             ProcessEvent::Callback(req) => {
                 // The refusal's spelling is the connection's (`hbs_link.md`), as written.
                 let body = values::callback(req.body, &v.launch, reg, |n| {
                     v.types.iter().find(|(role, _)| role == n).map(|(_, ty)| ty)
                 })
-                .map_err(|refused| {
-                    console(why!(
-                        "callback refused ({})",
-                        "콜백을 거부했다({})",
-                        refused
-                    ))
-                })?;
+                .map_err(|refused| why!("callback refused ({})", "콜백을 거부했다({})", refused))?;
                 peer.answer_memory(id, req.ticket, body, &mut v)
                     .map_err(said)?;
             }
             ProcessEvent::Finished { invocation, result } => {
                 if invocation != id {
-                    return Err(console(why!(
-                        "wrong parent invocation",
-                        "부모 호출이 다르다"
-                    )));
+                    return Err(why!("wrong parent invocation", "부모 호출이 다르다"));
                 }
                 match result {
                     Err(CompletionError::Remote(_, _)) if loss && v.invokes == 1 => {}
                     Ok((done, raw)) => {
                         let successful = done.outcome == hbs_wire::Known::Known(Outcome::Done);
                         if successful == loss || (loss && v.invokes != 1) {
-                            return Err(console(why!(
+                            return Err(why!(
                                 "unexpected command result for vector: {}",
                                 "이 벡터에 예상하지 않은 명령의 결과: {}",
                                 raw
-                            )));
+                            ));
                         }
                         // The vector's clock is virtual, as its stimuli's are.
                         values::finished_on(
@@ -809,18 +899,22 @@ fn exercise(
                             v.now,
                             ClockName::Virtual,
                         )
-                        .map_err(|fault| format!("{}: {raw}", said(fault)))?;
+                        .map_err(|fault| {
+                            LocalizedText::render(|lang| {
+                                format!("{}: {raw}", fault.words.text(lang))
+                            })
+                        })?;
                     }
-                    Err(e) => return Err(console(completion_failed(&e))),
+                    Err(e) => return Err(completion_failed(&e)),
                 }
                 return Ok(v.invokes);
             }
         }
     }
-    Err(console(why!(
+    Err(why!(
         "command conformance event limit",
         "명령 적합성의 사건 수 한도를 넘었다"
-    )))
+    ))
 }
 
 #[cfg(test)]
@@ -854,6 +948,68 @@ mod tests {
                 english: "callback arguments refused (rejected)".into(),
                 korean: "콜백 인자를 거부했다(rejected)".into(),
             }
+        );
+    }
+
+    /// Package UXR-W3O: what a code command's test found stands in the control answer with its
+    /// pack, its command, the vector and the reason in both languages; a hand case's step is its
+    /// place from 0; what passed is no failure. Catches a command's failure left out of the
+    /// answer (a failed test that says nothing), a passed one listed as failed, and the case's
+    /// number one off.
+    #[test]
+    fn a_commands_failure_stands_in_the_control_answer() {
+        let why = || why!("EXAMPLE why", "EXAMPLE 까닭");
+        let (mut failures, mut notes) = (Vec::new(), Vec::new());
+        for what in [
+            What::Memory {
+                command: "example.sum@1".into(),
+                result: Ok(0),
+            },
+            What::Memory {
+                command: "example.mean@1".into(),
+                result: Err(why()),
+            },
+            What::Case {
+                command: "example.sum@1".into(),
+                number: 1,
+                result: Ok(()),
+            },
+            What::Case {
+                command: "example.sum@1".into(),
+                number: 3,
+                result: Err(why()),
+            },
+            What::End { why: why() },
+        ] {
+            CommandFound {
+                pack: "example".into(),
+                digest: "EXAMPLE".into(),
+                what,
+            }
+            .collect(&mut failures, &mut notes);
+        }
+        let said = failures
+            .iter()
+            .map(|f| {
+                assert_eq!((f.driver.as_str(), f.capability.as_str()), ("example", "command"));
+                assert_eq!(f.detail.text, why());
+                (f.device_type.as_str(), f.vector.as_str(), f.step)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            said,
+            [
+                ("example.mean@1", "memory", 0),
+                ("example.sum@1", "hand_case", 2),
+                ("example", "hand_case", 0),
+            ]
+        );
+        let [note] = notes.as_slice() else {
+            panic!("{notes:?}")
+        };
+        assert_eq!(
+            note.text.english,
+            "example.sum@1: memory conformance · 0 simulated device replies · lost-reply vector Not applicable"
         );
     }
 

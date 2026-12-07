@@ -7,6 +7,7 @@ mod live;
 mod manual_values;
 mod masks;
 mod monitor;
+mod pack_flow;
 mod permits;
 mod person;
 mod recover;
@@ -184,7 +185,7 @@ fn response_and_frame_tables_preserve_their_distinctions() {
     table!(
         PackOperation,
         [
-            "inspect", "install", "enable", "disable", "develop", "template"
+            "inspect", "install", "enable", "disable", "develop", "template", "test"
         ]
     );
     table!(ReportPlace, ["input", "product", "user", "project"]);

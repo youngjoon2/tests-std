@@ -3,6 +3,7 @@ use super::{
     peer_frame as frame,
     peer_text::{self as text, Captures, State},
 };
+use crate::conformance::Said;
 use hbs_bench::descriptor::{Descriptor, SettingAtom, SimRule, SimTable};
 use hbs_schema::Name;
 
@@ -20,7 +21,7 @@ impl Peer {
     pub(super) fn new(
         descriptor: &Descriptor,
         reports: super::reports::Layouts,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Said> {
         let table = descriptor.sim.clone().ok_or_else(|| {
             human!(
                 "peer: descriptor has no [sim]",
@@ -73,7 +74,7 @@ impl Peer {
         self.transaction
     }
 
-    fn channel(&self, rule: &SimRule, captured: &Captures) -> Result<Option<usize>, String> {
+    fn channel(&self, rule: &SimRule, captured: &Captures) -> Result<Option<usize>, Said> {
         if !self.table.per_channel {
             return Ok(Some(0));
         }
@@ -102,7 +103,7 @@ impl Peer {
         }
     }
 
-    pub(super) fn receive(&mut self, bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    pub(super) fn receive(&mut self, bytes: &[u8]) -> Result<Option<Vec<u8>>, Said> {
         let payload = super::reports::payload(self.reports.output, bytes)?;
         let body = frame::unpack(payload, &self.descriptor.framing)?;
         let number = frame::transaction(payload, &self.descriptor.framing)?;
@@ -218,7 +219,7 @@ impl Peer {
     }
 }
 
-fn assign(state: &mut State, name: &Name, value: SettingAtom) -> Result<(), String> {
+fn assign(state: &mut State, name: &Name, value: SettingAtom) -> Result<(), Said> {
     let old = &mut state
         .iter_mut()
         .find(|(key, _)| key == name)

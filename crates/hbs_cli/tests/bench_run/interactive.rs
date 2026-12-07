@@ -3,6 +3,7 @@
 use super::*;
 mod bench_layers;
 mod callback_faults;
+mod conformance;
 mod debug_faults;
 mod declared_groups;
 mod dll_fault;

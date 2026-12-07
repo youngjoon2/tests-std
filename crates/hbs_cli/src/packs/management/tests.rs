@@ -537,3 +537,185 @@ fn a_shipped_template_is_placed_in_the_project_once_and_is_not_allowed() {
     assert!(trust().is_empty());
     fs::remove_dir_all(tmp).unwrap();
 }
+
+fn pack_toml(files: &[&str]) -> String {
+    let files = files
+        .iter()
+        .map(|f| format!("\"{f}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "id = \"example\"\nversion = \"1.0.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [{files}]\n"
+    )
+}
+
+/// Package UXR-W3O (ACC-7.50): allowing keeps each listed file's digest, and a pack changed since
+/// says which files were modified, added and removed with both digests, the files of now in the
+/// manifest's order and then the ones gone. A grant without file digests (one of before) says
+/// nothing of the files, and allowing again ends the list. Catches the digests not kept by a
+/// grant, a change of the wrong kind or with the digests swapped, an unchanged file listed, the
+/// files of an old grant made up (every file "added"), and a list beside another state.
+#[test]
+fn a_changed_pack_names_the_files_changed_since_it_was_allowed() {
+    let tmp = hbs_testkit::scratch_dir("pack-changed-files");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let folder = tmp.join("user/example/1.0.0");
+    fs::create_dir_all(&folder).unwrap();
+    let then = pack_toml(&["pack.toml", "kept.bin", "edited.bin", "gone.bin"]);
+    let write = |name: &str, bytes: &[u8]| fs::write(folder.join(name), bytes).unwrap();
+    write("pack.toml", then.as_bytes());
+    for name in ["kept.bin", "edited.bin", "gone.bin"] {
+        write(name, name.as_bytes());
+    }
+    let enable = || {
+        let seen = apply(&ask(&folder), &install, &root).unwrap();
+        apply(
+            &PackAction {
+                operation: Known::Known(Op::Enable),
+                expected: Some(seen.pin),
+                confirmation: Some("example".into()),
+                ..ask(&folder)
+            },
+            &install,
+            &root,
+        )
+        .unwrap()
+    };
+    let allowed = enable();
+    assert_eq!(allowed.state, Known::Known(ReportState::Enabled));
+    assert_eq!(allowed.changes, None);
+    let now = pack_toml(&["pack.toml", "added.bin", "kept.bin", "edited.bin"]);
+    write("pack.toml", now.as_bytes());
+    write("edited.bin", b"edited");
+    write("added.bin", b"added");
+    let digest = |bytes: &[u8]| Some(hbs_files::digest(bytes).as_str().to_owned());
+    let change =
+        |path: &str, change, granted: Option<String>, current: Option<String>| FileChange {
+            path: path.into(),
+            change: Known::Known(change),
+            granted,
+            current,
+        };
+    let seen = apply(&ask(&folder), &install, &root).unwrap();
+    assert_eq!(seen.state, Known::Known(ReportState::Changed));
+    assert_eq!(seen.grant.as_ref().unwrap().pin, allowed.pin);
+    assert_eq!(
+        seen.changes,
+        Some((
+            vec![
+                change(
+                    "pack.toml",
+                    FileChangeKind::Modified,
+                    digest(then.as_bytes()),
+                    digest(now.as_bytes()),
+                ),
+                change("added.bin", FileChangeKind::Added, None, digest(b"added")),
+                change(
+                    "edited.bin",
+                    FileChangeKind::Modified,
+                    digest(b"edited.bin"),
+                    digest(b"edited"),
+                ),
+                change(
+                    "gone.bin",
+                    FileChangeKind::Removed,
+                    digest(b"gone.bin"),
+                    None
+                ),
+            ],
+            0
+        ))
+    );
+    // The same grant as a record of before the member.
+    let entry = TrustReader::open(root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap()
+        .entries
+        .remove(0);
+    assert!(entry.listed_files.is_some());
+    MachineStore::open_writer(root.clone())
+        .unwrap()
+        .enable_pack(TrustEntry {
+            listed_files: None,
+            ..entry
+        })
+        .unwrap();
+    let old = apply(&ask(&folder), &install, &root).unwrap();
+    assert_eq!(old.state, Known::Known(ReportState::Changed));
+    assert_eq!(old.changes, None);
+    let again = enable();
+    assert_eq!(again.state, Known::Known(ReportState::Enabled));
+    assert_eq!(again.changes, None);
+    // Past the bound the files are counted.
+    let names = (0..FILE_CHANGES_MAX + 3)
+        .map(|i| format!("more-{i}.bin"))
+        .collect::<Vec<_>>();
+    for name in &names {
+        write(name, b"more");
+    }
+    let mut listed = vec!["pack.toml"];
+    listed.extend(names.iter().map(String::as_str));
+    write("pack.toml", pack_toml(&listed).as_bytes());
+    let (files, omitted) = apply(&ask(&folder), &install, &root)
+        .unwrap()
+        .changes
+        .unwrap();
+    // pack.toml, the new files, and the three that are listed no more.
+    assert_eq!(files.len(), FILE_CHANGES_MAX);
+    assert_eq!(omitted, 1 + 3 + 3);
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+/// A report too long for the control reply's line counts what it cannot list instead of being
+/// refused: the conformance failure of the most bytes first, so that the others stay listed.
+/// Catches a long failure that makes the whole answer (and the verdict with it) fail, a failure
+/// dropped uncounted, and the short ones dropped for the long one.
+#[test]
+fn a_report_too_long_for_its_line_counts_the_failures_it_drops() {
+    use hbs_wire::control::{
+        ConformanceDetail, ConformanceFailure, ConformanceResult, ConformanceVerdict,
+    };
+    let tmp = hbs_testkit::scratch_dir("pack-long-report");
+    let install = Install::beside(&tmp.join("hbs.exe"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let dir = tmp.join("example");
+    source(&dir);
+    let mut report = apply(&ask(&dir), &install, &root).unwrap();
+    let failure = |vector: &str, bytes: usize| ConformanceFailure {
+        driver: "example".into(),
+        device_type: "relay@1".into(),
+        capability: "base".into(),
+        vector: vector.into(),
+        step: 0,
+        detail: ConformanceDetail {
+            kind: "conformance_failed".into(),
+            text: LocalizedText::raw("EXAMPLE".into()),
+        },
+        sent: Some(vec![0; bytes]),
+        received: None,
+    };
+    report.conformance = Some(ConformanceResult {
+        verdict: Known::Known(ConformanceVerdict::Failed),
+        failures: vec![
+            failure("first", 3),
+            failure("long", hbs_rpc::MAX_LINE_BYTES),
+            failure("last", 3),
+        ],
+        failures_omitted: 2,
+        notes: vec![],
+    });
+    fit(&mut report, &dir).unwrap();
+    let found = report.conformance.unwrap();
+    assert_eq!(
+        found
+            .failures
+            .iter()
+            .map(|f| f.vector.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "last"]
+    );
+    assert_eq!(found.failures_omitted, 3);
+    fs::remove_dir_all(tmp).unwrap();
+}

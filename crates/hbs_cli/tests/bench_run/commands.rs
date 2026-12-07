@@ -45,6 +45,7 @@ pub(super) fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathB
         place: PackPlace::Project,
         digest: digest.clone(),
         development_folder: None,
+        listed_files: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();
@@ -331,6 +332,7 @@ fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode
         place: PackPlace::Project,
         digest,
         development_folder: None,
+        listed_files: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();
@@ -485,6 +487,7 @@ pub(super) fn install_loopback_can(case: &Case) -> hbs_schema::Digest {
         place: PackPlace::Project,
         digest: digest.clone(),
         development_folder: None,
+        listed_files: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();

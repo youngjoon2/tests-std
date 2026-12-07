@@ -1,5 +1,6 @@
 //! Values stored by contract 51. These are not wire messages or process handles.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use hbs_bench::{IdentityState, ReportedIdentity, Version};
@@ -15,6 +16,11 @@ pub struct TrustEntry {
     pub interpreter: Option<PathBuf>,
     /// An explicit development admission for this exact project pack directory.
     pub development_folder: Option<PathBuf>,
+    /// The digest of each listed file when the pack was admitted, by its path in the manifest
+    /// (package UXR-W3O): what changed since is said from it. `None` is a record without them
+    /// (one written before this member, or of a pack of too many files): what changed is then
+    /// unknown, never "nothing".
+    pub listed_files: Option<BTreeMap<String, Digest>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

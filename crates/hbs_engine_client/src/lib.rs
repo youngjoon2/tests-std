@@ -42,17 +42,19 @@ pub use hbs_wire::control::{
     BindingEntry, BindingKind, BindingState, MissingWhy, StopCause, StoppedBy, StoppedVerdict,
 };
 pub use hbs_wire::control::{ClockName, Nanos};
+pub use hbs_wire::control::{
+    ConformanceDetail, ConformanceFailure, ConformanceNote, ConformanceResult, ConformanceVerdict,
+    DigestExclusion, DigestMatch, DigestSubject, FileChange, FileChangeKind, ManualCompletion,
+    PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember, PackOperation,
+    PackPin, PackReport, PackTransport, PackVerification, ReportPlace, ReportState,
+    VerificationLevel,
+};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
 /// FX-LIVE: the inspection of a debug halt (`hbs_wire.md`, `run.debug_changed`), and the halt's
 /// inspection again at its token (`run.debug_inspection`, fix round 1).
 pub use hbs_wire::control::{
     DebugInspection, HeldBy, HeldEntry, HeldKind, INSPECTION_ENTRIES_MAX, Inspection,
     ObserverEntry, ObserverMode, TargetEntry,
-};
-pub use hbs_wire::control::{
-    DigestExclusion, DigestMatch, DigestSubject, ManualCompletion, PackAction, PackArgv,
-    PackConflict, PackGrant, PackInspection, PackMember, PackOperation, PackPin, PackReport,
-    PackTransport, PackVerification, ReportPlace, ReportState, VerificationLevel,
 };
 /// The engine's error reply that `ClientError::Remote` carries, so that a model can name its
 /// kind and its words.

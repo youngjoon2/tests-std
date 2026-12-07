@@ -113,7 +113,8 @@ fn the_virtual_target_answers_each_hand_case_line_by_line() {
                 if *kind == "note" {
                     assert_eq!(taken.len(), 1, "{line}");
                     assert!(
-                        taken[0].starts_with(OUTSIDE.0) || taken[0].starts_with(OUTSIDE.1),
+                        taken[0].english.starts_with(OUTSIDE.0)
+                            && taken[0].korean.starts_with(OUTSIDE.1),
                         "{taken:?}"
                     );
                     notes += 1;
@@ -128,12 +129,13 @@ fn the_virtual_target_answers_each_hand_case_line_by_line() {
                     .unwrap()
                     .receive(&unhex(received))
                     .unwrap_err();
-                assert_eq!(refused.word, *cause, "{line}: {}", refused.text);
+                assert_eq!(refused.word, *cause, "{line}: {:?}", refused.text);
                 // The words in the console language this process has (English, or Korean when
                 // another test of the process selected it).
                 assert!(
-                    refused.text.starts_with("peer: ") || refused.text.starts_with("상대: "),
-                    "{}",
+                    refused.text.english.starts_with("peer: ")
+                        && refused.text.korean.starts_with("상대: "),
+                    "{:?}",
                     refused.text
                 );
                 refusals += 1;
@@ -161,8 +163,8 @@ fn a_note_names_the_unescaped_body_and_a_new_connection_halts_the_target() {
         .unwrap();
     let notes = target.take_notes();
     assert!(
-        notes == [format!("{}X1000,1:#", OUTSIDE.0)]
-            || notes == [format!("{}X1000,1:#", OUTSIDE.1)],
+        matches!(notes.as_slice(), [note] if note.english == format!("{}X1000,1:#", OUTSIDE.0)
+            && note.korean == format!("{}X1000,1:#", OUTSIDE.1)),
         "{notes:?}"
     );
     target.receive(b"+$c#63").unwrap();
@@ -282,7 +284,7 @@ fn a_raw_hash_after_the_escape_ends_the_packet_inside_its_escape() {
     // `$X}#d5` carries the sum of `X}` (0xd5); the packet ends at that `#`, inside the escape.
     let mut target = VirtualTarget::new(&declared());
     let refused = target.receive(b"$X}#d5").unwrap_err();
-    assert_eq!(refused.word, "checksum", "{}", refused.text);
+    assert_eq!(refused.word, "checksum", "{:?}", refused.text);
     // The escaped form `}` 0x03 is a body byte `#`.
     let mut target = VirtualTarget::new(&declared());
     assert!(target.receive(b"$X}\x03#d8").unwrap().is_some());

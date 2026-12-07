@@ -5,6 +5,7 @@ use hbs_files::{FoundPack, InputClass, InputFile};
 use hbs_schema::Digest;
 use hbs_schema::language::LocalizedText;
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -53,6 +54,22 @@ fn os_words(what: LocalizedText, error: &std::io::Error) -> LocalizedText {
             what.text(lang),
             crate::presentation::os_error_in(lang, error)
         )
+    })
+}
+
+/// How many listed files a grant keeps the digests of. A pack of more is granted without them, so
+/// that the trust file stays far under its size limit; what changed in it since is then said as
+/// not known.
+const GRANTED_FILES_MAX: usize = 1024;
+
+/// The digest of each listed file for the grant of a pack (package UXR-W3O), or `None` for a pack
+/// of more than [`GRANTED_FILES_MAX`] files.
+fn granted_files(files: &[(String, InputFile)]) -> Option<BTreeMap<String, Digest>> {
+    (files.len() <= GRANTED_FILES_MAX).then(|| {
+        files
+            .iter()
+            .map(|(path, file)| (path.clone(), file.digest.clone()))
+            .collect()
     })
 }
 

@@ -3,6 +3,7 @@ use super::super::{
     select_parameters,
 };
 use super::{Channel, Run, observe};
+use crate::conformance::Said;
 use hbs_bench::descriptor::{Framing, FramingKind};
 use hbs_engine::CallKind;
 use hbs_schema::{ClockName, Name, Value};
@@ -11,11 +12,11 @@ use hbs_wire::{
     device::{self, Method},
 };
 
-fn vector_argument(error: hbs_wire::WireError) -> String {
+fn vector_argument(error: hbs_wire::WireError) -> Said {
     human!(
-        "vector argument: {}",
+        |lang| "vector argument: {}",
         "벡터 인자: {}",
-        error.message_in(crate::text::language())
+        error.message_in(lang)
     )
 }
 
@@ -27,7 +28,7 @@ impl Run<'_> {
         member: &Name,
         params: &[Parameter],
         explicit: &[(Name, Value)],
-    ) -> Result<Vec<(Name, Value)>, String> {
+    ) -> Result<Vec<(Name, Value)>, Said> {
         for (index, (name, _)) in explicit.iter().enumerate() {
             if explicit[..index].iter().any(|(prior, _)| prior == name)
                 || !params.iter().any(|param| &param.name == name)
@@ -59,17 +60,17 @@ impl Run<'_> {
             device::arg_from_wire(&raw, &param.value_type, &self.request.declarations.units)
                 .map_err(|error| {
                     human!(
-                        "vector argument type: {}",
+                        |lang| "vector argument type: {}",
                         "벡터 인자의 타입: {}",
-                        crate::words::value_fault_in(&error, crate::text::language())
+                        crate::words::value_fault_in(&error, lang)
                     )
                 })?;
-            let source = super::super::declarations::source_words(source);
             self.note(human!(
-                "argument {}: {source} ({})",
-                "인자 {}: {source} ({})",
+                |lang| "argument {}: {} ({})",
+                "인자 {}: {} ({})",
                 param.name.as_str(),
-                Self::shown(&value)
+                super::super::declarations::source_words(source, lang),
+                Self::shown(&value, lang)
             ));
             selected.push((param.name.clone(), value));
         }
@@ -81,7 +82,7 @@ impl Run<'_> {
         channel: &Channel,
         member: &Name,
         args: &[(Name, Value)],
-    ) -> Result<TunnelCall, String> {
+    ) -> Result<TunnelCall, Said> {
         self.serial = self.serial.checked_add(1).ok_or_else(|| {
             human!(
                 "conformance call serial exhausted",
@@ -116,7 +117,7 @@ impl Run<'_> {
         member: &Name,
         args: &[(Name, Value)],
         channel: usize,
-    ) -> Result<Pending, String> {
+    ) -> Result<Pending, Said> {
         let channel = self
             .channels
             .get(channel)
@@ -131,7 +132,7 @@ impl Run<'_> {
         member: &Name,
         args: &[(Name, Value)],
         channel: usize,
-    ) -> Result<hbs_rpc::Message, String> {
+    ) -> Result<hbs_rpc::Message, Said> {
         let channel = self
             .twins
             .get(channel)
@@ -159,7 +160,7 @@ impl Run<'_> {
         member: &Name,
         explicit: &[(Name, Value)],
         channel: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let (group, params, output) = match kind {
             CallKind::Verb => {
                 let declaration = self
@@ -269,7 +270,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn compare_twin(&mut self) -> Result<(), String> {
+    pub(super) fn compare_twin(&mut self) -> Result<(), Said> {
         if self.safety_checked {
             return Ok(());
         }
@@ -292,23 +293,25 @@ impl Run<'_> {
         if let Some(expected) = &last.twin {
             if !observe::equal(actual, expected) {
                 // Each value as the wire spells it (`Run::shown`), not its `Debug` form (E4).
-                let values = |values: &[(Name, Value)]| {
+                let values = |values: &[(Name, Value)], lang| {
                     values
                         .iter()
-                        .map(|(name, value)| format!("{}={}", name.as_str(), Self::shown(value)))
+                        .map(|(name, value)| {
+                            format!("{}={}", name.as_str(), Self::shown(value, lang))
+                        })
                         .collect::<Vec<_>>()
                         .join(", ")
                 };
                 return Err(human!(
-                    "independent twin differs: expected {}, actual {}; received {}",
+                    |lang| "independent twin differs: expected {}, actual {}; received {}",
                     "독립 쌍둥이와 다르다: 기대 {}, 실제 {}. 받은 바이트 {}",
-                    values(expected),
-                    values(actual),
+                    values(expected, lang),
+                    values(actual, lang),
                     frame::hex(&last.received)
                 ));
             }
         } else {
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Form only: the twin reports the reading unsupported on its own; no claim that the values are equal",
                 "형식만 본다: 쌍둥이가 그 읽기를 지원하지 않는다고 따로 답했다. 값이 같다고 주장하지 않는다",
             ));
@@ -324,7 +327,7 @@ impl Run<'_> {
         }
     }
 
-    pub(super) fn declarations(&mut self) -> Result<(), String> {
+    pub(super) fn declarations(&mut self) -> Result<(), Said> {
         // An RSP virtual target is stateful: its verbs run in the order the pack declares
         // (`[order].declarations`), never the type's declaration order (ADR 0068, decision 4).
         let verbs = self
@@ -395,12 +398,12 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn kick(&mut self) -> Result<(), String> {
+    pub(super) fn kick(&mut self) -> Result<(), Said> {
         let reads = self.driver.reads.len();
         let before = self.driver.writes.len();
         let Ok(descriptor) = self.descriptor() else {
             self.remember(None, before, reads);
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Not provided: the RSP virtual target declares no kick",
                 "제공 안 됨: RSP 가상 타깃에 kick 선언 없음",
             ));
@@ -408,7 +411,7 @@ impl Run<'_> {
         };
         let Some(template) = descriptor.kick.as_ref() else {
             self.remember(None, before, reads);
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Not provided: the descriptor declares no kick",
                 "제공 안 됨: 기술 파일에 kick 선언 없음",
             ));
@@ -451,7 +454,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn health(&mut self) -> Result<(), String> {
+    pub(super) fn health(&mut self) -> Result<(), Said> {
         let device = self
             .opened
             .as_ref()
@@ -476,12 +479,12 @@ impl Run<'_> {
                 ));
             }
             self.note(if descriptor.is_some() {
-                crate::text::language().label(
+                human!(
                     "Not provided: the descriptor declares no health",
                     "제공 안 됨: 기술 파일에 health 선언 없음",
                 )
             } else {
-                crate::text::language().label(
+                human!(
                     "Not provided: the RSP virtual target declares no health",
                     "제공 안 됨: RSP 가상 타깃에 health 선언 없음",
                 )
@@ -544,7 +547,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    pub(super) fn blocking_read(&self) -> Result<super::super::Reading, String> {
+    pub(super) fn blocking_read(&self) -> Result<super::super::Reading, Said> {
         self.kind
             .readings
             .iter()
@@ -564,7 +567,7 @@ impl Run<'_> {
             })
     }
 
-    fn failure_cases(&mut self) -> Result<(), String> {
+    fn failure_cases(&mut self) -> Result<(), Said> {
         let reading = self.blocking_read()?;
         let mut faults = vec!["malformed", "cancel", "no_reply"];
         if self
@@ -599,7 +602,7 @@ impl Run<'_> {
         &mut self,
         reading: &super::super::Reading,
         fault: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), Said> {
         let args = self.parameters(&reading.name, &reading.params, &[])?;
         let start = self.driver.writes.len();
         let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
@@ -657,12 +660,13 @@ impl Run<'_> {
                 .and_then(|()| self.compare_twin())
                 .map_err(|error| {
                     human!(
-                        "the exchange after a Modbus TCP exception reply did not read its own \
-                         answer: {error}",
-                        "Modbus TCP 예외 답 뒤의 교환이 자기 답을 읽지 못했다: {error}"
+                        |lang| "the exchange after a Modbus TCP exception reply did not read its own \
+                         answer: {}",
+                        "Modbus TCP 예외 답 뒤의 교환이 자기 답을 읽지 못했다: {}",
+                        error.text(lang)
                     )
                 })?;
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Modbus TCP exception reply: the device's refusal (outcome rejected); the next exchange read its own answer",
                 "Modbus TCP 예외 답: 장비의 거부(outcome rejected)이고 다음 교환은 자기 답을 읽었다",
             ));
@@ -696,7 +700,7 @@ impl Run<'_> {
                     refused.raw()
                 ));
             }
-            self.note(crate::text::language().label(
+            self.note(human!(
                 "Modbus TCP answer to another transaction: outcome_unknown with its raw bytes; the next exchange was refused before its write",
                 "Modbus TCP 다른 트랜잭션의 답: 원문과 함께 outcome_unknown이고 다음 교환은 쓰기 전에 거부됐다",
             ));
@@ -713,7 +717,7 @@ pub(super) fn wrong_answer(
     fault: &str,
     mut bytes: Vec<u8>,
     framing: &Framing,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Said> {
     match fault {
         "malformed" if frame::binary(framing) => {
             bytes.pop();

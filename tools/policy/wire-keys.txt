@@ -385,3 +385,15 @@ stopped_by
 why
 verdicts
 not_known
+
+# Contract change UXR-C4, package UXR-W3O (ADR 0072 decision 4; hbs_wire.md, section UXR-C4): the
+# members of a pack report's changed files and of its conformance result that are common words
+# (notes, path, verdict, driver, type, capability, step, detail, kind, text, sent are listed above;
+# received is a field name).
+changes
+change
+granted
+current
+conformance
+failures
+vector

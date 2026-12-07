@@ -2,6 +2,7 @@
 //! linked here. CRC parameters are MODBUS Serial V1.02 section 6.2.2; the MBAP header is
 //! MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3 and the PDU bound MODBUS
 //! Application Protocol V1.1b3 4.1.
+use crate::conformance::Said;
 use hbs_bench::descriptor::{Checksum, Framing, FramingKind};
 
 pub(super) const MAX_BYTES: usize = 64 * 1024;
@@ -12,33 +13,33 @@ pub(super) const MODBUS_UNIT: u8 = 1;
 pub(super) const MBAP_BYTES: usize = 7;
 const MAX_PDU: usize = 253;
 
-fn short_mbap() -> String {
+fn short_mbap() -> Said {
     human!("peer: short MBAP header", "상대: MBAP 머리가 짧다")
 }
 
-fn pdu_bound() -> String {
+fn pdu_bound() -> Said {
     human!(
         "peer: Modbus TCP PDU outside 1..253 bytes",
         "상대: Modbus TCP PDU가 1..253바이트 밖이다"
     )
 }
 
-fn no_checksum() -> String {
+fn no_checksum() -> Said {
     human!(
         "peer: Modbus TCP has no checksum",
         "상대: Modbus TCP에는 체크섬이 없다"
     )
 }
 
-fn no_terminator() -> String {
+fn no_terminator() -> Said {
     human!("peer: missing terminator", "상대: terminator가 없다")
 }
 
-fn frame_bound() -> String {
+fn frame_bound() -> Said {
     human!("peer: reply frame bound", "상대: 답 프레임이 상한을 넘었다")
 }
 
-pub(super) fn can_identifier() -> String {
+pub(super) fn can_identifier() -> Said {
     human!(
         "peer: invalid CAN identifier",
         "상대: CAN 식별자가 올바르지 않다"
@@ -60,7 +61,7 @@ pub(super) fn numbered(framing: &Framing, number: u16) -> Option<u16> {
 
 /// The transaction number in the MBAP header of a frame [`unpack`] accepted; none outside
 /// Modbus TCP.
-pub(super) fn transaction(bytes: &[u8], framing: &Framing) -> Result<Option<u16>, String> {
+pub(super) fn transaction(bytes: &[u8], framing: &Framing) -> Result<Option<u16>, Said> {
     if framing.kind != FramingKind::ModbusTcp {
         return Ok(None);
     }
@@ -72,7 +73,7 @@ pub(super) fn transaction(bytes: &[u8], framing: &Framing) -> Result<Option<u16>
 
 /// The PDU of a Modbus TCP frame whose header is the one the peer and the runner write:
 /// protocol 0, the length of the unit and the PDU, the explicit vector unit.
-fn mbap(bytes: &[u8]) -> Result<&[u8], String> {
+fn mbap(bytes: &[u8]) -> Result<&[u8], Said> {
     let (header, pdu) = bytes.split_at_checked(MBAP_BYTES).ok_or_else(short_mbap)?;
     if header[2..4] != [0, 0] {
         return Err(human!(
@@ -106,7 +107,7 @@ pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub(super) fn unhex(text: &str) -> Result<Vec<u8>, String> {
+pub(super) fn unhex(text: &str) -> Result<Vec<u8>, Said> {
     let digits: Vec<_> = text
         .bytes()
         .filter(|byte| !byte.is_ascii_whitespace())
@@ -162,7 +163,7 @@ fn kind(framing: &Framing) -> Option<Checksum> {
 }
 
 // Parse data-frame boundaries independently of both the driver and [sim] capture rules.
-fn slcan_body(body: &[u8], framing: &Framing) -> Result<(), String> {
+fn slcan_body(body: &[u8], framing: &Framing) -> Result<(), Said> {
     if framing.kind != FramingKind::Slcan {
         return Ok(());
     }
@@ -200,7 +201,7 @@ fn slcan_body(body: &[u8], framing: &Framing) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn unpack(bytes: &[u8], framing: &Framing) -> Result<String, String> {
+pub(super) fn unpack(bytes: &[u8], framing: &Framing) -> Result<String, Said> {
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
         return Err(human!(
             "peer: empty or overlong frame",
@@ -279,7 +280,7 @@ pub(super) fn pack(
     text: &str,
     framing: &Framing,
     transaction: Option<u16>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Said> {
     if transaction.is_some() != (framing.kind == FramingKind::ModbusTcp) {
         return Err(human!(
             "peer: a Modbus TCP frame, and no other, takes a transaction number",

@@ -1,5 +1,6 @@
 //! Match [sim] request templates and print its declared state; no device value parser.
 use super::{peer_frame as frame, peer_register as register};
+use crate::conformance::Said;
 use hbs_bench::{
     descriptor::{SettingAtom, WordMap},
     template::{RegisterLayout, Template, TemplatePart, ValueFormat},
@@ -11,7 +12,7 @@ pub(super) type State = Vec<(Name, SettingAtom)>;
 const MATCH_WORK: usize = 131_072;
 const MATCH_STATES: usize = 512;
 
-fn captured_integer() -> String {
+fn captured_integer() -> Said {
     human!(
         "peer: invalid captured integer",
         "상대: 캡처한 정수가 올바르지 않다"
@@ -86,7 +87,7 @@ pub(super) fn capture(
     template: &Template,
     text: &str,
     binary: bool,
-) -> Result<Option<Captures>, String> {
+) -> Result<Option<Captures>, Said> {
     let mut frontier = vec![(0usize, Vec::<(Name, String)>::new())];
     let mut work = 0usize;
     for part in &template.parts {
@@ -165,7 +166,7 @@ fn layout(format: &ValueFormat) -> Option<&RegisterLayout> {
     }
 }
 
-pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i128, String> {
+pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i128, Said> {
     let format = template.parts.iter().find_map(|part| match &part.value {
         TemplatePart::Placeholder {
             name: field,
@@ -191,7 +192,7 @@ pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i12
 
 /// A text state written back into a register: the exact captured token, `2 × width` hex
 /// digits. No unit, count or meaning is read from it.
-fn token(value: &SettingAtom, layout: &RegisterLayout) -> Result<String, String> {
+fn token(value: &SettingAtom, layout: &RegisterLayout) -> Result<String, Said> {
     let SettingAtom::Text(text) = value else {
         return Err(human!(
             "peer: a register state is the captured text token",
@@ -207,7 +208,7 @@ fn token(value: &SettingAtom, layout: &RegisterLayout) -> Result<String, String>
     Ok(text.to_ascii_lowercase())
 }
 
-fn decimal(raw: &str, precision: u8) -> Result<String, String> {
+fn decimal(raw: &str, precision: u8) -> Result<String, Said> {
     let unsigned = raw.strip_prefix('-').unwrap_or(raw);
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
     if whole.is_empty()
@@ -247,7 +248,7 @@ pub(super) fn render(
     state: &State,
     map: &[WordMap],
     binary: bool,
-) -> Result<String, String> {
+) -> Result<String, Said> {
     let mut output = String::new();
     for part in &template.parts {
         match &part.value {

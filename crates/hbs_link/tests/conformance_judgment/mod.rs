@@ -1,7 +1,7 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 use hbs_link::conformance::*;
-use hbs_schema::{Detail, Digest, Name, TypeId, TypeName, UnitTable, Value, ValueType};
+use hbs_schema::{Digest, Name, TypeId, TypeName, UnitTable, Value, ValueType};
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
@@ -113,9 +113,9 @@ fn raw_failure_is_retained_and_one_type_cannot_hide_another_types_failure() {
         kind: other.clone(),
         capability: vector.capability.clone(),
         step: 2,
-        detail: Detail {
+        detail: FailureDetail {
             kind: "byte_mismatch".into(),
-            text: Some("Invented expected OFF".into()),
+            text: hbs_schema::language::LocalizedText::raw("Invented expected OFF".into()),
         },
         sent: b"ON\r\n".to_vec(),
         received: b"?\r\n".to_vec(),
@@ -193,6 +193,7 @@ fn selected_inputs_have_declared_sources_and_missing_required_values_are_errors(
     assert!(
         select_parameters(&[omitted.clone(), omitted], &units)
             .unwrap_err()
+            .english
             .contains("duplicate")
     );
 }

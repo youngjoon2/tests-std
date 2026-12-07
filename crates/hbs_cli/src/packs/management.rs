@@ -16,9 +16,10 @@ use hbs_schema::{
 use hbs_wire::{
     Known,
     control::{
-        DigestExclusion, DigestMatch, DigestSubject, PackAction, PackArgv, PackConflict, PackGrant,
-        PackInspection, PackMember, PackOperation as Op, PackPin, PackReport, PackTransport,
-        PackVerification, ReportPlace, ReportState, VerificationLevel,
+        DigestExclusion, DigestMatch, DigestSubject, FILE_CHANGES_MAX, FileChange, FileChangeKind,
+        PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
+        PackOperation as Op, PackPin, PackReport, PackTransport, PackVerification, ReportPlace,
+        ReportState, VerificationLevel,
     },
     device::Body,
 };
@@ -267,6 +268,8 @@ fn unreadable(
         inspection: None,
         conflict: None,
         digest_match: None,
+        changes: None,
+        conformance: None,
     };
     if action.operation == Known::Known(Op::Disable) {
         if action.expected.as_ref() != Some(&g.pin) || action.revoke.as_ref() != Some(&g) {
@@ -549,6 +552,88 @@ fn from_archive(
     }
     Ok(report)
 }
+/// The listed files that differ from the ones `entry` was given for, the files of now in the
+/// manifest's order and then the ones gone, at most [`FILE_CHANGES_MAX`] of them and the count of
+/// the rest. `None` when the grant holds no digest per file: what changed is then not known.
+fn changed_files(entry: &TrustEntry, files: &Files) -> Option<(Vec<FileChange>, u64)> {
+    let granted = entry.listed_files.as_ref()?;
+    let now = files.members().iter().filter_map(|(path, file)| {
+        let then = granted.get(path);
+        let change = match then {
+            None => FileChangeKind::Added,
+            Some(digest) if *digest != file.digest => FileChangeKind::Modified,
+            Some(_) => return None,
+        };
+        Some(FileChange {
+            path: path.clone(),
+            change: Known::Known(change),
+            granted: then.map(|digest| digest.as_str().to_owned()),
+            current: Some(file.digest.as_str().to_owned()),
+        })
+    });
+    let gone = granted
+        .iter()
+        .filter(|(path, _)| !files.members().iter().any(|(name, _)| name == *path))
+        .map(|(path, digest)| FileChange {
+            path: path.clone(),
+            change: Known::Known(FileChangeKind::Removed),
+            granted: Some(digest.as_str().to_owned()),
+            current: None,
+        });
+    let mut changes = now.chain(gone).collect::<Vec<_>>();
+    let omitted = changes.len().saturating_sub(FILE_CHANGES_MAX);
+    changes.truncate(FILE_CHANGES_MAX);
+    Some((changes, omitted as u64))
+}
+
+/// Holds the report to the control reply's line: the resident client's IDs are short, and its
+/// envelope has its space in the line budget. What has a count of its own (the conformance
+/// failures, the one of the most bytes first, then the changed files, the last first) is counted
+/// instead of listed until the line fits; a report that still does not fit is refused.
+fn fit(report: &mut PackReport, path: &Path) -> Result<(), CliError> {
+    loop {
+        let length = report
+            .encode()
+            .map_err(|e| {
+                bad(
+                    path,
+                    hbs_schema::human_text!(
+                        |lang| "the pack check result cannot be encoded: {}",
+                        "팩 검사 결과를 부호화하지 못함: {}",
+                        crate::text::line_fault_in(lang, &e)
+                    ),
+                )
+            })?
+            .get()
+            .len();
+        if length <= hbs_rpc::MAX_LINE_BYTES.saturating_sub(1024) {
+            return Ok(());
+        }
+        let largest = report.conformance.as_ref().and_then(|found| {
+            let bytes = |side: &Option<Vec<u8>>| side.as_ref().map_or(0, Vec::len);
+            (0..found.failures.len()).max_by_key(|i| {
+                bytes(&found.failures[*i].sent) + bytes(&found.failures[*i].received)
+            })
+        });
+        if let (Some(at), Some(found)) = (largest, report.conformance.as_mut()) {
+            found.failures.remove(at);
+            found.failures_omitted += 1;
+        } else if let Some((files, omitted)) = report.changes.as_mut()
+            && files.pop().is_some()
+        {
+            *omitted += 1;
+        } else {
+            return Err(bad(
+                path,
+                hbs_schema::human_text!(
+                    "the pack check result exceeds the control reply limit",
+                    "팩 검사 결과가 제어 응답 한도를 넘음"
+                ),
+            ));
+        }
+    }
+}
+
 /// The request on read pack files (a folder, or an archive's staging folder): the report, and
 /// the change the operation asks for. `check` is the stated digest the files were found to have.
 fn act(
@@ -672,6 +757,10 @@ fn act(
         grant: admission.map(grant).transpose()?,
         conflict: None,
         digest_match: check.clone(),
+        changes: admission
+            .filter(|_| state == PackState::Changed)
+            .and_then(|entry| changed_files(entry, files)),
+        conformance: None,
     };
     let places = hbs_files::PackPlaces {
         product: Some(install.packs().into()),
@@ -691,34 +780,32 @@ fn act(
         }
         _ => None,
     });
-    // The resident client's IDs are short. Keep envelope space in the existing line budget
-    // and reject an oversized review before any permission or publication is changed.
-    if report
-        .encode()
-        .map_err(|e| {
-            bad(
-                path,
-                hbs_schema::human_text!(
-                    |lang| "the pack check result cannot be encoded: {}",
-                    "팩 검사 결과를 부호화하지 못함: {}",
-                    crate::text::line_fault_in(lang, &e)
-                ),
-            )
-        })?
-        .get()
-        .len()
-        > hbs_rpc::MAX_LINE_BYTES.saturating_sub(1024)
-    {
-        return Err(bad(
-            path,
-            hbs_schema::human_text!(
-                "the pack check result exceeds the control reply limit",
-                "팩 검사 결과가 제어 응답 한도를 넘음"
-            ),
-        ));
-    }
+    // An oversized review is rejected before any permission or publication is changed.
+    fit(&mut report, path)?;
     if op == Op::Inspect {
         return Ok(report);
+    }
+    // The conformance test (package UXR-W3O), as `hbs pack test` runs it: a permission is neither
+    // asked nor given here (a pack whose code the test would start is refused without one, by
+    // that same function). The files read above stay held while it runs, so what is tested is
+    // what was shown.
+    if op == Op::Test {
+        let pin = report.pin;
+        let found = super::testing::collected(path, install, root)?;
+        // The levels the test left in the PC store.
+        let mut tested = inspect_after(action, install, root)?;
+        if tested.pin != pin {
+            return Err(bad(
+                path,
+                hbs_schema::human_text!(
+                    "conformance test run · the pack changed while it ran",
+                    "적합성 시험을 돌림 · 도는 동안 팩이 바뀜"
+                ),
+            ));
+        }
+        tested.conformance = Some(found);
+        fit(&mut tested, path)?;
+        return Ok(tested);
     }
     if matches!(op, Op::Develop | Op::Enable) && report.conflict.is_some() {
         return Err(bad(
@@ -881,6 +968,7 @@ fn act(
             digest: files.digest.clone(),
             interpreter: explicit.map(Path::to_path_buf),
             development_folder: (op == Op::Develop).then(|| path.to_path_buf()),
+            listed_files: super::granted_files(files.members()),
         })
         .map_err(machine)?;
     inspect_after(action, install, root)

@@ -431,6 +431,7 @@ fn enable_inner(
             place,
             digest: pack.digest.clone(),
             development_folder: development.then(|| pack.found.folder.clone()),
+            listed_files: super::granted_files(&pack.files),
             interpreter: request.interpreter.clone(),
         })
         .map_err(machine)?;

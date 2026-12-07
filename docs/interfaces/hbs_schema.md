@@ -1033,3 +1033,7 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
 ## UXR-W3M · 새 상태 낱말 `중단점 꺼 둠` (계약 변경 UXR-C4, ADR 0072)
 
 - `StatusWord::BreakpointOff` = `중단점 꺼 둠` / `Breakpoint off`. `ux.md` 3절 첫 표의 중단점 축 끝에 같은 짝으로 옮겼고, 표와 선언을 견주는 시험(`tests/language`의 `each_word_in_both_ux_tables_has_its_declared_translation`)이 본다. 걸려 있고 사람이 꺼 둔 중단점이다: 그 줄에서 멈추지 않고, 지운 것이 아니다. 선언의 자리는 중단점 축의 마지막 낱말(`BlockHasNoExecutableLine`) 바로 뒤다(표의 차례와 같다).
+
+## UXR-W3O · 새 상태 낱말 `실장비 검증 아님` (계약 변경 UXR-C4, ADR 0072)
+
+- `StatusWord::NotVerifiedOnRealEquipment` = `실장비 검증 아님` / `Not verified on real equipment`. `ux.md` 3절 둘째 표의 끝에 같은 짝으로 옮겼고, 표와 선언을 견주는 시험(`tests/language`의 `each_word_in_both_ux_tables_has_its_declared_translation`)이 본다. 앱의 적합성 시험 결과에 늘 붙는다: 통과한 결과에도 붙고, 판정이나 검증 수준의 낱말이 아니다. 선언의 자리는 `NoRecord` 바로 뒤다(표의 차례와 같다).

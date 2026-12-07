@@ -1,6 +1,9 @@
 use super::*;
+use crate::bodies::bundle_c::{hex, unhex_in};
 use crate::control::{
-    DigestExclusion, DigestMatch, DigestSubject, PackAction, PackArgv, PackConflict, PackGrant,
+    CONFORMANCE_FAILURES_MAX, ConformanceDetail, ConformanceFailure, ConformanceNote,
+    ConformanceResult, ConformanceVerdict, DigestExclusion, DigestMatch, DigestSubject,
+    FILE_CHANGES_MAX, FileChange, FileChangeKind, PackAction, PackArgv, PackConflict, PackGrant,
     PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,
     PackVerification, ReportPlace, ReportState, VerificationLevel,
 };
@@ -261,6 +264,209 @@ impl Shape for PackInspection {
         })
     }
 }
+impl FileChange {
+    /// A known change has exactly the digests it is made of: both of a modified file, the one
+    /// now of an added file, the one then of a removed file.
+    fn check(&self) -> Result<(), WireError> {
+        let held = (self.granted.is_some(), self.current.is_some());
+        let shape = match &self.change {
+            Known::Known(FileChangeKind::Modified) => held == (true, true),
+            Known::Known(FileChangeKind::Added) => held == (false, true),
+            Known::Known(FileChangeKind::Removed) => held == (true, false),
+            Known::Unrecognized(_) => true,
+        };
+        if !shape {
+            return Err(bad("a changed file has the digests its change names"));
+        }
+        self.granted
+            .iter()
+            .chain(&self.current)
+            .try_for_each(|digest| digest_text(digest))
+    }
+}
+impl Shape for FileChange {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        self.check()?;
+        o.string("path", &self.path);
+        o.string(
+            "change",
+            spelling(
+                "change",
+                &self.change,
+                FileChangeKind::as_str,
+                FileChangeKind::parse,
+            )?,
+        );
+        if let Some(v) = &self.granted {
+            o.string("granted", v);
+        }
+        if let Some(v) = &self.current {
+            o.string("current", v);
+        }
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let change = Self {
+            path: f.string("path")?,
+            change: known(f, "change", FileChangeKind::parse)?,
+            granted: f.opt_string("granted")?,
+            current: f.opt_string("current")?,
+        };
+        change.check()?;
+        Ok(change)
+    }
+}
+/// The runner's words in both languages, `{"en","ko"}`.
+fn write_text(
+    o: &mut Object<'_>,
+    text: &hbs_schema::language::LocalizedText,
+) -> Result<(), WireError> {
+    o.object("text", |o| {
+        o.string("en", &text.english);
+        o.string("ko", &text.korean);
+        Ok(())
+    })
+}
+fn read_text(f: &mut Fields<'_, '_>) -> Result<hbs_schema::language::LocalizedText, WireError> {
+    f.object("text", |f| {
+        Ok(hbs_schema::language::LocalizedText {
+            english: f.string("en")?,
+            korean: f.string("ko")?,
+        })
+    })
+}
+impl Shape for ConformanceDetail {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("kind", &self.kind);
+        write_text(o, &self.text)
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            kind: f.string("kind")?,
+            text: read_text(f)?,
+        })
+    }
+}
+/// A step's bytes as hex: a member that is there holds at least one byte.
+fn step_bytes(f: &mut Fields<'_, '_>, key: &'static str) -> Result<Option<Vec<u8>>, WireError> {
+    let read = f
+        .opt_string(key)?
+        .map(|text| unhex_in(&text, key))
+        .transpose()?;
+    some_bytes(read.as_deref())?;
+    Ok(read)
+}
+fn some_bytes(bytes: Option<&[u8]>) -> Result<(), WireError> {
+    if bytes.is_some_and(<[u8]>::is_empty) {
+        return Err(bad("a step without bytes has no member for them"));
+    }
+    Ok(())
+}
+impl Shape for ConformanceFailure {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("driver", &self.driver);
+        o.string("type", &self.device_type);
+        o.string("capability", &self.capability);
+        o.string("vector", &self.vector);
+        o.number("step", self.step);
+        o.object("detail", |o| self.detail.write(o))?;
+        for (key, bytes) in [("sent", &self.sent), ("received", &self.received)] {
+            some_bytes(bytes.as_deref())?;
+            if let Some(bytes) = bytes {
+                o.string(key, &hex(bytes));
+            }
+        }
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            driver: f.string("driver")?,
+            device_type: f.string("type")?,
+            capability: f.string("capability")?,
+            vector: f.string("vector")?,
+            step: f.u64("step")?,
+            detail: f.object("detail", ConformanceDetail::read)?,
+            sent: step_bytes(f, "sent")?,
+            received: step_bytes(f, "received")?,
+        })
+    }
+}
+impl Shape for ConformanceNote {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        o.string("driver", &self.driver);
+        o.string("capability", &self.capability);
+        write_text(o, &self.text)
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            driver: f.string("driver")?,
+            capability: f.string("capability")?,
+            text: read_text(f)?,
+        })
+    }
+}
+impl ConformanceResult {
+    /// A passed test has no failure: the two would contradict.
+    fn check(&self) -> Result<(), WireError> {
+        if self.failures.len() > CONFORMANCE_FAILURES_MAX {
+            return Err(bad("more conformance failures than the bound"));
+        }
+        if self.verdict == Known::Known(ConformanceVerdict::Passed)
+            && (!self.failures.is_empty() || self.failures_omitted != 0)
+        {
+            return Err(bad("a passed conformance test has no failure"));
+        }
+        Ok(())
+    }
+}
+impl Shape for ConformanceResult {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        self.check()?;
+        o.string(
+            "verdict",
+            spelling(
+                "verdict",
+                &self.verdict,
+                ConformanceVerdict::as_str,
+                ConformanceVerdict::parse,
+            )?,
+        );
+        o.array("failures", |a| {
+            self.failures
+                .iter()
+                .try_for_each(|v| a.object(|o| v.write(o)))
+        })?;
+        o.number("failures_omitted", self.failures_omitted);
+        o.array("notes", |a| {
+            self.notes.iter().try_for_each(|v| a.object(|o| v.write(o)))
+        })
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let result = Self {
+            verdict: known(f, "verdict", ConformanceVerdict::parse)?,
+            failures: f.objects("failures", ConformanceFailure::read)?,
+            failures_omitted: f.u64("failures_omitted")?,
+            notes: f.objects("notes", ConformanceNote::read)?,
+        };
+        result.check()?;
+        Ok(result)
+    }
+}
+impl PackReport {
+    /// The changed files stand only beside the state they explain, at most the bound of them.
+    fn check_changes(&self) -> Result<(), WireError> {
+        let Some((files, _)) = &self.changes else {
+            return Ok(());
+        };
+        if self.state != Known::Known(ReportState::Changed) {
+            return Err(bad("changed files stand only with the state changed"));
+        }
+        if files.len() > FILE_CHANGES_MAX {
+            return Err(bad("more changed files than the bound"));
+        }
+        Ok(())
+    }
+}
 impl Shape for PackReport {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
         o.object("pin", |o| self.pin.write(o))?;
@@ -298,10 +504,31 @@ impl Shape for PackReport {
         if let Some(v) = &self.digest_match {
             o.object("digest_match", |o| v.write(o))?;
         }
+        self.check_changes()?;
+        if let Some((files, omitted)) = &self.changes {
+            o.array("changes", |a| {
+                files.iter().try_for_each(|v| a.object(|o| v.write(o)))
+            })?;
+            o.number("changes_omitted", omitted);
+        }
+        if let Some(v) = &self.conformance {
+            o.object("conformance", |o| v.write(o))?;
+        }
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
+        let changes = match (
+            f.opt("changes").is_some(),
+            f.opt("changes_omitted").is_some(),
+        ) {
+            (false, false) => None,
+            (true, true) => Some((
+                f.objects("changes", FileChange::read)?,
+                f.u64("changes_omitted")?,
+            )),
+            _ => return Err(bad("changed files and their count come together")),
+        };
+        let report = Self {
             pin: f.object("pin", PackPin::read)?,
             folder: f.string("folder")?,
             place: known(f, "place", ReportPlace::parse)?,
@@ -313,6 +540,10 @@ impl Shape for PackReport {
                 .map(|v| known_of(v, "conflict", PackConflict::parse))
                 .transpose()?,
             digest_match: opt_shape(f, "digest_match")?,
-        })
+            changes,
+            conformance: opt_shape(f, "conformance")?,
+        };
+        report.check_changes()?;
+        Ok(report)
     }
 }

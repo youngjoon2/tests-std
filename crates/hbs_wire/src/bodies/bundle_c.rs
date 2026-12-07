@@ -104,7 +104,7 @@ impl Shape for SafeReason {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len().saturating_mul(2));
     for byte in bytes {
@@ -115,12 +115,17 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn unhex(text: &str) -> Result<Vec<u8>, WireError> {
+    unhex_in(text, "bytes")
+}
+
+/// The bytes that the member `field` spells in lowercase hex, two digits per byte.
+pub(super) fn unhex_in(text: &str, field: &'static str) -> Result<Vec<u8>, WireError> {
     if !text.len().is_multiple_of(2)
         || !text
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
-        return Err(WireError::WrongType { field: "bytes" });
+        return Err(WireError::WrongType { field });
     }
     let digit = |byte: u8| {
         if byte.is_ascii_digit() {
