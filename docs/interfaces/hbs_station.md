@@ -240,7 +240,7 @@ Station의 표면은 바뀌지 않는다. AI가 시킨 벤치 조작(`bench_disc
 ### LB-G가 정한 읽기
 
 - **`Station::bench_files`의 꼴.** `bench_files(bench: (&Path, &str), bench_local: Option<(&Path, &str)>, chain: &[(&Path, &str)]) -> Result<BenchFiles, LocalizedText>`. 둘째 인자가 모델이 읽은 로컬 층의 경로와 16진 다이제스트이고, `None`이면 `bench_local`을 싣지 않는다. 경로가 제어 통로에 실을 수 없는 글이면 공용 층과 같은 거부다. 이 크레이트는 파일을 읽지 않는다(`hbs_files`에 의존하지 않는다): 읽기는 `hbs_workspace::saved_bench_files`(`hbs_workspace.md`의 「LB-G」)가 배경에서 하고 조립이 그 결과를 여기에 준다.
-- **읽는 때.** 사전 점검과 연결을 누를 때 한 번이다(조립의 `inspect_with_scope`). 그 자리에서 로컬 층이 있는데 읽지 못하면 그 누름이 원인과 함께 끝나고(`벤치 로컬 층 · {경로} · …`) 엔진에 아무것도 보내지 않는다. 저장 안 된 편집을 견주는 문서에 로컬 층의 문서도 든다(`저장 안 됨 · 벤치 또는 DUT 프로필`).
+- **읽는 때.** 사전 점검과 연결을 누를 때 한 번이다(조립의 `inspect_with_scope`). 그 자리에서 로컬 층이 있는데 읽지 못하면 그 누름이 원인과 함께 끝나고(`벤치 로컬 층 · {경로} · …`) 엔진에 아무것도 보내지 않는다. 저장 안 된 편집을 견주는 문서에 로컬 층의 문서도 든다(`저장 안 됨 · {파일 이름들}`, 꾸러미 UXR-FLOW).
 - **스냅샷의 층.** 값마다의 층은 이 크레이트의 `BenchSnapshot`에 두지 않았다. 관찰이 있으면 엔진의 근거(`source` `bench_file`·`bench_local`, `unavailable` `no_address`)가 곧 층이고 벤치 패널과 무장 대화상자가 그것을 보인다(엔진의 것이 이긴다). 관찰 전의 선언 행은 벤치 패널이 배경에서 읽는 저장본의 선언(`hbs_workspace::saved_bench_declaration`, 두 층을 합친 `LayeredBench`)에서 층을 보인다. 까닭: 이 크레이트는 벤치 파일을 복호하지 않고, 스냅샷은 엔진이 알린 것만 지닌다(관찰과 다른 출처를 한 값에 섞지 않는다).
 - **바뀜.** 앱 안의 규칙은 공용 층과 같다: 선택이 바뀌면 사전 점검이 낡음이고, 저장본이 바뀐 연결은 엔진이 실행을 시작할 때 연결이 고정한 두 층과 견주어 거부한다(LB-N). 벤치 패널의 선언 행은 로컬 층의 저장(문서의 저장이든 벤치 쪽 「이 PC」 구역의 쓰기든)마다 다시 읽는다.
 - **시험.** `tests/bench/mod.rs`의 `the_files_sent_carry_the_local_layer_the_model_read`(로컬 층이 있으면 그 경로와 다이제스트가 `bench` 바로 뒤의 `bench_local`로, 없으면 멤버 없이 사전 점검과 연결에 실린다).
