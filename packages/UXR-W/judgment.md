@@ -195,3 +195,5 @@
 - GATE-DIAG: 받아들임(보고 `packages/GATE-DIAG/report.md`). 흔들림 다섯은 시험 쪽 원인 둘, 제품 결함 없음. 차례: GATE-TEST(흔들림 + S1, 지금 g2) → S3(첫 스레드 찾기, `hbs_rpc`라 별도 검토)과 S4·S5(W3O 병합 뒤, `pack_commands`가 겹침). S2(혼자 도는 사례를 함께)는 격리를 약하게 하므로 보류. GATE-TEST의 범위는 파일을 하나씩 적었고 W3O의 넓은 glob과 이름만 겹친다(고치는 파일은 다름).
 
 - main 4ee0bcaa(UXR-W3L) 전체 gate PASS, push함.
+
+- GATE-TEST(489a9e37): 별도 검토 PASS. 경미 F1(새 시험이 1초 창에 기댐. 되돌림을 놓칠 수 있으나 흔들지는 않음), F2(`Unread::abort`의 차례를 보는 시험 없음)는 후속 후보. 검토가 못 본 「gate 출력」은 주도 세션이 보고를 줄여 옮기며 뺀 것이다. 병합 뒤 전체 gate가 판정. `tools/README.md` 「Artifact policy」는 UXR-DOC2.
