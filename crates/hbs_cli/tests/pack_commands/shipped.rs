@@ -9,7 +9,7 @@
 //! builds a single pack took up to five times as long, and the nine together passed the case
 //! limit. A case now holds one pack's session: the case limit bounds a broken session of one
 //! pack, and the product's deadlines and constants are as before.
-use super::support;
+use crate::support;
 use hbs_cli::Install;
 use hbs_machine_store::read::StoreRoot;
 use std::fs;
@@ -70,7 +70,7 @@ fn passes(test_name: &str, source: &str) {
 #[test]
 fn scpi_supply_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::scpi_supply_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::scpi_supply_passes_against_the_product_driver_and_independent_simulator",
         "templates/scpi_supply",
     );
 }
@@ -78,7 +78,7 @@ fn scpi_supply_passes_against_the_product_driver_and_independent_simulator() {
 #[test]
 fn modbus_relay_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::modbus_relay_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::modbus_relay_passes_against_the_product_driver_and_independent_simulator",
         "templates/modbus_relay",
     );
 }
@@ -86,7 +86,7 @@ fn modbus_relay_passes_against_the_product_driver_and_independent_simulator() {
 #[test]
 fn ascii_relay_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::ascii_relay_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::ascii_relay_passes_against_the_product_driver_and_independent_simulator",
         "templates/ascii_relay",
     );
 }
@@ -94,7 +94,7 @@ fn ascii_relay_passes_against_the_product_driver_and_independent_simulator() {
 #[test]
 fn hex_relay_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::hex_relay_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::hex_relay_passes_against_the_product_driver_and_independent_simulator",
         "templates/hex_relay",
     );
 }
@@ -102,7 +102,7 @@ fn hex_relay_passes_against_the_product_driver_and_independent_simulator() {
 #[test]
 fn slcan_can_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::slcan_can_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::slcan_can_passes_against_the_product_driver_and_independent_simulator",
         "templates/slcan_can",
     );
 }
@@ -110,7 +110,7 @@ fn slcan_can_passes_against_the_product_driver_and_independent_simulator() {
 #[test]
 fn scpi_serial_supply_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::scpi_serial_supply_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::scpi_serial_supply_passes_against_the_product_driver_and_independent_simulator",
         "templates/scpi_serial_supply",
     );
 }
@@ -118,7 +118,7 @@ fn scpi_serial_supply_passes_against_the_product_driver_and_independent_simulato
 #[test]
 fn hid_relay_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::hid_relay_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::hid_relay_passes_against_the_product_driver_and_independent_simulator",
         "templates/hid_relay",
     );
 }
@@ -126,7 +126,7 @@ fn hid_relay_passes_against_the_product_driver_and_independent_simulator() {
 #[test]
 fn asymmetric_hid_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::asymmetric_hid_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::asymmetric_hid_passes_against_the_product_driver_and_independent_simulator",
         "fixtures/s4/transport/asymmetric_hid",
     );
 }
@@ -134,7 +134,7 @@ fn asymmetric_hid_passes_against_the_product_driver_and_independent_simulator() 
 #[test]
 fn demo_passes_against_the_product_driver_and_independent_simulator() {
     passes(
-        "pack_commands::shipped::demo_passes_against_the_product_driver_and_independent_simulator",
+        "ahead::shipped::demo_passes_against_the_product_driver_and_independent_simulator",
         "fixtures/s3/demo/.hbstudio/packs/demo",
     );
 }

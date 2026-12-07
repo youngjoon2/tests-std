@@ -6,7 +6,7 @@
 //! processes over the conformance tunnel; no port, device or network is opened), copies with
 //! wrong answers, the new product template, and the binding check of registers through the
 //! whole decode of a real file.
-use super::support;
+use crate::support;
 use hbs_bench::{PackManifest, descriptor::decode_descriptor};
 use hbs_cli::{Install, PackTestCode, PackTestRequest, pack_test};
 use hbs_machine_store::read::StoreRoot;
@@ -60,7 +60,7 @@ fn the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_d
     // fails its own simulation: each fails a vector and the result is Failed. The runner
     // leaves out the two Modbus TCP wrong answers (FX-CONF F1): their notes are missing.
     if support::supervised_alone(
-        "fx_conf::the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver",
+        "ahead::fx_conf::the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver",
     ) {
         return;
     }
@@ -101,7 +101,7 @@ fn modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause() {
     // taken as a pass, or the failure loses the refusal, the values or the received bytes; or
     // the failure's words are not Korean when the console language is Korean (FU-ENG).
     if support::supervised_alone(
-        "fx_conf::modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause",
+        "ahead::fx_conf::modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause",
     ) {
         return;
     }
@@ -112,11 +112,9 @@ fn modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause() {
 fn the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected() {
     // Mutation (FU-ENG): a conformance failure of `hbs pack test` is worded in Korean, or in
     // another language than the selected console language, when English is selected.
-    if hbs_testkit::supervise_alone(
-        "fx_conf::the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected",
-        support::LIMITS,
-    ) == hbs_testkit::Role::Supervisor
-    {
+    if support::turn_alone(
+        "ahead::fx_conf::the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected",
+    ) {
         return;
     }
     // This worker runs alone in a process of its own: `--lang en` of `hbs.exe`.

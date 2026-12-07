@@ -17,7 +17,7 @@ use hbs_cli::{HostLimits, Install, PackTestCode, PackTestRequest, pack_test};
 use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustRecord};
 use hbs_record::ExitCode;
 
-use super::{TEST, assert_calc_record};
+use crate::calc::{TEST, assert_calc_record};
 use crate::support::{self, Simulator, case_folder, supervised, supervised_alone};
 
 const VECTORS: &str = include_str!("../../../../fixtures/s11/calc/calc.vectors.toml");
@@ -97,7 +97,7 @@ fn pack_test_of(
 /// choose a `quantity` argument, a hand vector skipped, a case line out of order.
 #[test]
 fn the_product_calc_pack_passes_its_formal_and_hand_vectors() {
-    if supervised_alone("calc::product::the_product_calc_pack_passes_its_formal_and_hand_vectors") {
+    if supervised_alone("ahead::calc::the_product_calc_pack_passes_its_formal_and_hand_vectors") {
         return;
     }
     let root = case_folder();
@@ -139,7 +139,7 @@ fn the_product_calc_pack_passes_its_formal_and_hand_vectors() {
 #[test]
 fn a_hand_case_the_program_does_not_answer_fails_with_the_reason() {
     if supervised_alone(
-        "calc::product::a_hand_case_the_program_does_not_answer_fails_with_the_reason",
+        "ahead::calc::a_hand_case_the_program_does_not_answer_fails_with_the_reason",
     ) {
         return;
     }
@@ -213,8 +213,7 @@ fn a_hand_case_the_program_does_not_answer_fails_with_the_reason() {
 /// declarations skipped for a pack with a program.
 #[test]
 fn a_product_calc_pack_whose_declarations_changed_is_not_run() {
-    if supervised_alone("calc::product::a_product_calc_pack_whose_declarations_changed_is_not_run")
-    {
+    if supervised("ahead::calc::a_product_calc_pack_whose_declarations_changed_is_not_run") {
         return;
     }
     let root = case_folder();
@@ -246,7 +245,7 @@ fn a_product_calc_pack_whose_declarations_changed_is_not_run() {
 /// device time on a computed value.
 #[test]
 fn the_calc_test_runs_on_the_product_pack_to_the_hand_record() {
-    if supervised("calc::product::the_calc_test_runs_on_the_product_pack_to_the_hand_record") {
+    if supervised("ahead::calc::the_calc_test_runs_on_the_product_pack_to_the_hand_record") {
         return;
     }
     let folder = case_folder();

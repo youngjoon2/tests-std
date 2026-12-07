@@ -16,6 +16,11 @@
     reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
 )]
 
+// The cases that run alone. No module may come before it by name: libtest starts the tests in the
+// order of their names, and the alone cases wait for every case already running.
+#[path = "pack_commands/ahead.rs"]
+mod ahead;
+
 mod aic_cli;
 mod args;
 mod bb3_fn;
@@ -34,7 +39,6 @@ mod exit;
 mod fx_ask1;
 mod fx_ask2;
 
-mod fx_conf;
 mod fx_meas;
 
 mod fx_gen;
