@@ -1,0 +1,168 @@
+hbs-session-events 1
+# Hand cases of what the host makes of the `device.session_event` notifications of one connection
+# (contract change P3-C2A, ADR 0075; hbs_link.md, "P3-C2A", rules SE1 to SE5). One device d1. A
+# session sends at most one event, with seq 1: the one time it leaves `running` unasked. The host
+# counts the sessions of the connection that may still send theirs ("waiting": started on it, not
+# known to have ended, no event received yet) and keeps a place for each of their events. A case
+# is a block of lines, read top to bottom:
+#   case <name>
+#   waiting <session_id> ...
+#       the sessions of the connection that may still send their event (`r1..r64` for a range)
+#   starting <session_id>
+#       a session whose start was written and is not answered yet
+#   ended <session_id>
+#       a session of the connection an answer said had ended (a stop's, a safe's)
+#   receive <JSON>
+#       a message of the adapter, as received; the host takes it before the next line
+#   arrive <JSON>
+#       a message of the adapter arrives and the host does not take it yet
+#   log <n>
+#       n `log` notifications arrive and the host takes none of them yet
+#   stream <n>
+#       n `device.event` messages of subscribed streams arrive, each within its credit, and the
+#       host takes none of them yet
+#   burst <first>..<last> <state>
+#       one event for each session from <first> to <last> in that order, each with seq 1 and that
+#       state, all of them arriving before the host takes anything from the connection
+#   start <session_id>
+#       the engine asks for a session to be started on the connection
+#   expect event <session_id> <state>
+#   expect event <first>..<last> <state>
+#       handed to the engine as that session's event, in the order received; the session waits
+#       no more
+#   expect not_understood <session_id> <kind>
+#       not understood, its `params` kept as received; that session is `unknown` and waits no
+#       more, and <kind> is the detail kind of its `ended` line: event_gap or not_understood
+#   expect lost <kind>
+#       the connection is lost; <kind> is the word of why (hbs_record.md 5.4). With
+#       not_understood the text of the detail is the received `params`
+#   expect unknown <session_id> ...
+#       each of these sessions is `unknown` (its `ended` line's detail kind is port_lost); a
+#       session whose event was taken before keeps what that event said
+#   expect sent <session_id>
+#       the start is written
+#   expect not_sent <session_id> <kind>
+#       the start is not written; <kind> is the detail kind of its line
+# The numbers are those of the receive queue: the 16 places of hbs_rpc's EVENT_CAPACITY, of which
+# `log` and stderr leave the 8 of hbs_link's RECEIVE_RESERVE free, and beside them the 64 places
+# of hbs_link's SESSION_EVENT_BUDGET that only session events use.
+# A line that starts with `#` and an empty line belong to no case.
+
+# SE3: the one event of a session that waits is that session's event.
+case an-event
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect event r1 finished
+
+case each-session-has-its-own-event
+waiting r1 r2
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":1,"state":"unknown","t":[null,402000000],"clock":"adapter","detail":"EXAMPLE the device was taken again"}}
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"failed","t":[null,402500000],"clock":"adapter"}}
+expect event r2 unknown
+expect event r1 failed
+
+# SE3: what cannot be read as the event of a session that waits makes that session unknown; the
+# connection goes on.
+case a-number-that-is-not-1
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":2,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect not_understood r1 event_gap
+
+case a-state-this-version-does-not-know
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"paused","t":[null,402000000],"clock":"adapter"}}
+expect not_understood r1 not_understood
+
+case a-member-this-version-does-not-know
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter","example_extra":1}}
+expect not_understood r1 not_understood
+
+# SE4: an event that is no waiting session's is outside the contract (a session sends one event;
+# a session an answer ended, or one not started, sends none). The connection is lost, as with a
+# stream message that cannot be used.
+case a-second-event-of-a-session
+waiting r1 r2
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"unknown","t":[null,402000000],"clock":"adapter"}}
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":2,"state":"finished","t":[null,505000000],"clock":"adapter"}}
+expect event r1 unknown
+expect lost not_understood
+expect unknown r2
+
+case an-event-after-a-number-that-was-not-1
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":2,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":3,"state":"finished","t":[null,505000000],"clock":"adapter"}}
+expect not_understood r1 event_gap
+expect lost not_understood
+
+case a-session-the-connection-did-not-start
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r9","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect lost not_understood
+expect unknown r1
+
+case a-session-an-answer-ended
+waiting r1
+ended r2
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect lost not_understood
+expect unknown r1
+
+# The start of r2 is still outstanding when the connection is lost: its own line says so (an
+# exchange whose answer was lost), not an `ended` line.
+case an-event-before-the-start-is-answered
+waiting r1
+starting r2
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect lost not_understood
+expect unknown r1
+
+# The codec refuses seq 0 (variants.lines): no session can be named from a body that does not
+# read.
+case a-body-that-does-not-read
+waiting r1
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":0,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect lost not_understood
+expect unknown r1
+
+# SE1, SE2: `log` is the lossy class and pushes no event out. Lines of log that find no place are
+# dropped and counted; the events are all taken.
+case log-pushes-no-event-out
+waiting r1 r2 r3 r4
+burst r1..r4 finished
+log 100
+expect event r1..r4 finished
+
+# SE1: the events have places of their own. With the sixteen ordinary places full (eight held
+# lines of log, eight stream messages within their credit), sixty-four sessions that end in one
+# instant are all taken, and the connection goes on.
+case every-waiting-session-s-event-has-a-place
+waiting r1..r64
+log 8
+stream 8
+burst r1..r64 finished
+expect event r1..r64 finished
+
+# SE5: no more sessions wait on one connection than there are places. The start that would be
+# the sixty-fifth is not written; once an event is taken a place is free.
+case the-start-beyond-the-places-is-not-written
+waiting r1..r64
+start r65
+expect not_sent r65 session_budget
+receive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter"}}
+expect event r1 finished
+start r66
+expect sent r66
+
+# SE4: an adapter that sends more events than its sessions may. The sixty-fifth finds no place
+# of its own and, the ordinary places being full, none at all: the connection ends as with any
+# lossless message that finds no place. What the queue held is taken first.
+case more-events-than-the-contract-allows
+waiting r1..r64
+log 8
+stream 8
+burst r1..r64 finished
+arrive {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":2,"state":"failed","t":[null,505000000],"clock":"adapter"}}
+expect event r1..r64 finished
+expect lost connection_fault

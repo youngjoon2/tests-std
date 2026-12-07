@@ -1627,7 +1627,7 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
   - 확인 읽기가 답했지만 확인할 수 없는 값(약한 출처, 필드 없음, "모름" 낱말)이면 그 장비가 닿는 최선이다. 표대로 `commanded`나 `unknown`을 쓰고 사다리를 오르지 않는다. `commanded`면 통전 기록부를 지령됨에서 지운다(17.10절).
   - 확인 읽기가 `failed`이거나 답하지 않았으면(`done`이 아닌 읽기) 첫 회차에서 사다리를 한 번 오른다. 읽은 값은 읽기 줄에 남는다. 안전 전용 재시작 회차의 확인 읽기는 읽은 그대로 끝 상태가 된다: `failed`는 `failed`다. 알 수 없음으로 바꾸지 않는다.
   - 재시작 회차에서 한 장비의 안전 요청이 `done`으로 끝나지 않아도 같은 접속점의 다음 장비는 안전 요청과 확인 읽기를 받는다. 실패한 장비는 그 뒤 T2까지 기다려 `unknown`으로 끝난다. 앞 회차에서 끝 상태를 얻은 역할은 재시작 회차에서 다시 읽지 않는다(끝 상태 줄은 채널마다 하나다).
-- **확인 읽기가 읽지 않는 해제(FR-FNA-7, 17.14절).** 안전 위치가 있는 역할이 그 위치의 동작과 다른 `released_by` 동작으로 놓는 보유를 끝 안전화에 지니거나, 실행 중에 그런 해제가 `done`으로 끝났으면(그 뒤 다시 energize하지 않았다), 그 채널의 끝 상태는 위치의 확인 읽기와 해제 몫(안전 답의 지령, 5.7절 표의 "쓸 수 없음" 행) 가운데 약한 쪽이다. `failed`는 `failed`로 남는다. 위치가 확인되어도 해제 몫은 지령됨이므로 끝 상태는 `commanded`이고 확인됨이 아니다.
+- **확인 읽기가 읽지 않는 해제(FR-FNA-7, 17.14절).** 안전 위치가 있는 역할이 그 위치의 동작과 다른 `released_by` 동작으로 놓는 보유를 끝 안전화에 지니거나, 실행 중에 그런 해제가 `done`으로 끝났으면(그 뒤 다시 energize하지 않았다), 그 채널의 끝 상태는 위치의 확인 읽기와 해제 몫(안전 답의 지령, 5.7절 표의 "쓸 수 없음" 행) 가운데 약한 쪽이다. `failed`는 `failed`로 남는다. 위치가 확인되어도 해제 몫은 지령됨이므로 끝 상태는 `commanded`이고 확인됨이 아니다. 뒤에 넓힘(계약 변경 P3-C2A, ADR 0075): 장비에 사는 세션의 `stopped_by` 동작 항목이 그 채널의 저장 계획에 있을 때도 같은 규칙이고, 「안전 답의 지령」은 엔진이 그 채널의 원소들을 접은 `commanded`다(아래 「P3-C2A」).
 - **엔진 글(FR-FNA-28의 엔진 몫).** `safe_order_interleaved`의 `subject`와 무인 허가의 `pack_not_allowed` 자세한 것은 기록에 남는 글이다. 엔진의 다른 자세한 것처럼 영어로 쓰고, 화면 언어로 옮기는 것은 철자(`kind`)를 보이는 쪽이다. `safe_order_incomplete`의 `subject`는 `hbs_cli` 시험이 한국어 글을 박아 두어 이 꾸러미에서 바꾸지 않았다(보고의 요청).
 - **사람의 정지(FR-FNA-2, FR-FNA-3, D-1).** 이 꾸러미에서 고치지 않았다(FX-STOP이 고쳤다, 아래 절). 정지의 사실을 싣는 새 기록 줄과 기록 판 올림은 `hbs_wire`의 쓰기·읽기와 판 고정 시험을 바꿔야 하고, 그 크레이트는 이 꾸러미의 범위 밖이다. 17.12절의 "가짜 제어 상실 사건을 만들지 않는다"와 17.11절의 "새 EventBody를 엔진에 정의하지 않는다"는 그 계약 변경 때 함께 바꾼다.
 - **시험.** `tests/stage_three/fx_eng1.rs`(시뮬레이션과 연습 세션), `tests/stage_three/control.rs`의 safe order 두 시험, `tests/stage_three/arming.rs`의 0 기한 사례.
@@ -1848,7 +1848,7 @@ pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> R
 | 엔진 충돌, 호스트 프로세스의 끝 | 어댑터가 stdin EOF로 저장 계획을 실행한다: 세션 항목이 먼저다(`hbs_adapter.md`의 「P3-C2」) |
 | 어댑터 멈춤·죽음, 연결 상실 | 그 연결의 `running`인 세션은 모두 `unknown`이다(`resource` 줄 `ended`, 결과 `unknown`, `detail.kind` `port_lost`). `resides = "adapter"`인 세션은 어댑터와 함께 끝났지만 엔진은 그것을 보지 못했으므로 `stopped`로 적지 않는다. 사다리가 탄다(17.9절): 안전 전용 재시작에 저장 계획이 다시 가고 `device.safe`가 `stopped_by` 동작을 보낸다 |
 | 장치를 다시 잡음(USB) | 그 장치의 세션은 `unknown`(`detail.kind` `adapter_restarted`) |
-| 세션 사건의 빈 번호 | 그 세션은 `unknown`(`detail.kind` `event_gap`) |
+| 세션 사건의 빈 번호(뒤에 고침, `hbs_link.md`의 「P3-C2A」: 한 세션의 사건은 하나이고 `seq`가 1이 아닌 사건이 이 줄이다) | 그 세션은 `unknown`(`detail.kind` `event_gap`) |
 
 - **`unknown`은 남는다.** 엔진은 `unknown`인 세션을 `stopped`나 `finished`로 바꾸지 않는다. 바꾸는 것은 그 세션에 대한 어댑터의 다음 답(정지, 안전의 `sessions`)뿐이다.
 - **세션의 끝(수정 회차 1, 판정 J206의 F2).** 세션은 채널이 아니므로 `end_state` 줄을 만들지 않는다. 대신 접기가 기록의 세션 줄과 `safe` 줄의 `sessions`에서 실행의 「세션 끝」 행을 짓는다(`hbs_record.md`의 「기록 판 7」의 「세션 끝」): 실행이 보고 `done`으로 받은 정지로 끝나지 않은 세션마다 그 이름과 끝 상태(`commanded`, `failed`, `unknown`)이고, 채널의 끝 상태처럼 종료 코드에 든다. `confirmed`는 없다: 엔진에는 세션이 멈춘 것을 스스로 확인할 읽기가 없고 어댑터의 `stopped`는 어댑터의 말이다(HB-17). 그래서 엔진이 쓰는 줄은 그대로다: `safe` 줄의 `sessions`(받은 `reason`까지), 그리고 연결이 끝난 세션의 `ended` 줄이다.
@@ -1964,3 +1964,12 @@ pub enum StopCause { Failure, Error }                                           
   - 민감한 읽기의 `let`은 엔진이 아직 돌리지 않는다(`fit.rs`의 `NOT_IN_THIS_STAGE`): `Sensitive`는 단위 시험(`a_slot_is_its_names_state_and_a_sensitive_one_gives_no_value`)만 본다.
 - **읽는 일은 실행을 바꾸지 않는다.** 이름과 까닭은 `Engine::inspection`이 쥔 상태에서 짓는다. 호출, 읽기, 기록 줄, 안전 계획을 만들지 않는다. 장부는 효과를 바꾸지 않고 본다.
 - **시험.** `tests/names`(손 계획, 쌍둥이): 둘째 회차의 `let` 앞 중단점에서 그 `let`이 `Empty`이고 반복 변수는 둘째 회차의 값, 그 줄을 넘으면 이번 회차의 값(`a_loop_rounds_let_is_not_reached_until_it_runs_in_that_round`, 수정 회차 1; 실제 엔진은 `hbs_cli`의 `fx_live::a_second_rounds_let_is_not_reached_before_it_runs_in_that_round`). 중단점의 이름(파일 준비의 `let`, 테스트의 `let`, 반복 변수와 그 복사, 닿지 않은 `let`, 다른 테스트의 이름 없음)과 실패의 까닭·판정 줄(기록의 줄과 같음)·계속한 뒤의 없음, 읽기가 실패한 `let`의 `Missing(Errored)`와 판정 줄 없는 `Error`, 상한을 넘은 이름의 수. `inspect.rs`의 단위 시험: 슬롯 상태와 민감, 장부의 차례와 상한.
+
+## P3-C2A · 안전의 답의 접기와 끝 상태 (계약 변경 P3-C2A, ADR 0075)
+
+[ADR 0075](../adr/0075-session-stop-safety.md)의 엔진 몫이고 「P3-C2」와 FR-FNA-7(「FX-ENG1」)을 넓힌다. 계약만 있고 구현은 엔진 조각이다(별도 검토: 안전).
+
+- **접기.** `SafeResult`와 `Safed`의 `channels`는 호스트가 저장한 계획에 대어 알아들은 답의 원소 그대로이고 한 채널을 여러 번 들 수 있다(`hbs_cli.md`의 SR3, SR4). 엔진은 답을 받는 자리 한 곳에서 한 채널의 원소들을 가장 나쁜 원소 하나로 접고(SR4의 차례), 그 뒤의 모든 판단(끝 상태, 통전 기록부의 정산, `end_state` 줄의 `reason`)은 접힌 결과만 쓴다. `safe` 줄은 받은 원소를 그대로 싣는다. 엔진은 원소의 수를 다시 보지 않는다: 같은 채널을 두 번 든 `Safed`를 받지 않는 지금의 검사는 엔진 조각에서 없어진다.
+- **끝 상태(5.7절의 표와 FR-FNA-7을 넓힌다).** 안전 요청이 실행한 계획이 그 채널에 안전 위치의 동작(`SafeFit::Reach`의 `verb`)이 아닌 동작 항목(놓는 동작, 장비에 사는 세션의 `stopped_by` 동작)을 지녔으면, 그 채널의 끝 상태는 5.7절 표의 결과와 그 표의 「쓸 수 없음」 행의 결과 가운데 약한 쪽이다(약한 차례는 `failed`, `unknown`, `commanded`, `confirmed`). 확인 읽기는 안전 위치만 읽기 때문이다. 그래서 그런 채널은 `confirmed`가 되지 않는다: 접힌 `commanded`가 참이면 `commanded`, 거짓이거나 답이 그 채널을 말하지 않았으면 `unknown`, 확인 읽기의 조건이 틀리면 `failed`다. `stopped_by`가 그 역할의 안전 위치의 동작이면 항목은 하나이고 지금 표 그대로다.
+- **세션의 호출과 안전 순서.** 엔진은 걸린 호출을 하나만 지니고(4.1절) 세션의 정지를 급한 멈춤으로 쓰지 않는다: 급한 멈춤은 안전 순서다. 안전 순서가 시작될 때 걸려 있던 세션 호출은 다른 호출처럼 취소를 청한다. `not_sent`로 온 시작(안전화가 앞질렀다, 또는 `session_budget`)은 「시작의 결과」 표의 「`not_sent`, 저장 뒤」 행이고, 안전 실행 뒤에 온 정지의 `done`은 그 세션이 받은 정지로 끝난 것이다(`hbs_adapter.md`의 SO4·SO6, `hbs_link.md`의 SE5).
+- **세션 사건.** 한 세션의 사건은 하나다. 계약 밖의 사건과 자리를 넘긴 상대는 연결 상실로 오고, 그 뒤는 「P3-C2」의 「어댑터 멈춤·죽음, 연결 상실」 행 그대로다(`hbs_link.md`의 「P3-C2A」).

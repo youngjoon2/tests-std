@@ -116,7 +116,7 @@ EOF 안전화는 자식이 쓴 바이트를 [RPC의 유한 stderr 수집](hbs_rp
 
 ## 벤치 장비의 여러 끝점
 
-열기 답의 각 끝점은 식별자, 선언에 맞는 타입, 채널, 능력 그룹, 정격을 각각 보존한다. 배선에서 쓰는 끝점이 빠졌거나 식별자가 겹치면 연결을 거부한다. 저장할 안전 계획은 각 항목의 끝점과 채널을 그대로 전달한다. 안전 응답의 등록 여부와 중복을 그 쌍으로 확인하며, 보고되지 않은 항목은 확인되지 않은 채로 남는다. 복구에서도 배선마다 같은 끝점의 채널·정격·그룹과 원래 신원을 검사한다.
+열기 답의 각 끝점은 식별자, 선언에 맞는 타입, 채널, 능력 그룹, 정격을 각각 보존한다. 배선에서 쓰는 끝점이 빠졌거나 식별자가 겹치면 연결을 거부한다. 저장할 안전 계획은 각 항목의 끝점과 채널을 그대로 전달한다. 안전 응답의 등록 여부와 중복을 그 쌍으로 확인하며, 보고되지 않은 항목은 확인되지 않은 채로 남는다. 뒤에 넓힘(계약 변경 P3-C2A, ADR 0075): 저장한 계획이 한 쌍에 동작 항목을 둘 이상 지니면 그 쌍을 항목 수만큼 든 응답을 받는다(`hbs_cli.md`의 「P3-C2A」). 복구에서도 배선마다 같은 끝점의 채널·정격·그룹과 원래 신원을 검사한다.
 
 ## 5단계 계약 39 · 코드 명령
 
@@ -182,12 +182,12 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 링크 몫이다. 몸은 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진의 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 호스트가 실행을 짜는 일은 [hbs_cli.md](hbs_cli.md)의 「P3-C2」다. 구현은 꾸러미 P3-N4이고 별도 검토를 받는다(안전).
 
 - **세션의 호출은 `CheckedCall`이다.** `EndpointHost`의 장비 호출 입구는 가드가 만든 `CheckedCall` 하나 그대로이고, 그 호출의 종류(`CallKind`의 세션 갈래, P3-N2)에 따라 `device.session_start`, `update`, `read`, `stop`을 쓴다. 날 묶음 E의 몸을 받는 입구는 두지 않는다(1절의 `compile_fail`과 같은 뜻). 안전 계획의 세션 항목은 지금의 `StoreSafePlan` 길로 간다.
-- **받기(3절에 더함).** `device.session_event`는 Normal로 받는 손실 없는 알림이고 받은 차례대로 엔진의 입력이 된다. 연결에 맞지 않는 사건(모르는 장치, 그 연결이 시작하지 않은 `session_id`, 빈 `seq`)은 알아듣지 못함이고 그 원문을 기록에 남긴다(그 세션은 엔진이 `unknown`으로 둔다).
+- **받기(3절에 더함).** `device.session_event`는 Normal로 받는 손실 없는 알림이고 받은 차례대로 엔진의 입력이 된다. 연결에 맞지 않는 사건(모르는 장치, 그 연결이 시작하지 않은 `session_id`, 빈 `seq`)은 알아듣지 못함이고 그 원문을 기록에 남긴다(그 세션은 엔진이 `unknown`으로 둔다). 뒤에 고침(계약 변경 P3-C2A): 아래 「P3-C2A」의 SE1~SE5.
 - **근거와 아티팩트의 대조.** 집계 읽기의 답에 `basis`가 없거나 구간이 뒤집혔으면, 선언 밖의 아티팩트 이름을 보고했으면, 세션의 시작·갱신·읽기 답이 `artifacts`를 지녔으면 그 답은 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 받는 쪽 규칙). 아티팩트의 잼은 호스트가 호출이 끝난 뒤 한다(`hbs_run_store.md`의 「P3-C2」): 링크는 답을 받은 순간을 그 호출의 끝으로 적고(잼에 든 시간을 호출의 구간에 넣지 않는다) 잰 결과를 답과 함께 엔진에 준다.
 - **비밀.** 벤치 연결에는 `secret` 인자의 값을 싣고, 시뮬레이터 연결에는 표지를 싣는다(`session::ArgSlot`). 링크가 남기는 어댑터의 `log`와 stderr 줄(`LOG_LINES_MAX`)은 줄마다 쓰기 전에 가린다(`hbs_wire::secret::redact`). 줄을 자르거나 수를 줄이는 것은 가린 뒤다(수정 회차 1, 판정 J206의 결정 12).
 - **코드 명령 팩의 프로세스(J199, 5단계 계약 39 절을 고친다).** 호스트는 실행의 계획이 부르는 코드 명령 팩마다 프로세스 하나를 실행을 시작할 때 띄우고 `initialize`를 마친다(`PackProcess`). 그 시작과 인사의 기한은 `PACK_START_DEADLINE_MS`(30,000 ms, 코드 상수)이고 띄운 순간부터 알아들은 `initialize` 답까지다. 명령 호출의 기한(`CALL_DEADLINE_MS`, 5,000 ms)은 `command.run`을 보낸 순간부터 센다: 프로세스의 시작이 그 안에 들지 않는다. 시작하지 못한 팩(띄우기 실패, 기한, 인사 실패)의 명령은 그 실행에서 「쓸 수 없음(이유)」이고 다시 띄우지 않는다. 프로세스는 실행의 끝(안전 순서 포함)에 닫는다. 팩마다 활성 명령이 하나인 규칙(`hbs_wire.md` 32절)은 그대로다.
   - **수의 근거.** 꾸러미 LOAD-10이 부하 아래(Idle, 부하 8)에서 잰 팩 프로세스의 시작은 가장 길게 5.3 s였다(`hbs_cli.md`의 「꾸러미 LOAD-10」). 30 s는 그 다섯 배 남짓이고, 실행마다 한 번이라 실행의 시간 판정에 들지 않는다. 그 밖의 측정 근거는 없다(ADR 0061에 적음).
-- **지금(P3-N3W).** 링크는 세션을 돌리지 않고, 코덱이 새로 읽는 멤버를 모르는 멤버였을 때와 같이 받는다. `sessions`가 든 `device.safe`의 답(`reply::safe_done`, `reply::session_safe`)과 `basis`나 `artifacts`가 든 `device.invoke`의 답(`reply::invoked`)은 통째로 알아듣지 못함이고 원문이 남는다. 적합성도 그런 답을 실패로 본다. `artifacts`가 든 `command.run`의 답은 알아듣지 못함이고, 표지 인자가 든 콜백은 `invalid_body`로 거절한다. 세션 항목이 든 계획(`ControlRequest::SafePlan`)은 보내지 않는다(`LinkErrorKind::Protocol`): 그 계획을 실행한 `device.safe`의 답을 이 링크가 읽지 못한다. `device.session_event`의 받는 분류는 아직 `Lossy`이고 `Received::Other`다(위 「받기」의 Normal은 P3-N4). 시험: `tests/bundle_e`, `command.rs`·`command/process.rs`·`conformance/observations.rs`의 단위 시험.
+- **지금(P3-N3W).** 링크는 세션을 돌리지 않고, 코덱이 새로 읽는 멤버를 모르는 멤버였을 때와 같이 받는다. `sessions`가 든 `device.safe`의 답(`reply::safe_done`, `reply::session_safe`)과 `basis`나 `artifacts`가 든 `device.invoke`의 답(`reply::invoked`)은 통째로 알아듣지 못함이고 원문이 남는다. 적합성도 그런 답을 실패로 본다. `artifacts`가 든 `command.run`의 답은 알아듣지 못함이고, 표지 인자가 든 콜백은 `invalid_body`로 거절한다. 세션 항목이 든 계획(`ControlRequest::SafePlan`)은 보내지 않는다(`LinkErrorKind::Protocol`): 그 계획을 실행한 `device.safe`의 답을 이 링크가 읽지 못한다. `device.session_event`의 받는 분류는 아직 `Lossy`이고 `Received::Other`다(위 「받기」의 Normal은 P3-N4). 세션의 시작을 보내게 하는 변경이 같은 변경에서 바꾼다(아래 「P3-C2A」의 SE1). 시험: `tests/bundle_e`, `command.rs`·`command/process.rs`·`conformance/observations.rs`의 단위 시험.
 - **시험(P3-N4).** 재생 상대로: 세션의 시작이 저장 계획의 답 뒤에만 나감(엔진 효과의 차례), 세션 사건의 받기와 빈 `seq`의 알아듣지 못함, 근거·아티팩트 대조의 알아듣지 못함, 비밀의 값이 시뮬레이터 연결과 일지에 없음, 팩 프로세스가 첫 명령 전에 시작하고 그 시작이 호출 기한에 들지 않음(시작이 느린 상대로), 시작하지 못한 팩의 명령이 「쓸 수 없음」. 이 꾸러미(P3-C2)의 시험은 `tests/surface`의 `a_pack_process_starts_under_its_own_bound`(상수의 값과 그것이 호출 기한보다 큼)다.
 
 ## 계약 변경 UXR-C4 · 앱의 적합성 시험은 같은 러너다 (ADR 0072의 결정 4)
@@ -216,3 +216,18 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 - **마지막 글.** `finish`는 어느 답에서나 그때까지 받은 사건을 한 묶음까지 말한다(앞과 같다). 그것이 전부인 것은 `Exited`일 때다. `Ended::stderr`도 `Exited`가 아니면 그때까지 읽은 마지막 1024바이트다.
 - **적합성.** 러너(`conformance`)와 코드 명령의 시험(`PackProcess::finish_test`)은 앞처럼 `Exited`만 깨끗한 끝으로 받는다. 거두기(`reap_within`)의 답으로 짓는 실패의 글은 `Reaped::said`라 끝난 프로세스를 실행 중이라고 하지 않는다. 이름 붙은 한계: 러너는 거두기 앞에서 연결의 끝 사건을 기다리고, 그 사건은 Job 정리와 파이프의 끝 뒤에 온다. 그래서 드라이버는 끝났으나 Job에 구성원이 남은 때에는 거두기에 닿지 않고 EOF 뒤 종료의 기한이 지났다는 글이 나오며, 정리도 한도를 넘기면 끝난 드라이버에도 한도 안에 끝나지 않았다는 글이 붙는다(SIM-REAP의 검토 F3. 이 꾸러미 앞부터 그렇다).
 - **시험의 자리(`fixtures` 기능).** `Link::stamp`, `Link::exited(limit)`, `EndpointHost::exited(endpoint, limit)`: 프로세스의 신원과, 그 프로세스 자신의 종료를 한도 안에 보았는지. 쓰는 시험은 `hbs_cli.md`의 「꾸러미 SIM-REAP」에 있다.
+
+## P3-C2A · 세션 사건의 받기, 안전의 답과 보내는 차례 (계약 변경 P3-C2A, ADR 0075)
+
+[ADR 0075](../adr/0075-session-stop-safety.md)의 링크 몫이고 세션 사건의 규칙(SE)의 주인은 이 절이다. 계약만 있고 구현은 어댑터와 링크의 조각이다(별도 검토: 안전).
+
+- **안전의 답.** 링크는 장치마다 그 프로세스에 보낸 `device.safe_plan`과 그 결과를 지니고, `reply::safe_done`과 `reply::session_safe`가 `hbs_cli.md`의 「P3-C2A」(SR2~SR4)로 읽는다. 안전 전용 재시작이 새 프로세스로 라우팅하면 그 장치의 판을 비운다. 적합성 실행기의 읽기는 바뀌지 않는다(세션이 든 벡터는 P3-C3).
+- **보내는 차례.** 세션 요청은 지금처럼 Normal 칸이고 링크는 정지를 앞세워 쓰지 않는다: 앞세우는 것은 어댑터가 받은 뒤의 차례다(`hbs_adapter.md`의 「P3-C2A」의 SO2). 호스트는 한 세션의 요청을 그 앞 요청의 답 뒤에 보낸다.
+- **세션 사건(SE).** 세션 사건은 유한하고, 상한을 지킨 상대의 사건은 잃지도 넘치지도 않는다.
+  - **SE1(상한과 받는 칸).** 한 세션은 사건을 많아야 하나 낸다: 요청 없이 `running`을 떠난 그 한 번(`finished`, `failed`, `unknown`)이고 `seq`는 1이다. 사건을 낸 세션, 답이 끝난 상태를 말한 세션, 시작의 답 전인 세션은 내지 않는다. 링크는 `device.session_event`를 `hbs_rpc`의 자리를 세는 칸으로 받는다(`hbs_rpc.md`의 「P3-C2A」). 자리는 `SESSION_EVENT_BUDGET` = 64(코드 상수)이고 받는 큐의 16칸 밖이라 스트림, `log`, stderr가 쓰지 못한다. `Lossy`로 받는 길은 없다: 세션의 시작을 쓰게 하는 변경이 같은 변경에서 분류를 바꾼다.
+  - **SE2(버리지 않는다).** 받은 사건은 수의 상한으로 자르지 않고 받은 차례대로 엔진에 준다.
+  - **SE3(사건을 기다리는 세션).** 링크는 연결마다 사건을 아직 낼 수 있는 세션을 센다: 시작을 썼고, 끝난 것으로 알지 못하고(답이 말한 끝난 상태, 서지 않은 시작, 닫은 장치), 사건을 받지 않은 세션이다. 그 세션의 사건(`seq` 1, 아는 상태 철자)은 그 세션의 사건이다. `seq`가 1이 아니거나 상태 철자나 멤버를 모르면 「P3-C2」대로 그 세션만 `unknown`이고(`event_gap`, `not_understood`) 연결은 이어진다.
+  - **SE4(계약 밖의 사건).** 사건을 기다리는 세션의 것이 아닌 사건(둘째 사건, 답으로 끝났거나 시작의 답 전이거나 시작하지 않은 세션의 사건, 읽히지 않는 몸)은 쓸 수 없는 `device.event`처럼 그 연결을 잃게 한다: 포트를 잃은 이유 `not_understood`와 받은 `params`의 글이다(`hbs_cli.md` 21.3절, 21.6절). 자리를 넘겨 온 사건은 여느 손실 없는 메시지의 규칙으로 가고 16칸도 차 있으면 지금처럼 `QueueFull`이다. 연결이 끝나면 그 연결의 끝나지 않은 세션은 모두 `unknown`이다(`hbs_engine.md`의 「P3-C2」).
+  - **SE5(자리의 수).** SE3의 세션이 `SESSION_EVENT_BUDGET`이면 그 연결의 새 `device.session_start`를 쓰지 않는다: 결과 `NotSent`, 자세한 것 `{kind: session_budget}`(구독의 `stream_budget`과 같은 꼴). 그래서 날아올 수 있는 세션 사건은 언제나 자리의 수 이하이고, 같은 입력의 시뮬레이션이 호스트가 받아 내는 속도에 따라 달리 끝나지 않는다. 수 64에는 측정 근거가 없다(ADR 0075).
+  - **보내는 쪽.** 어댑터 런타임과 시뮬레이터 호스트도 세션 사건 때문에 제 보내는 큐를 넘치게 하지 않는다: 세션마다 사건 하나의 자리를 지니고 앞의 쓰기가 끝난 뒤 쓴다.
+- **손 사례.** `fixtures/s15/bundle_e/session-events.cases`(사례 열다섯)와 `safe-reply.cases`(주인 `hbs_cli.md`). 이 꾸러미는 시험을 더하지 않았다. 구현 조각이 재생 상대로 옮기고, 꾸러미 P3-N3W의 `tests/bundle_e`가 `Lossy`를 고정한 시험은 그 변경에서 함께 바뀐다.
