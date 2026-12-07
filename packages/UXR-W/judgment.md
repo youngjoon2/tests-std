@@ -164,3 +164,7 @@
 - 요청: 1 새 낱말은 UXR-DOC2. 2 장면 도구의 PC 저장소 자리 확인은 UXR-TAIL. 3 `hbs_cli` `fx_simmon::the_record_of_a_monitored_run_is_the_record_without_the_monitor` 흔들림을 LOAD 무리 후보로.
 
 - UXR-W3I 별도 검토(0e803a6f): PASS, 경미 둘(F1 세션이 끝나는 중의 목록 열기가 까닭 없이 「알 수 없음」, F2 키 없는 거두기 시험이 이름에만 기댐)은 UXR-TAIL. 계약 쪽: `hbs_station.md`의 두 자리 글은 UXR-DOC2가 하나로.
+
+## UXR-W3J (2026-12-07)
+
+- 끝 cf5ae134. 정책 파일(wire-fields·keys)을 바꿈 → 병합 뒤 새 gate. `stopped_by`를 `wire-keys.txt`에 둔 것 받아들임. 요청 1(앞 회차의 `let` 값이 지금 값처럼 보임): 정직성 결함으로 수정 회차 1(`fix.md`: 그 회차에서 돈 `let`의 값만, 아니면 「아직 닿지 않음」). 2 순서 기대 결정 줄은 이름 붙은 한계. 3 이름 구역의 화면 일은 UXR-TAIL. 4 민감 표지는 P3-C4 뒤. 수정 뒤 엔진 렌즈의 별도 검토.
