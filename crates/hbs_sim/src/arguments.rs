@@ -102,7 +102,7 @@ fn not_of_type(arg: &Name) -> LocalizedText {
     )
 }
 
-/// Why the arguments of a start are refused by the ranges their parameters declare, or `None`
+/// Why the arguments of a start or an update are refused by the ranges their parameters declare, or `None`
 /// when each is inside its own (`hbs_sim.md`, "P3-C1"). The ends belong to a range. Values are
 /// compared by number; a value that has no order with an end is not inside.
 pub(crate) fn range_refusal(
@@ -132,8 +132,8 @@ pub(crate) fn range_refusal(
 
 /// Why the arguments of an update of a session are refused, or `None` when they are taken
 /// (`hbs_sim.md`, "P3-C1"): every argument is one the session updates, given once, with a value
-/// of its type. What an update of the time a session lasts does to its end is not declared
-/// anywhere, so the twin does not take one rather than go on to the old end.
+/// of its type ([`range_refusal`] holds the ranges), and not the time the session lasts: an update
+/// has no meaning for the end, and one taken that left the old end would be answered falsely.
 pub(crate) fn update_refusal(
     entry: &SessionSetup,
     args: &[(Name, Value)],

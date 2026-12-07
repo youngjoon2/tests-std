@@ -227,11 +227,9 @@ proptest! {
     ) {
         let mut world = two_of(&device_bus());
         for (wait, call) in &calls {
-            let before = world.clone();
-            // An update may make the period so short that the advance is refused.
-            if world.advance(Nanos(world.now().0 + wait)).is_err() {
-                prop_assert_eq!(&world, &before);
-            }
+            // No start and no update takes a period below its range, so every advance is taken.
+            let to = Nanos(world.now().0 + wait);
+            prop_assert_eq!(world.advance(to), Ok(to));
             let before = world.clone();
             let answer = run(&mut world, call);
             if refused(&answer) || matches!(call, Call::Read(_)) {

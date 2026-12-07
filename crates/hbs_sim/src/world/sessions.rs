@@ -87,7 +87,8 @@ impl World {
     }
 
     /// Changes the arguments `args` of a running session: each an argument the session updates,
-    /// of its type; otherwise `Rejected`, and nothing changed. The ticks from the next one on
+    /// of its type and inside its declared range; when one is not, `Rejected`, and none of them
+    /// changed. The ticks from the next one on
     /// use them. Another period moves the next tick to the last tick (the start before the
     /// first) plus that period, or, when that is not after now, to now plus it.
     pub fn session_update(
@@ -107,6 +108,9 @@ impl World {
         };
         let (_, entry) = setup.session_of(running)?;
         if let Some(detail) = update_refusal(entry, args) {
+            return Ok(TwinSessionReply::Rejected { detail });
+        }
+        if let Some(detail) = range_refusal(&entry.declared.params, args)? {
             return Ok(TwinSessionReply::Rejected { detail });
         }
         let mut changed = running.clone();

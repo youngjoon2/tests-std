@@ -570,7 +570,8 @@ fn the_same_period_moves_no_tick() {
 }
 
 /// An update that names an argument the session does not update, or whose arguments do not fit,
-/// changes nothing, also not by the arguments that fit. Catches the arguments taken one by one.
+/// changes nothing, also not by the arguments that fit: in name, in type and in range. Catches the
+/// arguments taken one by one.
 #[test]
 fn an_update_that_does_not_fit_changes_nothing() {
     let mut world = bus();
@@ -584,6 +585,8 @@ fn an_update_that_does_not_fit_changes_nothing() {
         vec![data(), data()],
         vec![data(), ("period", int(1))],
         vec![data(), ("period", millis(0))],
+        vec![data(), ("period", amount(999, 0, "us"))],
+        vec![("period", millis(10_001)), data()],
     ] {
         refused(&mut world, |world| update(world, handle, &args));
     }
@@ -592,8 +595,37 @@ fn an_update_that_does_not_fit_changes_nothing() {
     assert_eq!(field(&events[0], "data"), Some(bytes(&[1])));
 }
 
-/// What an update of the time a session lasts does to its end is in no contract, so the twin
-/// refuses it and the session ends when it said; another argument of such a session is updated.
+/// An update is held to the declared range as a start is, so the simulation is no laxer than the
+/// guard of a bench: a value outside is refused and the old period stands, and the ends of the
+/// range are inside. Catches a range only a start is held to, and an end taken as outside.
+#[test]
+fn an_update_is_held_to_the_declared_range() {
+    let mut world = bus();
+    let handle = started(&mut world, "bus", "periodic", &periodic(1, millis(10)));
+    for outside in [
+        amount(999, 0, "us"),
+        amount(1, 0, "ns"),
+        millis(10_001),
+        amount(1, 0, "h"),
+    ] {
+        refused(&mut world, |world| {
+            update(world, handle, &[("period", outside)])
+        });
+    }
+    advance(&mut world, 10 * MS);
+    assert_eq!(times(&mut world), [10 * MS], "the old period stands");
+    updated(&mut world, handle, &[("period", millis(1))]);
+    advance(&mut world, 12 * MS);
+    assert_eq!(times(&mut world), [11 * MS, 12 * MS]);
+    updated(&mut world, handle, &[("period", amount(10, 0, "s"))]);
+    assert_eq!(
+        world.next_event_time(Nanos(u64::MAX)),
+        Some(Nanos(10_012 * MS))
+    );
+}
+
+/// An update of the time a session lasts is refused, for it has no meaning for the end, and the
+/// session ends when it said; another argument of such a session is updated.
 /// Catches an update answered as taken that the end does not follow.
 #[test]
 fn an_update_of_the_time_a_session_lasts_is_refused() {
