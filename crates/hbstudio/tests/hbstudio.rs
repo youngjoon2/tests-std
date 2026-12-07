@@ -117,6 +117,8 @@ mod uxr_fin2;
 // Package UXR-W3K: the open record walk (ADR 0072 group K) and the explorer's and the run
 // markers' judgment as a value.
 mod uxr_w3k;
+// Package UXR-T1: the rows of a halt's cause and names.
+mod uxr_t1;
 // Package UXR-W3N: the review's and the conversation's flow of wave 3 (ADR 0072, group N).
 mod uxr_w3n;
 // Package UXR-W3H: the bench setup wizard through the assembly (ADR 0072 decision 1).

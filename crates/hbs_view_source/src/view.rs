@@ -176,11 +176,8 @@ pub struct SourceView {
     reported: Option<LineId>,
     /// Part 2: what the view holds of the analysis service; `None` without it.
     pub(crate) language: Option<Language>,
-    /// The context menu shown (`hbs_view_source.md`, "원문의 문맥 메뉴"): the generation it
-    /// was shown for and the offset it was asked at, whose line the structure item opens.
-    /// The context menu shown: its generation, its offset, and the line whose breakpoint its
-    /// [켜기] / [끄기] item turns on (`true`) or off (package UXR-W3M), when it has that item.
-    pub(crate) context: Option<(u64, usize, Option<MenuBreakpoint>)>,
+    /// The context menu shown (`hbs_view_source.md`, "원문의 문맥 메뉴").
+    pub(crate) context: Option<ContextShown>,
     /// The run marker menu shown: its generation and the test of its line (package UXR-TEST).
     pub(crate) marker_menu: Option<(u64, hbs_workspace::TestKey)>,
     /// The assembly's judgment of the run markers' actions (package UXR-TEST).
@@ -740,6 +737,13 @@ impl SourceView {
                 &editor,
                 |view: &mut Self, _, pressed: &hbs_ui::editor::RunMarkerPressed, cx| {
                     view.marker_pressed(pressed, cx);
+                },
+            ),
+            cx.subscribe(
+                &editor,
+                |view: &mut Self, _, menu: &hbs_ui::editor::GutterMenuRequest, cx| {
+                    view.marker_menu = None;
+                    view.gutter_menu(menu.generation, menu.row, cx);
                 },
             ),
             cx.subscribe_in(&documents, window, Self::on_document_event),
@@ -1875,40 +1879,73 @@ impl SourceView {
         let test = doc
             .as_ref()
             .is_some_and(|doc| hbs_workspace::kind_of(&doc.path) == hbs_workspace::FileKind::Test);
-        // The breakpoint of the menu's line, and whether the item turns it on.
-        let breakpoint = doc.as_ref().and_then(|doc| {
-            let line = menu_line(&doc.text, offset)?;
-            let set = documents.breakpoints(self.document)?;
-            set.contains(line).then(|| (line, !set.is_on(line)))
-        });
+        let breakpoint = doc
+            .as_ref()
+            .and_then(|doc| self.menu_breakpoint(menu_line(&doc.text, offset)?, cx));
         let editor = self.editor.read(cx);
         if generation != editor.generation() {
             return;
         }
         let mut items = editor.clipboard_items(cx);
-        if let Some((_, on)) = breakpoint {
-            let label = if on {
-                CONTEXT_BREAKPOINT_ON
-            } else {
-                CONTEXT_BREAKPOINT_OFF
-            };
-            items.push(ContextItem {
-                label: label.text(language).into(),
-                detail: None,
-                unavailable: None,
-            });
-        }
+        items.extend(breakpoint.map(|at| breakpoint_item(language, at)));
         items.push(ContextItem {
             label: CONTEXT_EDIT_STRUCTURE.text(language).into(),
             detail: None,
             unavailable: (!test).then(|| CONTEXT_NOT_A_TEST_FILE.text(language).into()),
         });
-        let shown = self.editor.update(cx, |editor, cx| {
+        let shown = ContextShown::Text {
+            generation,
+            offset,
+            breakpoint,
+        };
+        self.show_context(generation, offset, items, shown, cx);
+    }
+
+    /// The right button on a breakpoint's mark in the gutter (package UXR-T1, `ux.md` 7.2): the
+    /// menu of that line's breakpoint, the one item that turns it off or on. A mark on a line
+    /// that holds no breakpoint (where a moved one stops) opens the line's own menu, which has
+    /// no such item.
+    fn gutter_menu(&mut self, generation: u64, row: usize, cx: &mut Context<Self>) {
+        let doc = self.services.documents().read(cx).snapshot(self.document);
+        let line = doc.as_ref().and_then(|doc| doc.text.lines().get(row));
+        let Some((line, offset)) = line.map(|line| (line.id, line.range.start)) else {
+            return;
+        };
+        let Some(at) = self.menu_breakpoint(line, cx) else {
+            self.context_menu(generation, offset, cx);
+            return;
+        };
+        let item = breakpoint_item(self.appearance.read(cx).snapshot().language, at);
+        let shown = ContextShown::Breakpoint { generation, at };
+        self.show_context(generation, offset, vec![item], shown, cx);
+    }
+
+    /// The breakpoint of `line`, and whether a menu's item turns it on; `None` for a line
+    /// without one.
+    fn menu_breakpoint(&self, line: LineId, cx: &App) -> Option<MenuBreakpoint> {
+        let set = self
+            .services
+            .documents()
+            .read(cx)
+            .breakpoints(self.document)?;
+        set.contains(line).then(|| (line, !set.is_on(line)))
+    }
+
+    /// Shows `items` as the context menu at `offset`; `shown` is what accepting one does.
+    fn show_context(
+        &mut self,
+        generation: u64,
+        offset: usize,
+        items: Vec<ContextItem>,
+        shown: ContextShown,
+        cx: &mut Context<Self>,
+    ) {
+        let taken = self.editor.update(cx, |editor, cx| {
             editor.show_context_menu(generation, offset, items, cx)
         });
-        match shown {
+        match taken {
             Ok(true) => {
-                self.context = Some((generation, offset, breakpoint));
+                self.context = Some(shown);
                 // The context menu took the place of a completion or quick-fix menu.
                 if let Some(language) = &mut self.language {
                     language.menu = None;
@@ -1929,12 +1966,26 @@ impl SourceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((shown, offset, breakpoint)) = self.context.take() else {
+        let Some(shown) = self.context.take() else {
             return;
         };
-        if shown != generation {
-            return;
-        }
+        let (offset, breakpoint) = match shown {
+            ContextShown::Text {
+                generation: shown,
+                offset,
+                breakpoint,
+            } if shown == generation => (offset, breakpoint),
+            ContextShown::Breakpoint {
+                generation: shown,
+                at,
+            } if shown == generation => {
+                if index == 0 {
+                    self.set_menu_breakpoint(at, cx);
+                }
+                return;
+            }
+            _ => return,
+        };
         if let Some(&action) = CONTEXT_CLIPBOARD_ACTIONS.get(index) {
             let done = self
                 .editor
@@ -1944,17 +1995,10 @@ impl SourceView {
             }
             return;
         }
-        if let Some((line, on)) = breakpoint
+        if let Some(at) = breakpoint
             && index == CONTEXT_CLIPBOARD_ACTIONS.len()
         {
-            let id = self.document;
-            let done = self
-                .services
-                .documents()
-                .update(cx, |d, cx| d.set_breakpoint_enabled(id, line, on, cx));
-            if let Err(reason) = done {
-                self.notice(SourceNotice::Breakpoint(reason), cx);
-            }
+            self.set_menu_breakpoint(at, cx);
             return;
         }
         let Some(doc) = self.services.documents().read(cx).snapshot(self.document) else {
@@ -1964,6 +2008,18 @@ impl SourceView {
             return;
         }
         cx.emit(AuthorLine(menu_line(&doc.text, offset)));
+    }
+
+    /// Turns the breakpoint of a menu's item on or off in its place; a refusal is a notice.
+    fn set_menu_breakpoint(&mut self, (line, on): MenuBreakpoint, cx: &mut Context<Self>) {
+        let id = self.document;
+        let done = self
+            .services
+            .documents()
+            .update(cx, |d, cx| d.set_breakpoint_enabled(id, line, on, cx));
+        if let Err(reason) = done {
+            self.notice(SourceNotice::Breakpoint(reason), cx);
+        }
     }
 
     /// An accepted menu item: the completion item's patches, or the fix's, as one edit (9.5
@@ -2325,6 +2381,33 @@ fn matches<'a>(
 /// The line whose breakpoint the context menu's [켜기] / [끄기] item turns, and whether it turns
 /// it on (package UXR-W3M).
 pub(crate) type MenuBreakpoint = (LineId, bool);
+
+/// The context menu shown: what accepting one of its items does.
+pub(crate) enum ContextShown {
+    /// The text's menu, asked at `offset`, whose line the structure item opens, with the
+    /// breakpoint item when the line holds a breakpoint.
+    Text {
+        generation: u64,
+        offset: usize,
+        breakpoint: Option<MenuBreakpoint>,
+    },
+    /// The menu of a breakpoint's mark in the gutter (package UXR-T1): the breakpoint item.
+    Breakpoint { generation: u64, at: MenuBreakpoint },
+}
+
+/// The menu item that turns a breakpoint on or off.
+fn breakpoint_item(language: hbs_ui::UiLanguage, (_, on): MenuBreakpoint) -> ContextItem {
+    let label = if on {
+        CONTEXT_BREAKPOINT_ON
+    } else {
+        CONTEXT_BREAKPOINT_OFF
+    };
+    ContextItem {
+        label: label.text(language).into(),
+        detail: None,
+        unavailable: None,
+    }
+}
 
 /// The line at `offset` of `text`: the one whose range holds it, or the last line when `offset`
 /// is the end of a text without a final line break.

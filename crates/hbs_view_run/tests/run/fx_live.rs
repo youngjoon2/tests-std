@@ -19,7 +19,7 @@ use hbs_ui::{
 };
 
 /// A line of the hand run's test file (`example.hbt`, the digest of `hbs_runs::fixtures`).
-fn line(line: u32) -> StepRef {
+pub(super) fn line(line: u32) -> StepRef {
     StepRef {
         input: hbs_schema::fixtures::digest('a'),
         line,
@@ -119,7 +119,11 @@ fn inspection(source: Source) -> Inspection {
 }
 
 /// The hand halt of `hbs_runs::fixtures::paused_debug` with `inspection` and `state`.
-fn halted(bench: bool, state: DebugState, inspection: Option<Inspection>) -> RunsSnapshot {
+pub(super) fn halted(
+    bench: bool,
+    state: DebugState,
+    inspection: Option<Inspection>,
+) -> RunsSnapshot {
     let mut snapshot = fixtures::paused_debug(bench);
     let run = Arc::make_mut(snapshot.current.as_mut().unwrap());
     let debug = Arc::make_mut(run.debug.as_mut().unwrap());
@@ -130,7 +134,7 @@ fn halted(bench: bool, state: DebugState, inspection: Option<Inspection>) -> Run
 
 /// The station holding the run's monitor: a simulation run's by its engine session (1) and id
 /// (`example`), or the bench connection 7's, with one batch at 120 ns.
-fn station(source: Source) -> StationSnapshot {
+pub(super) fn station(source: Source) -> StationSnapshot {
     let session = if source == Source::Bench {
         MonitorSession::Bench(7)
     } else {
@@ -817,7 +821,7 @@ fn the_readings_columns_stay_put_when_a_value_grows(cx: &mut TestAppContext) {
 
 /// UXR-W3J: a halt's names of every state and what stopped a halt at a failure (one verdict line),
 /// by hand, for a start that asked for the values.
-fn named(source: Source) -> Inspection {
+pub(super) fn named(source: Source) -> Inspection {
     use hbs_runs::{BindingEntry, BindingKind, BindingState, MissingWhy, StopCause, StoppedBy};
     use hbs_runs::{StoppedVerdict, fixtures::spelled};
     let volts = |text: &str, unit: &str| {
@@ -927,7 +931,7 @@ fn the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them(cx: &mut TestA
         pick(korean),
         [
             "멈춘 까닭 · 실패 · example.hbt · 11줄",
-            "멈춘 까닭 · 실패 · 관측 0.120 A · 측정 · 시뮬레이션 · 가상 · 400 ns..400 ns · example.hbt · 11줄",
+            "멈춘 까닭 · 실패 · 기대 쓸 수 없음(실행한 바이트 없음) · 관측 0.120 A · 측정 · 시뮬레이션 · 가상 · 400 ns..400 ns · example.hbt · 11줄",
             "이름",
             "이름 · supply · let · 3.30 V · 측정 · 시뮬레이션 · example.hbt · 6줄",
             "이름 · channel · for each · 2 · 없음(계획이 적은 값) · 시뮬레이션 · example.hbt · 7줄",
@@ -945,7 +949,7 @@ fn the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them(cx: &mut TestA
         pick(english),
         [
             "Stopped by · Failed · example.hbt · line 11",
-            "Stopped by · Failed · observed 0.120 A · Measurement · Simulation · Virtual · 400 ns..400 ns · example.hbt · line 11",
+            "Stopped by · Failed · expected Unavailable (executed bytes unavailable) · observed 0.120 A · Measurement · Simulation · Virtual · 400 ns..400 ns · example.hbt · line 11",
             "Names",
             "Names · supply · let · 3.30 V · Measurement · Simulation · example.hbt · line 6",
             "Names · channel · for each · 2 · None (written in the plan) · Simulation · example.hbt · line 7",

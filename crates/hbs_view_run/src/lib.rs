@@ -428,8 +428,9 @@ mod person;
 pub use person::{PersonEndFrame, PersonFrame};
 mod end_facts;
 pub use end_facts::{END_FACTS_MAX, ended_unclean};
+mod inspect_rows;
 mod inspection;
-pub use inspection::INSPECTION_ROWS_MAX;
+pub use inspection::{INSPECTION_ROWS_MAX, InspectRow, InspectRowKind};
 mod launch;
 mod panel;
 mod replay;
@@ -485,6 +486,16 @@ fn input_name(request: &hbs_runs::RunRequest, digest: &hbs_schema::Digest) -> Op
         });
     let first = names.next()?;
     names.all(|n| n == first).then_some(first)
+}
+/// The one file of the run's input `digest`: the file a line of the run is gone to in. `None`
+/// when no input of the request has those bytes, or two files do.
+fn input_path(request: &hbs_runs::RunRequest, digest: &hbs_schema::Digest) -> Option<Arc<Path>> {
+    let mut paths = std::iter::once(&request.file)
+        .chain(request.inputs.iter())
+        .filter(|f| &f.digest == digest)
+        .map(|f| &f.path);
+    let first = paths.next()?;
+    paths.all(|p| p == first).then(|| first.clone())
 }
 /// Where a running line is: its file and its line (FR-UXB-26).
 fn line_place(
@@ -716,6 +727,9 @@ mod dimension_literals {
                 "ORIGIN_WIDTH",
                 "SOURCE_WIDTH",
                 "CLOCK_WIDTH",
+                // the columns of the tables of a halt's cause and names
+                "column.width",
+                "columns_width",
             ],
         );
         assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");

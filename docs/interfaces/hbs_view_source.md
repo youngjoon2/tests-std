@@ -919,3 +919,9 @@ impl SourceView { pub fn set_marker_judgments(&mut self, judgments: MarkerJudgme
 - **gutter.** 꺼 둔 중단점(`BreakpointTarget::Off`)의 줄은 빈 표식이다(`GutterMark::Unresolved`, `○`). 켜진 것의 채운 표식(`●`)과 모양이 다르고, 그 낱말 `중단점 꺼 둠`은 상태 표시줄 문서 묶음의 중단점 알림(`{n}줄 · 중단점 꺼 둠`)과 목록에 있다. 키트(`hbs_ui`)의 표식은 바꾸지 않았다: 꺼 둔 것만의 표식은 키트의 몫이다(보고의 「리드에게 요청」).
 - **문맥 메뉴.** 원문의 문맥 메뉴(오른쪽 단추, `Shift-F10`, 메뉴 키)는 그 줄에 중단점이 있을 때 클립보드 항목 넷 뒤, 구조 항목 앞에 `중단점 끄기` / `Disable breakpoint`(켜진 것), `중단점 켜기` / `Enable breakpoint`(꺼 둔 것)를 하나 더한다(`CONTEXT_BREAKPOINT_OFF`, `CONTEXT_BREAKPOINT_ON`). 고르면 `Documents::set_breakpoint_enabled`로 그 자리에서 켜고 끈다. 중단점이 없는 줄에는 그 항목이 없다. 키트의 gutter는 오른쪽 단추를 따로 받지 않아서, 표식의 문맥 메뉴는 그 줄에서 여는 이 메뉴다.
 - 시험: `hbstudio`의 `tests/fx_brk/w3m.rs`(`breakpoints_stay_through_a_closed_tab_and_a_restart`: 메뉴로 끄고 켜기, 중단점 없는 줄에 항목 없음, gutter의 빈 표식).
+
+## 꾸러미 UXR-T1: 중단점 표식의 모양, 메뉴, 툴팁 (`ux.md` 7.2)
+
+- **모양.** 꺼 둔 중단점의 줄은 `GutterMark::Off`(`○`)다(전에는 위치 잃음과 같은 `Unresolved`). 상태 낱말(`BreakpointTarget::reason_in`)이 있는 표식은 그 낱말이 툴팁이다(`DocumentEditor::set_mark_words`, 표식과 같은 세대에 준다).
+- **gutter의 메뉴.** 위젯의 `GutterMenuRequest`에 그 줄의 중단점만의 메뉴를 연다: `중단점 끄기`(켜진 것) 또는 `중단점 켜기`(꺼 둔 것) 하나. 고르면 캐럿이 어디 있든 그 줄의 중단점을 `Documents::set_breakpoint_enabled`로 바꾼다. 표식은 있으나 중단점이 없는 줄(옮겨진 중단점이 멈출 자리)은 원문의 문맥 메뉴이고 그 항목이 없다. 위 「꾸러미 UXR-W3M」의 원문 문맥 메뉴의 항목은 그대로다.
+- 시험: `hbstudio`의 `tests/fx_brk/w3m.rs`의 `the_gutter_marks_menu_turns_its_lines_breakpoint_off_and_on`.

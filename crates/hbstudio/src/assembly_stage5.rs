@@ -576,6 +576,7 @@ impl Assembly {
                     .collect(),
             };
             hbs_runs::debug::Replay::start_at_nodes(Arc::new(runnable), basis, &resolved.steps)
+                .map(|replay| (replay, resolved.lost))
                 .map_err(BreakpointError::Resolution)
         });
         self.runtime.replay_opening = true;
@@ -583,24 +584,26 @@ impl Assembly {
             let replay = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.runtime.replay_opening = false;
-                let started = replay
-                    .map_err(ReplayRefusal::Breakpoint)
-                    .and_then(|replay| {
-                        panel
-                            .update(cx, |panel, cx| {
-                                panel.start_replay(
-                                    hbs_view_run::ReplayStart {
-                                        document,
-                                        key,
-                                        replay,
-                                        files,
-                                        inputs,
-                                    },
-                                    cx,
-                                )
-                            })
-                            .map_err(ReplayRefusal::Panel)
-                    });
+                let started =
+                    replay
+                        .map_err(ReplayRefusal::Breakpoint)
+                        .and_then(|(replay, lost)| {
+                            panel
+                                .update(cx, |panel, cx| {
+                                    panel.start_replay(
+                                        hbs_view_run::ReplayStart {
+                                            document,
+                                            key,
+                                            replay,
+                                            files,
+                                            inputs,
+                                            lost,
+                                        },
+                                        cx,
+                                    )
+                                })
+                                .map_err(ReplayRefusal::Panel)
+                        });
                 done(this, started.map_err(StageFailure::Replay), cx);
             });
         })

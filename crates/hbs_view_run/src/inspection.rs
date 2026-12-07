@@ -10,13 +10,13 @@ use hbs_runs::{
     Inspection, Known, ManualCompletion, MissingWhy, ObserverEntry, ObserverMode, Phase, RunTarget,
     RunView, StopCause, StoppedBy, StoppedVerdict, TargetEntry,
 };
-use hbs_schema::{ClockName, Nanos};
+use hbs_schema::{ClockName, Nanos, StepRef};
 use hbs_station::{
     EvidenceValue, StationSnapshot,
     monitor::{MonitorOf, MonitorReading, MonitorSnapshot},
 };
 use hbs_ui::{UiLanguage, icons::Icon};
-use hbs_workspace::scenario_file::RegistrySnapshot;
+use hbs_workspace::{RunTexts, scenario_file::RegistrySnapshot};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// How many rows of each kind (held resources, targets, observers, role readings) the panel
@@ -68,7 +68,7 @@ fn level_of<'a>(levels: &Levels<'a>, r: &MonitorReading) -> Option<&'a EvidenceV
 
 /// The lines of the inspection of `run`'s halt, with their icons; empty while the run is not
 /// halted, has ended, or its start did not ask for the inspection. `registry` is the host's
-/// (`RunPanel::set_registry`).
+/// (`RunPanel::set_registry`); `texts` is the source the run ran, `None` while it is read.
 #[derive(Default)]
 pub(crate) struct InspectionView {
     pub lines: Arc<[(SharedString, Icon)]>,
@@ -79,8 +79,47 @@ pub(crate) struct InspectionView {
     /// UXR-W3J: how many of the first lines are the section `멈춘 까닭`, drawn at the top of the
     /// tab above the readings table.
     pub stop_rows: usize,
-    /// UXR-W3J: the tooltips of lines, by line: the head of the section `이름`.
-    pub tooltips: Vec<(usize, SharedString)>,
+    /// UXR-T1: the lines that are the table of the section `이름`, from its head; empty when the
+    /// section is one line (no names, or the engine reported none).
+    pub name_lines: std::ops::Range<usize>,
+    /// UXR-T1: the rows of the sections `멈춘 까닭` and `이름`, in their order.
+    pub rows: Arc<[InspectRow]>,
+    /// UXR-T1: what each section counts past its bound (`외 {n}개`).
+    pub more: InspectMore,
+}
+
+/// What the sections `멈춘 까닭` and `이름` count past their bounds (`외 {n}개`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InspectMore {
+    pub stop: Option<SharedString>,
+    pub names: Option<SharedString>,
+}
+
+/// Which row of a halt's inspection a row is ([`InspectRow`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InspectRowKind {
+    /// What stopped the halt: the cause and the line, one cell.
+    Stop,
+    /// A verdict line that made the stop: verdict and reason, expected, observed, origin,
+    /// source, clock with interval, line.
+    Verdict,
+    /// A name of the halt's place: name with kind, value, origin, source, line.
+    Name,
+}
+
+/// One row of the sections `멈춘 까닭` and `이름` of a halt (package UXR-T1, `ux.md` 7.2), made in
+/// [`crate::RunPanel::show`] from what the engine sent and, for the expected column, the source
+/// the run ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InspectRow {
+    pub kind: InspectRowKind,
+    /// The cells, by the columns of the row's kind. A name without a value has no origin: that
+    /// cell is empty and its value cell says why.
+    pub cells: Arc<[SharedString]>,
+    /// The whole row in one line: its tooltip, and what Ctrl+C copies.
+    pub text: SharedString,
+    /// The line of the row; `None` when the engine gave none.
+    pub step: Option<StepRef>,
 }
 
 pub(crate) fn lines(
@@ -88,6 +127,7 @@ pub(crate) fn lines(
     run: &RunView,
     station: &StationSnapshot,
     registry: Option<&RegistrySnapshot>,
+    texts: Option<&RunTexts>,
 ) -> InspectionView {
     let Some(debug) = run.debug.as_deref().filter(|_| run.phase != Phase::Ended) else {
         return InspectionView::default();
@@ -98,7 +138,8 @@ pub(crate) fn lines(
     };
     let levels = bench_levels(run, station, registry);
     let mut out = Vec::new();
-    stop_lines(lang, run, debug, inspection, &mut out);
+    let mut rows = Vec::new();
+    let stop_more = stop_lines(lang, run, debug, inspection, texts, &mut out, &mut rows);
     let stop_rows = out.len();
     held_lines(lang, run, inspection, &mut out);
     let first_target = out.len();
@@ -112,9 +153,15 @@ pub(crate) fn lines(
         .map(|(i, t)| (first_target + i, format!("{}.state", t.role).into()))
         .collect();
     observer_lines(lang, run, debug, inspection, &mut out);
-    let mut tooltips = Vec::new();
-    name_lines(lang, run, inspection, &mut out, &mut tooltips);
+    let first_name = out.len();
+    let tabled = rows.len();
+    let names_more = name_lines(lang, run, inspection, &mut out, &mut rows);
     let first_reading = out.len();
+    let name_lines = if rows.len() > tabled {
+        first_name..first_reading
+    } else {
+        0..0
+    };
     let readings = reading_lines(lang, run, debug, station, &levels, &mut out);
     InspectionView {
         lines: out.into(),
@@ -127,7 +174,12 @@ pub(crate) fn lines(
         .into(),
         unknown_targets,
         stop_rows,
-        tooltips,
+        name_lines,
+        rows: rows.into(),
+        more: InspectMore {
+            stop: stop_more,
+            names: names_more,
+        },
     }
 }
 
@@ -170,12 +222,14 @@ fn stop_lines(
     run: &RunView,
     debug: &DebugChanged,
     inspection: &Inspection,
+    texts: Option<&RunTexts>,
     out: &mut Vec<(SharedString, Icon)>,
-) {
+    rows: &mut Vec<InspectRow>,
+) -> Option<SharedString> {
     if debug.state != Known::Known(DebugState::AtFailure) || inspection.bindings.is_none() {
-        return;
+        return None;
     }
-    let head = lang.label("Stopped by", "멈춘 까닭");
+    let head = crate::inspect_rows::STOPPED_BY.text(lang);
     let unknown = hbs_schema::language::StatusWord::Unknown.label_with(lang.labels());
     let Some(stopped) = &inspection.stopped_by else {
         push(
@@ -187,46 +241,40 @@ fn stop_lines(
             ),
             Icon::Warning,
         );
-        return;
+        return None;
     };
-    push(
-        out,
-        stop_head(lang, run, head, unknown, stopped),
-        Icon::Error,
-    );
-    if stopped.verdicts.is_empty() && stopped.verdicts_omitted == 0 {
-        return;
+    let mut add = |row: InspectRow| {
+        push(out, format!("{head} · {}", row.text), Icon::Error);
+        rows.push(row);
+    };
+    add(stop_row(lang, run, unknown, stopped));
+    for verdict in stopped.verdicts.iter().take(INSPECTION_ROWS_MAX) {
+        add(verdict_row(lang, run, unknown, texts, verdict));
     }
     let past = u64::try_from(stopped.verdicts.len().saturating_sub(INSPECTION_ROWS_MAX))
         .unwrap_or(u64::MAX);
-    for verdict in stopped.verdicts.iter().take(INSPECTION_ROWS_MAX) {
-        push(
-            out,
-            format!(
-                "{head} · {}",
-                stopped_verdict_text(lang, run, unknown, verdict)
-            ),
-            Icon::Error,
-        );
-    }
-    let more = past.saturating_add(stopped.verdicts_omitted);
-    if more > 0 {
-        push(
-            out,
-            hbs_ui::ui_format!(lang, "{head} · {more} more", "{head} · 외 {more}개"),
-            Icon::Info,
-        );
-    }
+    push_more(
+        lang,
+        head,
+        past.saturating_add(stopped.verdicts_omitted),
+        out,
+    )
 }
 
-/// The first line of `멈춘 까닭`: the cause's verdict word and the line that stopped it.
-fn stop_head(
+/// `{head} · 외 {more}개` when there is more; the words without the head, for the section.
+fn push_more(
     lang: UiLanguage,
-    run: &RunView,
     head: &str,
-    unknown: &str,
-    stopped: &StoppedBy,
-) -> String {
+    more: u64,
+    out: &mut Vec<(SharedString, Icon)>,
+) -> Option<SharedString> {
+    let words = (more > 0).then(|| hbs_ui::ui_format!(lang, "{more} more", "외 {more}개"))?;
+    push(out, format!("{head} · {words}"), Icon::Info);
+    Some(words.into())
+}
+
+/// The first row of `멈춘 까닭`: the cause's verdict word and the line that stopped it.
+fn stop_row(lang: UiLanguage, run: &RunView, unknown: &str, stopped: &StoppedBy) -> InspectRow {
     let model = crate::model_language(lang);
     let cause = match &stopped.cause {
         Known::Known(StopCause::Failure) => {
@@ -241,7 +289,7 @@ fn stop_head(
         || hbs_ui::ui_format!(lang, "Line {unknown}", "줄 {unknown}"),
         |step| crate::line_place(lang, &run.request, step),
     );
-    let mut text = format!("{head} · {cause} · {place}");
+    let mut text = format!("{cause} · {place}");
     if stopped.verdicts.is_empty() && stopped.verdicts_omitted == 0 {
         text.push_str(" · ");
         text.push_str(lang.label(
@@ -249,17 +297,42 @@ fn stop_head(
             "세부는 결과의 그 줄에 있음",
         ));
     }
-    text
+    let text = SharedString::from(text);
+    InspectRow {
+        kind: InspectRowKind::Stop,
+        cells: Arc::from([text.clone()]),
+        text,
+        step: stopped.step.clone(),
+    }
 }
 
+/// The expected column of a verdict line: its source as the run read it, as the results' verdict
+/// row says it (`ux.md` 7 「판정 행과 실패 훑기」). The engine carries no compared value and none is
+/// computed. A text whose bytes are not the run's is not shown as the run's.
+fn expected_text(lang: UiLanguage, texts: Option<&RunTexts>, step: &StepRef) -> String {
+    let Some(texts) = texts else {
+        return lang.label("Searching", "찾는 중").to_owned();
+    };
+    match texts.line(step) {
+        Some(source) => source.to_owned(),
+        None => unavailable(lang, NO_BYTES.text(lang)),
+    }
+}
+
+/// Why a line's source as the run read it is not shown: the results' words of it.
+pub(crate) const NO_BYTES: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("executed bytes unavailable", "실행한 바이트 없음");
+
 /// One verdict line that stopped the halt, as the results' verdict row says it: its verdict and
-/// reason, the observed value, its origin, the run's source, its clock and interval, its line.
-fn stopped_verdict_text(
+/// reason, the source it expected, the observed value, its origin, the run's source, its clock
+/// and interval, its line.
+fn verdict_row(
     lang: UiLanguage,
     run: &RunView,
     unknown: &str,
+    texts: Option<&RunTexts>,
     v: &StoppedVerdict,
-) -> String {
+) -> InspectRow {
     let model = crate::model_language(lang);
     let verdict = match &v.verdict {
         Known::Known(kind) => hbs_schema::Verdict::from_parts(*kind, v.reason.as_deref())
@@ -269,6 +342,7 @@ fn stopped_verdict_text(
             ),
         Known::Unrecognized(raw) => unknown_word(lang, raw),
     };
+    let expected = expected_text(lang, texts, &v.step);
     let observed = v
         .value
         .as_ref()
@@ -291,13 +365,27 @@ fn stopped_verdict_text(
         (Some(clock), None) => crate::debug_controls::clock_text(lang, clock),
         _ => hbs_ui::ui_format!(lang, "Interval {unknown}", "구간 {unknown}"),
     };
-    hbs_ui::ui_format!(
+    let source = source_word(lang, run);
+    let place = crate::line_place(lang, &run.request, &v.step);
+    let text = hbs_ui::ui_format!(
         lang,
-        "{verdict} · observed {observed} · {origin} · {} · {time} · {}",
-        "{verdict} · 관측 {observed} · {origin} · {} · {time} · {}",
-        source_word(lang, run),
-        crate::line_place(lang, &run.request, &v.step)
-    )
+        "{verdict} · expected {expected} · observed {observed} · {origin} · {source} · {time} · {place}",
+        "{verdict} · 기대 {expected} · 관측 {observed} · {origin} · {source} · {time} · {place}"
+    );
+    InspectRow {
+        kind: InspectRowKind::Verdict,
+        cells: Arc::from([
+            verdict.into(),
+            expected.into(),
+            observed.into(),
+            origin.into(),
+            SharedString::from(source),
+            time.into(),
+            place.into(),
+        ]),
+        text: text.into(),
+        step: Some(v.step.clone()),
+    }
 }
 
 /// UXR-W3J (`ux.md` 7.2 「멈춘 자리의 이름」): the names of the halt's place as the engine sent
@@ -308,9 +396,9 @@ fn name_lines(
     run: &RunView,
     inspection: &Inspection,
     out: &mut Vec<(SharedString, Icon)>,
-    tooltips: &mut Vec<(usize, SharedString)>,
-) {
-    let head = lang.label("Names", "이름");
+    rows: &mut Vec<InspectRow>,
+) -> Option<SharedString> {
+    let head = crate::inspect_rows::NAMES.text(lang);
     let unknown = hbs_schema::language::StatusWord::Unknown.label_with(lang.labels());
     let Some((names, omitted)) = &inspection.bindings else {
         push(
@@ -322,45 +410,31 @@ fn name_lines(
             ),
             Icon::Warning,
         );
-        return;
+        return None;
     };
     if names.is_empty() && *omitted == 0 {
         push(out, lang.label("No names", "이름 없음").into(), Icon::Info);
-        return;
+        return None;
     }
-    tooltips.push((
-        out.len(),
-        lang.label(
-            "A name's value has no time. Its evidence interval and clock are on that let line of the results.",
-            "이름의 값에는 시각이 없다. 그 값의 증거 구간과 시계는 결과의 그 let 줄에 있다.",
-        )
-        .into(),
-    ));
     push(out, head.into(), Icon::Info);
     let past = u64::try_from(names.len().saturating_sub(NAME_ROWS_MAX)).unwrap_or(u64::MAX);
     for name in names.iter().take(NAME_ROWS_MAX) {
-        let (text, icon) = name_text(lang, run, unknown, name);
-        push(out, format!("{head} · {text}"), icon);
+        let (row, icon) = name_row(lang, run, unknown, name);
+        push(out, format!("{head} · {}", row.text), icon);
+        rows.push(row);
     }
-    let more = past.saturating_add(*omitted);
-    if more > 0 {
-        push(
-            out,
-            hbs_ui::ui_format!(lang, "{head} · {more} more", "{head} · 외 {more}개"),
-            Icon::Info,
-        );
-    }
+    push_more(lang, head, past.saturating_add(*omitted), out)
 }
 
 /// One name: `$` less name and kind, value or why there is none, origin, source, line. A name
 /// without a value says why in the availability words, never 0 or an empty text; a loop
 /// variable's origin is that the plan wrote it, not a measurement or a command.
-fn name_text(
+fn name_row(
     lang: UiLanguage,
     run: &RunView,
     unknown: &str,
     name: &BindingEntry,
-) -> (String, Icon) {
+) -> (InspectRow, Icon) {
     let kind = match &name.kind {
         // The script's keywords, the same in both languages.
         Known::Known(BindingKind::Let) => "let".to_owned(),
@@ -424,20 +498,36 @@ fn name_text(
         // A state without a value has no origin: its value words say why.
         (_, None) => String::new(),
     };
-    let origin = if origin.is_empty() {
-        String::new()
-    } else {
-        format!(" · {origin}")
+    // A computed value's cell is the origin's word; what it came from is in the row's text. An
+    // input that was not known stays in the cell.
+    let weak = name.computed_from.iter().flatten().any(|i| i.not_known);
+    let origin_cell = match (&name.kind, &name.origin) {
+        (Known::Known(BindingKind::Let), Some(Known::Known(origin))) if !weak => {
+            origin.word().label_with(lang.labels()).to_owned()
+        }
+        _ => origin.clone(),
     };
-    (
-        format!(
-            "{} · {kind} · {value}{origin} · {} · {}",
-            name.name,
-            source_word(lang, run),
-            crate::line_place(lang, &run.request, &name.step)
-        ),
-        icon,
-    )
+    let label = format!("{} · {kind}", name.name);
+    let source = source_word(lang, run);
+    let place = crate::line_place(lang, &run.request, &name.step);
+    let text = [&*label, &*value, &*origin, source, &*place]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let row = InspectRow {
+        kind: InspectRowKind::Name,
+        cells: Arc::from([
+            label.into(),
+            value.into(),
+            origin_cell.into(),
+            SharedString::from(source),
+            place.into(),
+        ]),
+        text: text.into(),
+        step: Some(name.step.clone()),
+    };
+    (row, icon)
 }
 
 fn push(out: &mut Vec<(SharedString, Icon)>, text: String, icon: Icon) {

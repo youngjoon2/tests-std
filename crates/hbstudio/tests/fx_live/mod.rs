@@ -249,7 +249,9 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
         "{lines:#?}"
     );
     assert!(
-        lines[1].starts_with("멈춘 까닭 · 실패 · 관측 0.25 A · 측정 · 시뮬레이션 · 가상 · "),
+        lines[1].starts_with(
+            "멈춘 까닭 · 실패 · 기대 expect main.current in 0.5 A .. 1 A · 관측 0.25 A · 측정 · 시뮬레이션 · 가상 · "
+        ),
         "{lines:#?}"
     );
     assert!(
