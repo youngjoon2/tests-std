@@ -5,18 +5,20 @@ hbs-transcript 1 control · package UXR-W3O: the pack manager on the exchanges o
 @EXCHANGE 8 2
 @EXCHANGE 9 3
 @EXCHANGE 10 4
-@EXCHANGE 11 5
-> {"id":"rpc:6","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
-< {"id":"rpc:6","jsonrpc":"2.0","result":@REPORT_0@}
-> {"id":"rpc:7","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
-< {"id":"rpc:7","jsonrpc":"2.0","result":@REPORT_1@}
+@EXCHANGE 10 5
+@EXCHANGE 9 6
+@EXCHANGE 11 7
 > {"id":"rpc:8","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
-< {"id":"rpc:8","jsonrpc":"2.0","result":@REPORT_2@}
+< {"id":"rpc:8","jsonrpc":"2.0","result":@REPORT_0@}
 > {"id":"rpc:9","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
-< {"id":"rpc:9","jsonrpc":"2.0","result":@REPORT_3@}
-> {"id":"rpc:10","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"enable","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project","expected":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"confirmation":"example.scpi_supply"}}
-< {"id":"rpc:10","jsonrpc":"2.0","result":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","place":"project","state":"enabled","inspection":{"license":"MIT","commands":[],"transports":[{"driver":"example.scpi_supply","transport":"tcp"}],"files":[],"digest_exclusions":[],"verification":[],"sandbox":false,"needs_interpreter":false},"grant":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"development":false}}}
+< {"id":"rpc:9","jsonrpc":"2.0","result":@REPORT_1@}
+> {"id":"rpc:10","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:10","jsonrpc":"2.0","result":@REPORT_2@}
 > {"id":"rpc:11","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
-< {"id":"rpc:11","jsonrpc":"2.0","result":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","place":"project","state":"enabled","inspection":{"license":"MIT","commands":[],"transports":[{"driver":"example.scpi_supply","transport":"tcp"}],"files":[],"digest_exclusions":[],"verification":[],"sandbox":false,"needs_interpreter":false},"grant":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"development":false}}}
+< {"id":"rpc:11","jsonrpc":"2.0","result":@REPORT_3@}
+> {"id":"rpc:12","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"enable","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project","expected":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"confirmation":"example.scpi_supply"}}
+< {"id":"rpc:12","jsonrpc":"2.0","result":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","place":"project","state":"enabled","inspection":{"license":"MIT","commands":[],"transports":[{"driver":"example.scpi_supply","transport":"tcp"}],"files":[],"digest_exclusions":[],"verification":[],"sandbox":false,"needs_interpreter":false},"grant":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"development":false}}}
+> {"id":"rpc:13","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"inspect","folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","project":"C:/example/project"}}
+< {"id":"rpc:13","jsonrpc":"2.0","result":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"folder":"C:/example/project/.hbstudio/packs/example.scpi_supply","place":"project","state":"enabled","inspection":{"license":"MIT","commands":[],"transports":[{"driver":"example.scpi_supply","transport":"tcp"}],"files":[],"digest_exclusions":[],"verification":[],"sandbox":false,"needs_interpreter":false},"grant":{"pin":{"id":"example.scpi_supply","version":"0.2.0","digest":"sha256:7777777777777777777777777777777777777777777777777777777777777777"},"development":false}}}
 > engine shutdown
-< {"id":"rpc:12","jsonrpc":"2.0","result":{}}
+< {"id":"rpc:14","jsonrpc":"2.0","result":{}}

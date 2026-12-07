@@ -790,6 +790,24 @@ fn act(
     // that same function). The files read above stay held while it runs, so what is tested is
     // what was shown.
     if op == Op::Test {
+        // The test starts the interpreter of the permission record, as `hbs pack test` does: a
+        // request that names another is refused, or the answer would show a run line that was
+        // not run (fix round 1, F3).
+        if needs_interpreter
+            && let Some(given) = action.interpreter.as_deref().map(Path::new)
+            && let Some(granted) = admission.and_then(|e| e.interpreter.as_deref())
+            && given != granted
+        {
+            return Err(bad(
+                path,
+                hbs_schema::human_text!(
+                    "the given interpreter differs from the permission record's · record {} · given {}",
+                    "준 인터프리터가 허용 기록과 다름 · 허용 기록 {} · 준 경로 {}",
+                    granted.display(),
+                    given.display()
+                ),
+            ));
+        }
         let pin = report.pin;
         let found = super::testing::collected(path, install, root)?;
         // The levels the test left in the PC store.

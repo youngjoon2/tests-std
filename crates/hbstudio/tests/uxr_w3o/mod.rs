@@ -21,10 +21,67 @@ const HAND: &str = include_str!("../../../../fixtures/s16/control/pack-flow.tran
 const LINES: &str = include_str!("../../../../fixtures/s16/control/pack-flow.lines");
 const PACK: &str = "example.scpi_supply";
 
+/// The scratch project with the template pack in its pack place, so that the pack manager's list
+/// has its row; the pack's folder.
+fn project(scratch: &ScratchApp) -> std::path::PathBuf {
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    scratch.write(
+        &scratch.project_path("hbstudio.toml"),
+        b"schema = 1\n\n[type]\nsupply = 1\n",
+    );
+    let folder = scratch.project_path(&format!(".hbstudio/packs/{PACK}"));
+    for (name, bytes) in [
+        (
+            "pack.toml",
+            include_bytes!("../../../../templates/scpi_supply/pack.toml").as_slice(),
+        ),
+        (
+            "supply.driver.toml",
+            include_bytes!("../../../../templates/scpi_supply/supply.driver.toml").as_slice(),
+        ),
+    ] {
+        scratch.write(&folder.join(name), bytes);
+    }
+    folder
+}
+fn places(scratch: &ScratchApp) -> PackPlaceInputs {
+    PackPlaceInputs::new(Arc::from(
+        hbs_workspace::fixtures::product_place().as_path(),
+    ))
+    .with_trust_root(StoreRoot::new(scratch.root().join("station")))
+}
+/// The project opened, and the pack's row chosen in the pack manager on screen.
+async fn choose_pack(h: &mut AppHarness, scratch: &ScratchApp) -> Entity<PacksPanel> {
+    h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
+        .unwrap();
+    h.settle();
+    let packs = h.read(|a, _| a.packs_panel().unwrap());
+    run_title(h, "팩: 관리자 열기");
+    packs
+        .condition::<PackConfirmation>(&h.cx, |p, _| {
+            form::rows(p).iter().any(|row| row.starts_with(PACK))
+        })
+        .await;
+    h.settle();
+    h.cx.update(|cx| packs.update(cx, |p, cx| form::select(p, PACK, cx)));
+    h.settle();
+    packs
+}
+/// Another folder left in the install dialog's field, as a person types or browses it there.
+fn type_other(h: &mut AppHarness, packs: &Entity<PacksPanel>, folder: &str) {
+    let mut main = h.main_window();
+    main.update(|w, cx| packs.update(cx, |p, cx| form::choose(p, folder, "", w, cx)));
+    drop(main);
+    h.settle();
+}
+fn inspect_chosen(h: &mut AppHarness, packs: &Entity<PacksPanel>) {
+    h.cx.update(|cx| packs.update(cx, form::inspect_chosen));
+}
+
 /// The peer's script: each `@EXCHANGE <hand id> <n>` is that request and answer of the hand
 /// transcript as this session's `rpc:<n>`, each `@REPORT_<i>@` the i-th taken report of the hand
-/// lines, and the example project is the scratch project.
-fn script(project: &Path) -> String {
+/// lines, and the example project and its pack are the scratch ones.
+fn script(project: &Path, pack: &Path) -> String {
     let taken: Vec<&str> = {
         let mut kind = "";
         LINES
@@ -66,10 +123,12 @@ fn script(project: &Path) -> String {
         }
     }
     // A path in the form of a JSON string's text.
+    let json = |path: &Path| path.display().to_string().replace('\\', "\\\\");
     out.replace(
-        "C:/example/project",
-        &project.display().to_string().replace('\\', "\\\\"),
+        &format!("C:/example/project/.hbstudio/packs/{PACK}"),
+        &json(pack),
     )
+    .replace("C:/example/project", &json(project))
 }
 
 fn overlay(h: &AppHarness) -> Option<String> {
@@ -137,7 +196,12 @@ async fn until_details(h: &mut AppHarness, packs: &Entity<PacksPanel>, line: &st
 ///   cause and the bytes sent and received; failures past the bound and an unknown verdict are
 ///   said as such.
 ///
-/// Catches an allow sent by the inspection's answer or without the question, changed files lost
+/// - All of it is the pack's chosen in the list, with another folder left in the install
+///   dialog's field (fix round 1, F1), and a test whose pack is no longer shown when its answer
+///   comes shows no result, only its message (F4).
+///
+/// Catches a request of the folder left in the dialog instead of the chosen pack's, a result
+/// drawn over another choice, an allow sent by the inspection's answer or without the question, changed files lost
 /// or drawn as "none" when unknown, a passed test without the fixed words, a failure that loses
 /// its bytes or its cause, and a request other than the hand transcript's.
 #[gpui::test]
@@ -155,11 +219,7 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
         return;
     }
     let scratch = ScratchApp::new("uxr-w3o-packs");
-    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
-    scratch.write(
-        &scratch.project_path("hbstudio.toml"),
-        b"schema = 1\n\n[type]\nsupply = 1\n",
-    );
+    let folder = project(&scratch);
     let install = scratch.root().join("install");
     let program = install.join("hbs.exe");
     fs::create_dir_all(&install).unwrap();
@@ -168,7 +228,7 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
         &program,
     )
     .unwrap();
-    let script = script(scratch.project_root());
+    let script = script(scratch.project_root(), &folder);
     fs::write(hbs_testkit::peer::script_path(&program), &script).unwrap();
     let expected: Vec<String> = script
         .lines()
@@ -176,37 +236,22 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
         .filter(|l| l.contains(hbs_station::ControlMethod::ManagePack.as_str()))
         .map(str::to_owned)
         .collect();
-    assert_eq!(expected.len(), 10);
-    let places = PackPlaceInputs::new(Arc::from(
-        hbs_workspace::fixtures::product_place().as_path(),
-    ))
-    .with_trust_root(StoreRoot::new(scratch.root().join("station")));
+    assert_eq!(expected.len(), 12);
     let inputs = scratch
         .inputs()
-        .with_pack_places(places)
+        .with_pack_places(places(&scratch))
         .with_engine(EnginePlace::new(program.clone()).unwrap());
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs).unwrap();
-    h.settle();
-    h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
-        .unwrap();
-    h.settle();
-    let packs = h.read(|a, _| a.packs_panel().unwrap());
-    run_title(&mut h, "팩: 관리자 열기");
     h.settle();
     const TEST: &str = "팩: 고른 팩의 적합성 시험";
     assert_eq!(
         crate::fx_ui3::palette::reason(&mut h, TEST).as_deref(),
         Some("쓸 수 없음(고른 팩 없음)")
     );
-    let folder = format!(
-        "{}/.hbstudio/packs/{PACK}",
-        scratch.project_root().display()
-    );
-    let mut main = h.main_window();
-    main.update(|w, cx| packs.update(cx, |p, cx| form::choose(p, &folder, "", w, cx)));
-    drop(main);
-    h.settle();
+    let packs = choose_pack(&mut h, &scratch).await;
+    // What the install dialog's field holds is no hindrance and no subject.
+    type_other(&mut h, &packs, "relative/other");
     assert!(pack_requests(&program).is_empty());
 
     // [Allow] with no inspection: the inspection goes, and nothing else by its answer.
@@ -294,8 +339,11 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
 
     // The same pack with a grant of before: what changed is unknown, never none.
     let unknown = "바뀐 파일 · 알 수 없음(이 허용 기록에 파일별 다이제스트 없음)";
-    h.cx.update(|cx| packs.update(cx, |p, cx| form::activate(p, PackOperation::Inspect, cx)));
+    let other = scratch.root().join("other").display().to_string();
+    type_other(&mut h, &packs, &other);
+    inspect_chosen(&mut h, &packs);
     until_details(&mut h, &packs, unknown).await;
+    assert_eq!(pack_requests(&program), expected[..2]);
     assert_eq!(
         group(&details(&h, &packs), "허용 뒤 바뀐 것", 2),
         [
@@ -326,9 +374,38 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
     assert!(painted(&mut main, NOT_REAL));
     drop(main);
 
+    // The pack no longer shown when the answer comes: its message, and no result drawn.
+    let mut main = h.main_window();
+    main.update(|w, cx| {
+        packs.update(cx, |p, cx| {
+            form::activate(p, PackOperation::Test, cx);
+            form::choose(p, &other, "", w, cx);
+            form::choose(p, "relative/other", "", w, cx);
+        })
+    });
+    drop(main);
+    let ended = format!("적합성 시험 · {PACK} 0.2.0 · 적합성 통과 · {NOT_REAL}");
+    packs
+        .condition::<PackConfirmation>(&h.cx, |p, cx| {
+            form::message(p, cx).is_some_and(|m| m.as_ref() == ended) && form::report(p).is_none()
+        })
+        .await;
+    h.settle();
+    assert_eq!(pack_requests(&program), expected[..4]);
+    assert!(h.read(|_, cx| form::report(packs.read(cx)).is_none()));
+    assert!(
+        details(&h, &packs).iter().all(|l| !l.contains("적합성")),
+        "{:?}",
+        details(&h, &packs)
+    );
+
+    // With no inspection shown the test of the chosen pack inspects it first, whatever the
+    // dialog's field holds.
+    type_other(&mut h, &packs, &other);
     // Failed: the fixed words, the vector, the step, the cause and the bytes, in both languages.
     run_title(&mut h, TEST);
     until_details(&mut h, &packs, "적합성 실패").await;
+    assert_eq!(pack_requests(&program), expected[..6]);
     assert_eq!(
         group(&details(&h, &packs), "적합성 시험", 5),
         [
@@ -395,7 +472,7 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
             vec![NOT_REAL.to_owned(), "이 버전이 모르는 값 partly".to_owned()],
         ),
     ] {
-        h.cx.update(|cx| packs.update(cx, |p, cx| form::activate(p, PackOperation::Inspect, cx)));
+        inspect_chosen(&mut h, &packs);
         until_details(&mut h, &packs, lines.last().unwrap()).await;
         assert_eq!(
             group(&details(&h, &packs), heading, lines.len()),
@@ -403,17 +480,21 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
             "{heading}"
         );
     }
-    assert_eq!(pack_requests(&program), expected[..8]);
+    assert_eq!(pack_requests(&program), expected[..10]);
 
     // Both confirmations: the allow goes, and the panel reads the allowed folder again.
+    let mut main = h.main_window();
+    main.update(|w, cx| packs.update(cx, |p, cx| form::identity(p, PACK, w, cx)));
+    drop(main);
+    h.settle();
     h.cx.update(|cx| packs.update(cx, |p, cx| form::activate(p, PackOperation::Enable, cx)));
     h.settle();
     assert!(overlay(&h).is_some(), "{}", message(&h, &packs));
-    assert_eq!(pack_requests(&program), expected[..8]);
+    assert_eq!(pack_requests(&program), expected[..10]);
     editor::press(&mut h, "right");
     editor::press(&mut h, "enter");
     packs
-        .condition::<PackConfirmation>(&h.cx, |_, _| pack_requests(&program).len() == 10)
+        .condition::<PackConfirmation>(&h.cx, |_, _| pack_requests(&program).len() == 12)
         .await;
     assert_eq!(pack_requests(&program), expected);
     let station = h.read(|a, _| a.models().station().unwrap().clone());
@@ -429,6 +510,37 @@ async fn a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says(
             matches!(s.snapshot().session, SessionState::Ended(_))
         })
         .await;
+    drop(h);
+    scratch.finish();
+}
+
+/// Fix round 1, F4: the pack manager learns of a run in progress from the runs model: the chosen
+/// pack's conformance test is off while one is and on again after it. Catches the assembly that
+/// no longer tells it (a test started beside a run).
+#[gpui::test]
+async fn a_run_in_progress_turns_the_conformance_test_off(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("uxr-w3o-run");
+    project(&scratch);
+    let inputs = scratch.inputs().with_pack_places(places(&scratch));
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    let _packs = choose_pack(&mut h, &scratch).await;
+    const TEST: &str = "팩: 고른 팩의 적합성 시험";
+    assert_eq!(crate::fx_ui3::palette::reason(&mut h, TEST), None);
+    let runs = h.read(|a, _| a.models().runs().unwrap().clone());
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, hbs_runs::fixtures::running(), cx)
+    });
+    h.settle();
+    assert_eq!(
+        crate::fx_ui3::palette::reason(&mut h, TEST).as_deref(),
+        Some("쓸 수 없음(다른 실행이 진행 중임)")
+    );
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, hbs_runs::fixtures::ended(), cx)
+    });
+    h.settle();
+    assert_eq!(crate::fx_ui3::palette::reason(&mut h, TEST), None);
     drop(h);
     scratch.finish();
 }

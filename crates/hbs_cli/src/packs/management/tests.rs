@@ -719,3 +719,113 @@ fn a_report_too_long_for_its_line_counts_the_failures_it_drops() {
     assert_eq!(found.failures_omitted, 3);
     fs::remove_dir_all(tmp).unwrap();
 }
+
+/// Fix round 1, F3: the conformance test starts the interpreter of the permission record, so a
+/// request that names another one is refused with both paths, in both languages, before anything
+/// runs; the recorded one, or none, goes on to the test's own checks (here a driver without an
+/// independent peer). Catches a test run with the recorded interpreter whose answer shows the
+/// typed one, and a refusal of the recorded path.
+#[test]
+fn a_conformance_test_refuses_another_interpreter_than_the_permitted() {
+    let tmp = hbs_testkit::scratch_dir("pack-test-interpreter");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let folder = tmp.join("user/example/1.0.0");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("pack.toml"),
+        format!(
+            "{}\n[[driver]]\nid = \"example.relay\"\nimplements = [\"relay@1\"]\ntransports = [\"tcp\"]\nidentify = \"none\"\nrun = {{ interpreter = \"python\", args = [\"adapter.py\"] }}\n",
+            pack_toml(&["pack.toml", "adapter.py"])
+        ),
+    )
+    .unwrap();
+    fs::write(folder.join("adapter.py"), b"# example\n").unwrap();
+    let seen = apply(&ask(&folder), &install, &root).unwrap();
+    assert!(seen.inspection.as_ref().unwrap().needs_interpreter);
+    let permitted = tmp.join("permitted.exe");
+    let other = tmp.join("other.exe");
+    MachineStore::open_writer(root.clone())
+        .unwrap()
+        .enable_pack(TrustEntry {
+            pack: hbs_schema::TypeName::new("example").unwrap(),
+            version: hbs_bench::Version {
+                major: 1,
+                minor: 0,
+                patch: 0,
+            },
+            place: PackPlace::User,
+            digest: Digest::new(&seen.pin.digest).unwrap(),
+            interpreter: Some(permitted.clone()),
+            development_folder: None,
+            listed_files: None,
+        })
+        .unwrap();
+    let test = |interpreter: Option<&Path>| {
+        let refused = apply(
+            &PackAction {
+                operation: Known::Known(Op::Test),
+                expected: Some(seen.pin.clone()),
+                interpreter: interpreter.map(|p| p.to_str().unwrap().into()),
+                ..ask(&folder)
+            },
+            &install,
+            &root,
+        )
+        .unwrap_err();
+        let CliError::Pack { detail, .. } = refused else {
+            panic!("not a pack refusal: {refused:?}")
+        };
+        detail
+    };
+    let refused = test(Some(&other));
+    for text in [&refused.english, &refused.korean] {
+        assert!(
+            text.contains(&permitted.display().to_string())
+                && text.contains(&other.display().to_string()),
+            "{text}"
+        );
+    }
+    assert!(
+        refused
+            .english
+            .starts_with("the given interpreter differs from the permission record's")
+            && refused
+                .korean
+                .starts_with("준 인터프리터가 허용 기록과 다름"),
+        "{refused:?}"
+    );
+    for same in [Some(permitted.as_path()), None] {
+        let refused = test(same);
+        assert!(
+            refused
+                .english
+                .contains("no independent conformance peer declared"),
+            "{refused:?}"
+        );
+    }
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+/// Fix round 1, F4: a grant keeps the digests of up to 1024 listed files and none of a pack of
+/// more, so that no pack's list fills the trust file to its limit. Catches the bound dropped or
+/// moved, and a list cut at it (files left out would read as added later).
+#[test]
+fn a_grant_keeps_the_digests_of_at_most_1024_files() {
+    let files = |n: usize| {
+        (0..n)
+            .map(|i| {
+                let file = hbs_files::InputFile {
+                    path: PathBuf::from("EXAMPLE"),
+                    bytes: Vec::new(),
+                    digest: hbs_files::digest(b"EXAMPLE"),
+                };
+                (format!("file-{i}.bin"), file)
+            })
+            .collect::<Vec<_>>()
+    };
+    let kept = |n: usize| crate::packs::granted_files(&files(n)).map(|kept| kept.len());
+    assert_eq!(kept(0), Some(0));
+    assert_eq!(kept(1024), Some(1024));
+    assert_eq!(kept(1025), None);
+}

@@ -24,6 +24,10 @@ fn unknown_value(lang: hbs_ui::UiLanguage, raw: &str) -> String {
 fn not_on_equipment(lang: hbs_ui::UiLanguage) -> &'static str {
     StatusWord::NotVerifiedOnRealEquipment.label_with(lang.labels())
 }
+/// Why nothing can be asked of a chosen pack.
+fn no_pack(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label("no pack chosen", "고른 팩 없음")
+}
 fn is_changed(r: &PackReport) -> bool {
     r.state == Known::Known(ReportState::Changed)
 }
@@ -303,14 +307,8 @@ impl PacksPanel {
     /// Why the chosen pack's conformance test cannot be asked now, in both languages; `None`
     /// when it can (its folder is inspected first when it was not).
     pub fn conformance_reason(&self, cx: &App) -> Option<LocalizedText> {
-        if self
-            .controls
-            .as_ref()
-            .is_none_or(|c| c.folder.read(cx).value().is_empty())
-        {
-            return Some(said(|lang| {
-                lang.label("no pack chosen", "고른 팩 없음").into()
-            }));
+        if self.nothing_chosen() {
+            return Some(said(|lang| no_pack(lang).into()));
         }
         let both = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
         match both.map(|lang| self.action(Op::Test, lang, cx).err()) {
@@ -396,40 +394,28 @@ impl PacksPanel {
         }
         self.await_identity(Arc::from(Path::new(&r.folder)), &r.pin.id, cx);
     }
-    /// The folder of the pack chosen in the list, as the registry read it.
-    fn chosen_folder(&self, cx: &App) -> Option<PathBuf> {
-        let (index, place) = self
-            .rows
-            .borrow()
-            .get(self.list.read(cx).selected()?)?
-            .pack?;
-        let pack = self.registry.as_ref()?.registry.packs().get(index)?;
-        self.registries.as_ref()?.read(cx).pack_folder(pack, place)
+    /// No pack is chosen in the list and no folder was inspected: the details are about nothing.
+    fn nothing_chosen(&self) -> bool {
+        self.chosen.is_none() && self.report.is_none()
     }
-    /// [Inspect folder] at the head of the details: the chosen pack's folder, without the digest
-    /// stated for another input.
-    pub(super) fn inspect_chosen(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let chosen = self.chosen_folder(cx);
-        let (Some(c), Some(folder)) = (&self.controls, chosen.as_deref().and_then(Path::to_str))
-        else {
-            self.request(Op::Inspect, cx);
-            return;
-        };
-        if c.folder.read(cx).value() == folder && c.expected.read(cx).value().is_empty() {
-            self.request(Op::Inspect, cx);
-            return;
+    /// [Inspect folder] at the head of the details: what they are about, or why it cannot be
+    /// inspected. What is typed in the install dialog neither changes nor hinders a chosen pack's.
+    pub(super) fn inspect_chosen_action(
+        &self,
+        lang: hbs_ui::UiLanguage,
+        cx: &App,
+    ) -> Result<PackAction, String> {
+        if self.nothing_chosen() {
+            return Err(no_pack(lang).into());
         }
-        let set = c
-            .folder
-            .update(cx, |f, cx| f.set_value(folder, w, cx))
-            .and_then(|()| c.expected.update(cx, |f, cx| f.set_value("", w, cx)));
-        if let Err(e) = set {
-            self.message = Some(said(|lang| e.message_in(lang)));
-            cx.notify();
-            return;
-        }
-        // After the fields' changes, which clear the last report.
-        cx.defer_in(w, |p, _, cx| p.request(Op::Inspect, cx));
+        self.action_of(manager::Subject::Detail, Op::Inspect, lang, cx)
+    }
+    pub(super) fn inspect_chosen(&mut self, cx: &mut Context<Self>) {
+        self.request_by(
+            Op::Inspect,
+            |p, lang, cx| p.inspect_chosen_action(lang, cx),
+            cx,
+        );
     }
     pub(super) fn inspect_chosen_button(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = self.controls.as_ref()?;
@@ -443,9 +429,9 @@ impl PacksPanel {
                 self.look.clone(),
             )
             .compact_padding()
-            .disabled_reason(self.reasons[0].clone())
-            .on_activate(move |w, cx| {
-                let _ = view.update(cx, |p, cx| p.inspect_chosen(w, cx));
+            .disabled_reason(self.header_reason.clone())
+            .on_activate(move |_, cx| {
+                let _ = view.update(cx, |p, cx| p.inspect_chosen(cx));
             })
             .into_any_element(),
         )

@@ -28,32 +28,26 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(super) fn serve(
-    mail: &Mailbox,
-    install: &Install,
-    root: &StoreRoot,
-    version: &str,
-) -> Result<(), CliError> {
-    std::thread::scope(|tests| serving(tests, mail, install, root, version))
-}
-
 /// A pack's conformance test (`pack.manage` `test`, package UXR-W3O) on a thread of its own: it
-/// takes as long as its vectors do, and a safing request must not wait for it. Its request stays
-/// the normal one in progress until its answer, so any other normal request is `busy`.
-fn test_pack<'s>(
-    tests: &'s std::thread::Scope<'s, '_>,
+/// takes as long as its vectors do, and nothing of a person's safing may wait for it. Its request
+/// stays the normal one in progress until its answer, so any other normal request is `busy`,
+/// while the urgent ones go past it. The thread is not joined: a session whose control ended ends
+/// at once and takes the test with it (fix round 1, L1), or the app could open no new session,
+/// and so make nothing safe, until the test was through.
+fn test_pack(
     id: Id,
     action: Box<c::PackAction>,
-    mail: &'s Mailbox,
-    install: &'s Install,
-    root: &'s StoreRoot,
+    mail: &Arc<Mailbox>,
+    install: &Install,
+    root: &StoreRoot,
 ) {
-    let asked = id.clone();
+    let (asked, port) = (id.clone(), mail.clone());
+    let (install, root) = (install.clone(), root.clone());
     let started = std::thread::Builder::new()
         .name("hbs-pack-test".into())
-        .spawn_scoped(tests, move || {
+        .spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::packs::management::apply(&action, install, root)
+                crate::packs::management::apply(&action, &install, &root)
             }))
             .unwrap_or_else(|_| {
                 Err(error(hbs_schema::human_text!(
@@ -62,8 +56,8 @@ fn test_pack<'s>(
                 )))
             });
             match result {
-                Ok(report) => mail.reply(id, Response::Pack(Box::new(report))),
-                Err(e) => mail.reject(id, e),
+                Ok(report) => port.reply(id, Response::Pack(Box::new(report))),
+                Err(e) => port.reject(id, e),
             }
         });
     if let Err(e) = started {
@@ -71,11 +65,10 @@ fn test_pack<'s>(
     }
 }
 
-fn serving<'s>(
-    tests: &'s std::thread::Scope<'s, '_>,
-    mail: &'s Mailbox,
-    install: &'s Install,
-    root: &'s StoreRoot,
+pub(super) fn serve(
+    mail: &Arc<Mailbox>,
+    install: &Install,
+    root: &StoreRoot,
     version: &str,
 ) -> Result<(), CliError> {
     let mut generation = 0u64;
@@ -90,7 +83,7 @@ fn serving<'s>(
             Command::ManagePack(action)
                 if action.operation == Known::Known(c::PackOperation::Test) =>
             {
-                test_pack(tests, id, action, mail, install, root);
+                test_pack(id, action, mail, install, root);
                 continue;
             }
             Command::ManagePack(action) => crate::packs::management::apply(&action, install, root)

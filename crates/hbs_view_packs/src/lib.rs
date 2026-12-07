@@ -192,6 +192,12 @@ pub struct PacksPanel {
     reasons: [Option<SharedString>; 6],
     /// The same reasons for the buttons in the detail list, which its rows read while drawn.
     row_reasons: Rc<RefCell<[Option<SharedString>; 6]>>,
+    /// The folder of the pack chosen in the list: what the details and their operations are
+    /// about, whatever the install dialog's field holds (package UXR-W3O fix round 1, F1). A
+    /// folder of that dialog that is inspected ends the choice.
+    chosen: Option<String>,
+    /// Why [Inspect folder] at the head of the details is off.
+    header_reason: Option<SharedString>,
     /// The operation that waits for the inspection it asked first (package UXR-W3O): an allow
     /// then waits for the typed pack id, a conformance test goes on.
     flow: Option<Op>,
@@ -500,6 +506,8 @@ impl PacksPanel {
             disabled: [true; 6],
             reasons: Default::default(),
             row_reasons,
+            chosen: None,
+            header_reason: None,
             flow: None,
             testing: None,
             run_active: false,
@@ -567,6 +575,7 @@ impl PacksPanel {
                     let pack = v.registry.as_ref()?.registry.packs().get(i)?;
                     v.registries.as_ref()?.read(cx).pack_folder(pack, place)
                 });
+                v.chosen = path.as_deref().and_then(Path::to_str).map(str::to_owned);
                 v.invalidate(cx);
                 if let (Some(path), Some(c)) = (path, &v.controls) {
                     let Some(path) = path.to_str() else {
@@ -639,6 +648,7 @@ impl PacksPanel {
                 }
             }
             other => {
+                self.chosen = None;
                 self.invalidate(cx);
                 self.registry = None;
                 self.project = None;
@@ -660,6 +670,7 @@ impl PacksPanel {
         if self.registry.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reg)) {
             return;
         }
+        self.chosen = None;
         self.invalidate(cx);
         self.list.update(cx, |l, cx| {
             l.clear_selection(cx);

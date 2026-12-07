@@ -502,6 +502,13 @@ pub(super) const OPERATIONS: [Op; 6] = [
     Op::Develop,
     Op::Test,
 ];
+/// What an operation is asked of: the folder typed in the install dialog, or what the details
+/// are about (the pack chosen in the list, or else the folder the dialog inspected).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Subject {
+    Typed,
+    Detail,
+}
 fn operations(lang: hbs_ui::UiLanguage) -> [(Op, &'static str, &'static str); 6] {
     [
         (
@@ -580,6 +587,10 @@ impl PacksPanel {
             e.map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
         });
         self.row_reasons.borrow_mut().clone_from(&self.reasons);
+        self.header_reason = self
+            .inspect_chosen_action(lang, cx)
+            .err()
+            .map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into());
     }
     /// The folder an install of the reported version makes in the user pack place,
     /// `<user pack place>\<id>\<version>`, the one the engine's next step names; `None` when the
@@ -608,11 +619,28 @@ impl PacksPanel {
             None => next_step::Project::Unknown,
         }
     }
-    /// The action of `op` from the fields and the last report, or why it cannot be asked, in
-    /// `lang`. An allow, a marking as in development and a conformance test without an inspection
-    /// of the folder are that inspection: it comes first (`ux.md` 2.4).
+    /// The action of `op`, or why it cannot be asked, in `lang`: of the folder typed in the
+    /// install dialog for its own two buttons, of the pack the details are about for every other
+    /// ([`Self::action_of`]).
     pub(super) fn action(
         &self,
+        op: Op,
+        lang: hbs_ui::UiLanguage,
+        cx: &App,
+    ) -> Result<PackAction, String> {
+        let subject = match op {
+            Op::Inspect | Op::Install => Subject::Typed,
+            _ => Subject::Detail,
+        };
+        self.action_of(subject, op, lang, cx)
+    }
+    /// The action of `op` on `subject` from the fields and the last report, or why it cannot be
+    /// asked, in `lang`. An allow, a marking as in development and a conformance test of the
+    /// chosen pack without an inspection of its folder are that inspection: it comes first
+    /// (`ux.md` 2.4). A typed folder is inspected only by the dialog's own button.
+    pub(super) fn action_of(
+        &self,
+        subject: Subject,
         op: Op,
         lang: hbs_ui::UiLanguage,
         cx: &App,
@@ -627,7 +655,11 @@ impl PacksPanel {
             .controls
             .as_ref()
             .ok_or(lang.label("pack manager needs initialization", "팩 관리자 초기화 필요"))?;
-        let path = c.folder.read(cx).value();
+        let chosen = self
+            .chosen
+            .as_deref()
+            .filter(|_| subject == Subject::Detail);
+        let path = chosen.unwrap_or_else(|| c.folder.read(cx).value());
         if !Path::new(path).is_absolute() {
             return Err(lang
                 .label(
@@ -638,7 +670,11 @@ impl PacksPanel {
         }
         let interp = c.interpreter.read(cx).value();
         let id = c.id.read(cx).value();
-        let expected_digest = stated_digest(lang, c.expected.read(cx).value())?;
+        // A stated digest belongs to the input it was typed for, not to the chosen pack.
+        let expected_digest = match chosen {
+            Some(_) => None,
+            None => stated_digest(lang, c.expected.read(cx).value())?,
+        };
         // A zip installs only with the SHA-256 the person states (ADR 0060).
         if zip_path(path) && expected_digest.is_none() && matches!(op, Op::Inspect | Op::Install) {
             return Err(lang
@@ -667,8 +703,8 @@ impl PacksPanel {
         if op != Op::Inspect {
             let r = match self.report.as_ref().filter(|r| r.folder == path) {
                 Some(r) => r,
-                None if matches!(op, Op::Enable | Op::Develop | Op::Test) => {
-                    return self.action(Op::Inspect, lang, cx);
+                None if chosen.is_some() && matches!(op, Op::Enable | Op::Develop | Op::Test) => {
+                    return self.action_of(Subject::Detail, Op::Inspect, lang, cx);
                 }
                 None => {
                     return Err(lang
@@ -822,9 +858,18 @@ impl PacksPanel {
         cx.notify();
     }
     pub(super) fn request(&mut self, op: Op, cx: &mut Context<Self>) {
+        self.request_by(op, |p, lang, cx| p.action(op, lang, cx), cx);
+    }
+    /// Asks `op` as `make` makes its action.
+    pub(super) fn request_by(
+        &mut self,
+        op: Op,
+        make: impl Fn(&Self, hbs_ui::UiLanguage, &App) -> Result<PackAction, String>,
+        cx: &mut Context<Self>,
+    ) {
         // The refusal in both languages (review I9): the same fields and report give it in each.
         let both = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
-        let action = match both.map(|lang| self.action(op, lang, cx)) {
+        let action = match both.map(|lang| make(self, lang, cx)) {
             [Ok(a), _] | [_, Ok(a)] => a,
             [Err(english), Err(korean)] => {
                 self.message = Some(LocalizedText { english, korean });
@@ -930,6 +975,16 @@ impl PacksPanel {
         }
     }
     fn dispatch(&mut self, a: PackAction, cx: &mut Context<Self>) {
+        // The details turn to the inspected folder: the pack chosen in the list is not it.
+        if a.operation == Known::Known(Op::Inspect)
+            && self
+                .chosen
+                .as_deref()
+                .is_some_and(|chosen| Path::new(chosen) != Path::new(&a.folder))
+        {
+            self.chosen = None;
+            self.list.update(cx, |list, cx| list.clear_selection(cx));
+        }
         let Some(s) = self.station.clone() else {
             return;
         };
@@ -1097,6 +1152,17 @@ impl PacksPanel {
     }
     fn close_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.install_open = false;
+        // What was typed there cleared the chosen pack's detail: it is shown again.
+        let row = self
+            .list
+            .read(cx)
+            .selected()
+            .and_then(|i| self.rows.borrow().get(i)?.pack);
+        if self.chosen.is_some()
+            && let Some((index, place)) = row
+        {
+            self.show_entry(self.registry.clone(), index, place, cx);
+        }
         if let Some(c) = &self.controls {
             c.focus[5].focus(window, cx);
         }

@@ -1582,4 +1582,4 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **진행 중인 실행.** 실행 모델이 바뀔 때마다 패널에 `set_run_active`로 알린다(`packs_run`). 적합성 시험은 그동안 `쓸 수 없음(다른 실행이 진행 중임)`이다.
 - **id 칸의 포커스.** 패널의 `AllowReady`에 id 칸으로 포커스를 옮기는 것은 팩 관리자가 가운데에 보이고 겹침 층이 없을 때뿐이다(`packs_shown`): 검사를 기다리는 사이에 다른 탭으로 갔으면 포커스를 빼앗지 않는다. 벤치 설정 마법사의 [허용…]도 같은 길이다.
 - **허용.** 확인 창은 앞의 `PackConfirmation` 그대로다: 취소가 처음이고 Escape다.
-- **시험.** `tests/uxr_w3o`의 `a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says`(재생 상대, 손 대화록 `fixtures/s16/control/pack-flow.transcript`와 `pack-flow.lines`). 장면 도구의 그림은 엔진을 띄우지 않는 `uc12-packs`(상세 머리의 [폴더 검사])뿐이다. 바뀐 파일과 적합성 결과의 구역은 엔진의 답이 있어야 해서 찍지 않았다: 장면 도구가 엔진의 PC 저장소 자리를 바꿔 쥐지 않는다.
+- **시험.** `tests/uxr_w3o`의 `a_pack_is_inspected_allowed_and_tested_as_the_hand_transcript_says`(재생 상대, 손 대화록 `fixtures/s16/control/pack-flow.transcript`와 `pack-flow.lines`. 설치 대화상자의 칸에 다른 폴더를 남긴 채 목록에서 고른 팩으로 지난다), `a_run_in_progress_turns_the_conformance_test_off`. 장면 도구의 그림은 엔진을 띄우지 않는 `uc12-packs`(상세 머리의 [폴더 검사])뿐이다. 바뀐 파일과 적합성 결과의 구역은 엔진의 답이 있어야 해서 찍지 않았다: 장면 도구가 엔진의 PC 저장소 자리를 바꿔 쥐지 않는다.

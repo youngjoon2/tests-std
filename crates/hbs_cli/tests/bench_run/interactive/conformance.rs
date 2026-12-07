@@ -292,3 +292,139 @@ fn what_the_test_cannot_run_is_refused_with_its_reason() {
     let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(client.child.finish().exit_code, Some(0));
 }
+
+/// Fix round 1, L1: a session a person ends while a conformance test runs ends at once, as the
+/// app ends one (`engine.shutdown`, refused while the test is in progress, then the end of the
+/// input): the engine is gone before the test is through, and the next session takes a safing
+/// request. The test's own record is the witness: it writes the PC store when it ends, and the
+/// ended engine wrote none. Catches an engine that waits for its test before it ends (the app's
+/// session stays `Ending` meanwhile and opens no other, so nothing can be made safe).
+#[test]
+fn a_session_ended_during_a_conformance_test_ends_before_the_test() {
+    if support::supervised_alone(
+        "bench_run::interactive::conformance::a_session_ended_during_a_conformance_test_ends_before_the_test",
+    ) {
+        return;
+    }
+    let case = installed();
+    let folder = pack(&case, "templates/ascii_relay");
+    let mut client = Client::open(&case.folder);
+    let inspect = ask(c::PackOperation::Inspect, &folder, None);
+    let seen: c::PackReport = client.ok(c::Method::ManagePack, &inspect);
+    client.send(
+        c::Method::ManagePack,
+        &ask(c::PackOperation::Test, &folder, Some(seen.pin)),
+    );
+    let busy = client.refused(c::Method::ManagePack, &inspect);
+    assert_eq!(busy.data.kind, Known::Known(c::ErrorKind::Busy));
+    let shutdown = client.refused(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(shutdown.data.kind, Known::Known(c::ErrorKind::Busy));
+    // Closes the input and waits until the engine and every process it started have ended by
+    // themselves (`Started::finish`): no driver or simulator of the cut test is left running.
+    // Nothing was held: the session is closed.
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    assert!(
+        !case.root.as_path().join("conformance.json").exists(),
+        "the engine waited for its conformance test"
+    );
+    let mut next = Client::open(&case.folder);
+    let safing = next.refused(
+        c::Method::Recover,
+        &c::BenchRecovery {
+            bench: case
+                .project
+                .join("absent.bench.toml")
+                .to_str()
+                .unwrap()
+                .into(),
+        },
+    );
+    assert_ne!(safing.data.kind, Known::Known(c::ErrorKind::Busy));
+    let _: c::ShutdownAccepted = next.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(next.child.finish().exit_code, Some(0));
+}
+
+/// Fix round 1, F2 (acceptance 2): what the app's conformance test opens. The driver of the test
+/// is the replay peer, which journals every line it receives: the one device it is asked to open
+/// is at the conformance tunnel, with no unit of a bus, and its command line holds only what the
+/// pack declares. Catches a conformance test that opens another address beside the tunnel or in
+/// its place (a port, a bench's device), and one that hands the driver an address to open.
+#[test]
+fn the_apps_conformance_test_opens_the_tunnel_and_nothing_else() {
+    if support::supervised_alone(
+        "bench_run::interactive::conformance::the_apps_conformance_test_opens_the_tunnel_and_nothing_else",
+    ) {
+        return;
+    }
+    let case = installed();
+    let folder = hbs_files::project_pack_place(&case.project).join("example.python_relay");
+    support::copy_tree(&support::in_repository("templates/python_relay"), &folder);
+    let driver = case.folder.join("fixture interpreter.exe");
+    fs::copy(support::built("hbs-peer.exe"), &driver).unwrap();
+    let mut said = Vec::new();
+    assert_eq!(
+        hbs_cli::pack_enable(
+            &hbs_cli::PackEnableRequest {
+                folder: folder.clone(),
+                interpreter: Some(driver.clone()),
+            },
+            &case.install,
+            &case.root,
+            &mut &b"example.python_relay\n"[..],
+            &mut Vec::new(),
+            &mut said,
+        ),
+        Ok(hbs_cli::PackEnableCode::Enabled),
+        "{}",
+        String::from_utf8_lossy(&said)
+    );
+    let mut client = Client::open(&case.folder);
+    let seen: c::PackReport = client.ok(
+        c::Method::ManagePack,
+        &ask(c::PackOperation::Inspect, &folder, None),
+    );
+    let hash = seen.pin.digest.strip_prefix("sha256:").unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(&driver),
+        include_str!("../../../../../fixtures/s5/debugger/python-open-refused.transcript")
+            .replace("@HASH@", hash),
+    )
+    .unwrap();
+    let tested: c::PackReport = client.ok(
+        c::Method::ManagePack,
+        &ask(c::PackOperation::Test, &folder, Some(seen.pin)),
+    );
+    assert_eq!(
+        tested.conformance.unwrap().verdict,
+        Known::Known(c::ConformanceVerdict::Failed),
+        "the peer refuses the open"
+    );
+    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&driver)).unwrap();
+    let script = folder.join("adapter.py");
+    let mut opened = 0;
+    for line in journal.lines() {
+        if let Some(argument) = line.strip_prefix(hbs_testkit::peer::JOURNAL_ARG_PREFIX) {
+            assert!(
+                ["-X", "utf8", "-u", "-B"].contains(&argument) || Path::new(argument) == script,
+                "{argument}"
+            );
+            continue;
+        }
+        let Ok(message) = Message::parse(line.as_bytes()) else {
+            continue;
+        };
+        if let MessageKind::Request { method, .. } = &message.kind
+            && method == hbs_wire::device::Method::DeviceOpen.as_str()
+        {
+            let open = hbs_wire::device::DeviceOpen::decode(message.field("params").unwrap())
+                .unwrap()
+                .value;
+            assert_eq!(open.address, "tunnel:conformance", "{line}");
+            assert_eq!(open.unit, None, "{line}");
+            opened += 1;
+        }
+    }
+    assert!(opened > 0, "no open in the journal: {journal}");
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+}

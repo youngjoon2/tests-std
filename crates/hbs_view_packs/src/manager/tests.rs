@@ -334,11 +334,7 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
     w.run_until_parked();
     w.update(|w, cx| {
         panel.update(cx, |p, cx| {
-            // Without an inspection [Allow] is that inspection, never an allow.
-            assert_eq!(
-                p.action(Op::Enable, KOREAN, cx).unwrap().operation,
-                Known::Known(Op::Inspect)
-            );
+            assert!(p.action(Op::Enable, KOREAN, cx).is_err());
             p.show_report(report(), cx);
             p.controls
                 .as_ref()
@@ -536,10 +532,10 @@ fn each_button_that_is_off_says_its_own_reason(cx: &mut TestAppContext) {
     w.run_until_parked();
     let inspect_first = "쓸 수 없음(선택한 폴더의 검사 결과 필요)";
     let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
-    // An allow, a marking as in development and a conformance test inspect first (package
-    // UXR-W3O): they are on, as [Inspect folder] is.
-    let first = Some(SharedString::from(inspect_first));
-    assert_eq!(reasons, [None, first.clone(), None, first, None, None]);
+    assert_eq!(reasons[0], None, "[Inspect folder] is on");
+    for reason in &reasons[1..] {
+        assert_eq!(reason.as_deref(), Some(inspect_first));
+    }
     w.update(|w, cx| w.draw(cx).clear(cx));
     let selector: &'static str = Box::leak(hbs_ui::text_selector(inspect_first).into_boxed_str());
     assert!(
@@ -1051,20 +1047,13 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
         })
     });
     w.run_until_parked();
-    // The same reason for both: on each button, and one line. ([허용] is on without an
-    // inspection, which it asks first: both are off while another request waits.)
-    w.update(|_, cx| {
-        panel.update(cx, |p, cx| {
-            p.busy = true;
-            p.refresh_buttons(cx);
-        })
-    });
     w.update(|w, cx| w.draw(cx).clear(cx));
-    let first = "쓸 수 없음(요청 응답 대기 중)";
+    // The same reason for both: on each button, and one line.
+    let first = "쓸 수 없음(선택한 폴더의 검사 결과 필요)";
     for selector in [
-        "pack-enable-unavailable:쓸 수 없음(요청 응답 대기 중)",
-        "pack-disable-unavailable:쓸 수 없음(요청 응답 대기 중)",
-        "text:쓸 수 없음(요청 응답 대기 중)",
+        "pack-enable-unavailable:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
+        "pack-disable-unavailable:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
+        "text:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
     ] {
         assert!(w.debug_bounds(selector).is_some(), "{selector}");
     }
@@ -1083,12 +1072,7 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
     // Different reasons: the pack id is not typed for [허용], there is no grant to revoke.
     let mut ungranted = report();
     ungranted.grant = None;
-    w.update(|_, cx| {
-        panel.update(cx, |p, cx| {
-            p.busy = false;
-            p.show_report(ungranted, cx)
-        })
-    });
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(ungranted, cx)));
     w.run_until_parked();
     w.update(|w, cx| w.draw(cx).clear(cx));
     for selector in [
@@ -1620,6 +1604,15 @@ fn the_wizards_allow_entry_waits_for_the_typed_id_and_its_confirmation(cx: &mut 
 }
 
 type Seen<T> = Rc<RefCell<Vec<T>>>;
+/// The pack of `folder` chosen in the list (its row's event sets this), or none.
+fn choose(panel: &Entity<PacksPanel>, w: &mut gpui::VisualTestContext, folder: Option<&str>) {
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.chosen = folder.map(str::to_owned);
+            p.refresh_buttons(cx);
+        })
+    });
+}
 fn allow_events(
     panel: &Entity<PacksPanel>,
     w: &mut gpui::VisualTestContext,
@@ -1655,6 +1648,7 @@ fn an_allow_without_an_inspection_inspects_first_and_then_waits_for_the_person(
     type_in(&panel, w, folder_of, FOLDER);
     type_in(&panel, w, interpreter_of, "C:/example/runtime.exe");
     type_in(&panel, w, id_of, "example");
+    choose(&panel, w, Some(FOLDER));
     let press = |w: &mut gpui::VisualTestContext, op: Op| {
         w.update(|_, cx| panel.update(cx, |p, cx| p.request(op, cx)));
         w.run_until_parked();
@@ -1791,6 +1785,17 @@ fn a_changed_pack_without_file_digests_says_unknown_and_is_allowed_again_as_any(
     );
     assert!(line("바뀐 파일 · 알 수 없음(").is_some(), "{text}");
     w.update(|_, cx| assert!(!panel.read(cx).busy, "nothing sent before the answer"));
+    // A list without a file beside a pack digest that differs names nothing: unknown too.
+    let mut empty = changed.clone();
+    empty.changes = Some((Vec::new(), 0));
+    let names_none =
+        "바뀐 파일 · 알 수 없음(이 허용 기록의 파일별 다이제스트가 바뀐 파일을 대지 않음)";
+    assert!(
+        report_rows(KOREAN, &empty, Some(&mut Layout::default()))
+            .iter()
+            .any(|(line, _)| line == names_none)
+    );
+    assert!(confirmation_text(KOREAN, &empty, None).contains(names_none));
     // A pack still as allowed has no such group and no such line.
     let same = report_rows(KOREAN, &report(), Some(&mut Layout::default()));
     assert!(same.iter().all(|(l, _)| !l.contains("허용 뒤 바뀐")));
@@ -1816,6 +1821,12 @@ fn a_conformance_test_that_is_off_says_why(cx: &mut TestAppContext) {
         w.run_until_parked();
     };
     type_in(&panel, w, folder_of, FOLDER);
+    assert_eq!(
+        reason(w).as_deref(),
+        Some("쓸 수 없음(선택한 폴더의 검사 결과 필요)"),
+        "a typed folder is inspected by the dialog alone"
+    );
+    choose(&panel, w, Some(FOLDER));
     assert_eq!(reason(w), None, "the inspection comes first");
     w.update(|_, cx| panel.update(cx, |p, cx| p.set_run_active(true, cx)));
     assert_eq!(
@@ -1859,6 +1870,7 @@ fn a_conformance_test_that_is_off_says_why(cx: &mut TestAppContext) {
     w.update(|_, cx| panel.update(cx, |p, _| p.busy = true));
     assert_eq!(reason(w).as_deref(), Some("쓸 수 없음(요청 응답 대기 중)"));
     w.update(|_, cx| panel.update(cx, |p, _| p.busy = false));
+    choose(&panel, w, None);
     type_in(&panel, w, folder_of, ZIP);
     type_in(
         &panel,
@@ -1906,5 +1918,90 @@ fn a_running_conformance_test_stays_said_and_a_lost_answer_is_unknown(cx: &mut T
             .starts_with("Conformance test · example 1.0.0 · Outcome unknown · "),
         "{}",
         lost.english
+    );
+}
+
+const OTHER: &str = "C:/example/downloads/other";
+
+/// Fix round 1, F1: with pack A chosen in the list and another folder B left in the install
+/// dialog's field, everything of the details is A's: [Allow], the marking as in development and
+/// the conformance test inspect A first, [Inspect folder] at the head inspects A without the
+/// digest typed for B, and a relative path or a zip left there turns none of them off. The
+/// dialog's own two buttons stay B's. B inspected there ends the choice of A, so that the
+/// details and their buttons are never of two packs; B left uninspected with no pack chosen is
+/// asked nothing by them. Catches an operation under A's name that goes to B (a program started,
+/// a level recorded, an id asked of another pack), and a chosen pack hindered by what was typed.
+#[gpui::test]
+fn the_details_operations_are_the_chosen_packs_whatever_the_dialog_holds(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let asked = |w: &mut gpui::VisualTestContext, op: Op| {
+        w.update(|_, cx| {
+            panel
+                .read(cx)
+                .action(op, KOREAN, cx)
+                .map(|a| (a.operation, a.folder, a.expected_digest))
+        })
+    };
+    let head = |w: &mut gpui::VisualTestContext| {
+        w.update(|_, cx| {
+            panel
+                .read(cx)
+                .inspect_chosen_action(KOREAN, cx)
+                .map(|a| (a.operation, a.folder, a.expected_digest))
+        })
+    };
+    let inspects_a = Ok((Known::Known(Op::Inspect), FOLDER.to_owned(), None));
+    for typed in [OTHER, "relative/other", ZIP, FOLDER] {
+        type_in(&panel, w, folder_of, typed);
+        type_in(&panel, w, expected_of, "not a digest");
+        choose(&panel, w, Some(FOLDER));
+        for op in [Op::Enable, Op::Develop, Op::Test] {
+            assert_eq!(asked(w, op), inspects_a, "{op:?} with {typed}");
+        }
+        assert_eq!(head(w), inspects_a, "{typed}");
+        w.update(|_, cx| {
+            let p = panel.read(cx);
+            assert_eq!(p.header_reason, None, "{typed}");
+            assert_eq!(p.reasons[5], None, "{typed}");
+            assert_eq!(p.conformance_reason(cx), None, "{typed}");
+        });
+        type_in(&panel, w, expected_of, "");
+    }
+    // Inspected, A's report carries A's operations on with B in the field.
+    type_in(&panel, w, folder_of, OTHER);
+    type_in(&panel, w, interpreter_of, "C:/example/runtime.exe");
+    choose(&panel, w, Some(FOLDER));
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+    type_in(&panel, w, id_of, "example");
+    assert_eq!(
+        asked(w, Op::Enable),
+        Ok((Known::Known(Op::Enable), FOLDER.to_owned(), None))
+    );
+    // The dialog's own buttons are B's, and B inspected ends the choice of A.
+    assert_eq!(asked(w, Op::Inspect).map(|a| a.1), Ok(OTHER.to_owned()));
+    assert!(asked(w, Op::Install).is_err(), "A's report is not B's");
+    w.update(|_, cx| panel.update(cx, |p, cx| p.request(Op::Inspect, cx)));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            assert_eq!(p.chosen, None);
+            p.invalidate(cx);
+        })
+    });
+    // Nothing chosen and nothing inspected: B is asked nothing by the details.
+    for op in [Op::Enable, Op::Develop, Op::Test] {
+        assert_eq!(
+            asked(w, op).unwrap_err(),
+            "선택한 폴더의 검사 결과 필요",
+            "{op:?}"
+        );
+    }
+    assert_eq!(head(w).unwrap_err(), "고른 팩 없음");
+    let words = w
+        .update(|_, cx| panel.read(cx).conformance_reason(cx))
+        .unwrap();
+    assert_eq!(
+        (words.english.as_str(), words.korean.as_str()),
+        ("no pack chosen", "고른 팩 없음")
     );
 }
