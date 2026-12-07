@@ -1,0 +1,14 @@
+# UXR-DOC3: last documents of UX review wave 3 (UXR-T2, UXR-T3, lines out of UXR-DOC2's scope)
+base 14f634db5bab0cf5cda8cb9fc3a2d78de790e57a
+protected docs/process/handover.md
+protected docs/design/10-ui.md
+protected docs/design/11-modules.md
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/**
+path docs/interfaces/**
+path docs/process/handover.md
+path docs/design/10-ui.md
+path docs/design/11-modules.md
+path docs/README.md
+path docs/README.ko.md
