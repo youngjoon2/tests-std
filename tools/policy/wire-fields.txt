@@ -299,3 +299,10 @@ artifact_dir
 permit.manage
 listed_utc
 permit_unknown
+
+# Contract change UXR-C4, package UXR-W3J (ADR 0072 decision 2; hbs_wire.md, section UXR-C4): the
+# count of a halt's names past the bound and the count of its verdict lines past the bound. Their
+# other members are common keys (wire-keys.txt); stopped_by is one, being also the key of a session
+# type's declaration (hbs_catalog).
+bindings_omitted
+verdicts_omitted

@@ -1835,6 +1835,22 @@ impl Render for RunPanel {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
+                            // UXR-W3J: the section `멈춘 까닭` heads the tab (ux 7.2).
+                            .children(
+                                self.inspection.lines[..self.inspection.stop_rows]
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, (t, _))| {
+                                        div().flex_none().px(style.metrics.start_line()).child(
+                                            hbs_ui::TruncatedLabel::new(
+                                                ("inspect-stop", i),
+                                                t.clone(),
+                                                self.appearance.clone(),
+                                            )
+                                            .secondary(),
+                                        )
+                                    }),
+                            )
                             .when(
                                 !self.inspection.readings.is_empty()
                                     || !self.inspection.unknown_targets.is_empty(),
@@ -1853,22 +1869,40 @@ impl Render for RunPanel {
                                     .iter()
                                     .enumerate()
                                     .filter(|(i, _)| {
-                                        !self.inspection.unknown_targets.iter().any(|(t, _)| t == i)
+                                        *i >= self.inspection.stop_rows
+                                            && !self
+                                                .inspection
+                                                .unknown_targets
+                                                .iter()
+                                                .any(|(t, _)| t == i)
                                             && !(self.inspection.first_reading
                                                 ..self.inspection.first_reading
                                                     + self.inspection.readings.len())
                                                 .contains(i)
                                     })
                                     .map(|(i, (t, _))| {
-                                        div().flex_none().px(style.metrics.start_line()).child(
-                                            hbs_ui::TruncatedLabel::new(
-                                                ("inspect-note", i),
-                                                t.clone(),
-                                                self.appearance.clone(),
-                                            )
-                                            .secondary()
-                                            .color(hbs_ui::theme::Token::TextMuted),
+                                        let label = hbs_ui::TruncatedLabel::new(
+                                            ("inspect-note", i),
+                                            t.clone(),
+                                            self.appearance.clone(),
                                         )
+                                        .secondary()
+                                        .color(hbs_ui::theme::Token::TextMuted);
+                                        // The head of `이름` says that a name's value has no
+                                        // time (UXR-W3J).
+                                        let label = match self
+                                            .inspection
+                                            .tooltips
+                                            .iter()
+                                            .find(|(at, _)| *at == i)
+                                        {
+                                            Some((_, tip)) => label.with_tooltip(tip.clone()),
+                                            None => label,
+                                        };
+                                        div()
+                                            .flex_none()
+                                            .px(style.metrics.start_line())
+                                            .child(label)
                                     }),
                             )
                             .when(

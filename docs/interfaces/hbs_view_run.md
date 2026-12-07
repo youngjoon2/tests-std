@@ -431,3 +431,11 @@ impl RunPanel {
 - **실행 중.** 남은 것이 바뀌면(`KeptBreakpointsChanged`) 실행의 모음을 F9와 같은 길로 다시 보낸다. 다시 지은 모음의 노드가 엔진이 받은 것과 같으면(실행의 입력 파일이 열려 남은 것을 받았을 뿐) 요청을 보내지 않고 그것을 받은 모음으로 둔다.
 - **위치를 잃은 중단점의 알림.** 디버그 실행의 시작이 모음을 푼 뒤 `RunBreakpoints::lost`가 0보다 크면 패널이 알림 하나를 낸다: `위치를 잃은 중단점 {n}개는 멈추지 않음` / `{n} breakpoints whose location is lost will not stop`(1이면 `breakpoint`). 시작은 그대로 간다(`LaunchEvent::Notice`). 계획 재생은 이 알림을 내지 않는다(보고의 「계약과 다른 점」).
 - 시험: `tests/run/fx_brk.rs`의 `space_turns_the_selected_breakpoint_off_and_on_in_its_place`, `a_closed_files_kept_breakpoints_are_listed_and_turned_off`, `hbstudio`의 `tests/fx_brk/w3m.rs`, `tests/fx_brk/debug.rs`의 `a_closed_group_files_breakpoint_stops_and_one_turned_off_does_not`.
+
+## 꾸러미 UXR-W3J: Inspect의 `이름`과 `멈춘 까닭` (계약 변경 UXR-C4, `ux.md` 7.2, ADR 0072의 묶음 J)
+
+- **멈춘 까닭.** 상태가 `at-failure`이고 시작이 값을 청한(들여다보기에 `bindings`가 있는) 멈춤에서 Inspect 탭의 맨 위(읽기 표 위)에 선다. 첫 줄 `멈춘 까닭 · {실패|오류} · {파일} · {n}줄`(줄이 없으면 `줄 알 수 없음`), 판정 줄이 없으면 ` · 세부는 결과의 그 줄에 있음`. 판정 줄마다 `멈춘 까닭 · {판정과 이유} · 관측 {값} · {출처} · {원천} · {시계} · {구간} · {파일} · {n}줄`(없는 것은 `알 수 없음`). `stopped_by`가 없으면 `멈춘 까닭 · 알 수 없음(엔진이 알리지 않음)`. 판정 줄은 `INSPECTION_ROWS_MAX`까지, 넘친 수는 `멈춘 까닭 · 외 {n}개`다.
+- **이름.** 들여다보기의 줄 목록에서 준비된 관측자 뒤, 역할 읽기 앞이다. 머리 `이름`(툴팁: 이름의 값에는 시각이 없다는 글), 이름마다 `이름 · {이름} · {let|for each} · {값 또는 쓸 수 없음(이유)}[ · {출처}] · {원천} · {파일} · {n}줄`. 이유: `아직 닿지 않음`, `값을 내지 못함 · 실패`, `값을 내지 못함 · 오류`, `민감한 읽기 · 값 가림`. 모름 낱말은 ` · 알 수 없음`이 곁에 붙는다. 반복 변수의 출처는 `없음(계획이 적은 값)`, 계산 값은 `hbs_runs::origin_text_in`의 꼴. 값이 없는 상태에는 출처 칸이 없다. `NAME_ROWS_MAX`(엔진의 상한 64)까지 보이고 넘친 수는 `이름 · 외 {n}개`, 이름이 없으면 `이름 없음`, 시작이 청하지 않았으면 `이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)`.
+- 멈춤이 아니면 두 구역 모두 없다(지금처럼 들여다보기 전체가 없다). 화면은 값을 계산하거나 다시 견주지 않는다: 엔진이 보낸 철자를 그대로 보인다.
+- **하지 않은 것.** `ux.md` 7.2의 표 꼴(칸)과 Enter·두 번 누르기의 줄로 가기, Ctrl+C 복사는 하지 않았다. 행은 지금의 들여다보기 줄과 같은 읽기 전용 줄이다(남은 것).
+- 시험: `tests/run/fx_live.rs`의 `the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them`, `what_the_engine_did_not_give_is_unknown_and_a_running_run_has_no_section`. 앞 시험 셋은 청하지 않은 멈춤의 `이름 · 알 수 없음(…)` 줄을 더해 고쳤다.

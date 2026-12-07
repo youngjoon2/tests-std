@@ -519,6 +519,7 @@ fn a_simulated_line_asked_again_after_a_pause_has_its_whole_limit_left() {
         breakpoints: Vec::new(),
         pause_on_failure: false,
         inspect: None,
+        values: None,
     };
     let c::StartReply::Started(started) =
         reply(engine.call(c::Method::DebugStart, &debug.encode().unwrap()))

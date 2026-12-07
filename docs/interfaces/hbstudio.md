@@ -1570,3 +1570,8 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **거두기.** 행의 [거두기]가 목록을 층에서 내리고 셸의 물음 `hbstudio.permits.revoke`를 연다: 제목 `무인 실행 허가를 거둠`, 그 행의 줄, 글 `거둔 허가는 되살릴 수 없다. …`, 단추 [취소]와 [거두기], 처음 포커스와 Escape는 [취소]다. [거두기](답 1)만 `Station::request_permits(PermitRequest::Revoke(id))`를 부른다. 어느 답이든 목록이 그대로 돌아오고, 엔진의 답이 오면 목록이 바뀐다. 보내지 못하면 알림 `{id} · 거두기 · 쓸 수 없음({이유})`이다.
 - **사람만.** 거두기는 명령이 아니어서 키 파일과 키 편집기가 키를 줄 동작이 없다. AI 조작에는 그 도구가 없다(계약 59의 표, `hbs_wire.md`의 「꾸러미 UXR-W3I」).
 - **시험.** `tests/uxr_w3i`: `a_person_revokes_a_permit_from_the_list_behind_the_shells_question`(재생 상대 `permits.peer`: 명령이 목록을 열고 `list`를 청함, 물음의 처음 포커스와 Escape가 [취소]이고 Escape는 아무것도 보내지 않음, [거두기]가 그 id의 `revoke`를 보내고 답의 목록이 행을 바꿈, `permit_unknown` 거부의 이유, [새로 고침]의 빈 목록, 벤치는 건드리지 않음), `no_command_and_so_no_key_revokes_a_permit`(허가를 이름에 지닌 명령은 발급(키 없음)과 목록(자유)뿐).
+
+## 꾸러미 UXR-W3J: 멈춘 자리의 이름과 멈춘 까닭 (계약 변경 UXR-C4, ADR 0072의 묶음 J)
+
+- 실행 패널이 있으면 조립이 `Runs::inspect_debug_halts`와 함께 `Runs::name_debug_halts`를 부른다: 앱의 디버그 시작은 들여다보기와 이름·멈춘 까닭을 청한다. 화면은 `hbs_view_run.md`의 「꾸러미 UXR-W3J」다.
+- 시험: `tests/fx_live`(실제 엔진의 실패 멈춤에서 Inspect의 첫 줄이 `멈춘 까닭 · 실패 · boot.hbt · 14줄`, 다음 줄이 관측 0.25 A·측정·시뮬레이션의 판정 줄, 이름 없는 테스트의 `이름 없음`).

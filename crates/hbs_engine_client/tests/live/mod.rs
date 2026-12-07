@@ -329,3 +329,212 @@ fn an_inspection_again_that_is_not_the_halts_is_a_protocol_fault() {
         );
     }
 }
+
+/// UXR-W3J: the hand transcript of a debug start that asks for the names and the stopping
+/// verdict (`fixtures/s16/control/values.transcript`).
+const VALUES: &str = include_str!("../../../../fixtures/s16/control/values.transcript");
+
+/// The client half of `values.transcript`: the start asks for the values, the breakpoint's
+/// names and the failure's names and stopping verdict reach the caller as they came, the
+/// continue and the stop go with their tokens; the journal is the transcript's lines. The slips:
+/// `values` dropped from the start, the names or the stopping verdict lost on the way, a
+/// protocol end on a known member.
+#[test]
+fn the_names_and_the_stopping_verdict_reach_the_caller_whose_start_asked() {
+    if supervised("live::the_names_and_the_stopping_verdict_reach_the_caller_whose_start_asked") {
+        return;
+    }
+    let executable = install("values", format!("{VALUES}! exit 0\n"));
+    let (mut control, mut events) = launched(&executable);
+    handshake(&mut control);
+    let start: DebugStart = request(VALUES, c::Method::DebugStart);
+    assert_eq!((start.inspect, start.values), (Some(true), Some(true)));
+    let StartOutcome::Started(started) = block_on(control.start_debug(start)).unwrap() else {
+        panic!("the transcript's start did not start");
+    };
+    let ClientEvent::Debug(at_break) = event(&mut events) else {
+        panic!("no debug observation");
+    };
+    let names = |halt: &DebugChanged| {
+        let (names, omitted) = halt.inspection.clone().unwrap().bindings.unwrap();
+        assert_eq!(omitted, 0);
+        names
+            .into_iter()
+            .map(|b| (b.name, b.state))
+            .collect::<Vec<_>>()
+    };
+    let value = Known::Known(BindingState::Value);
+    assert_eq!(
+        names(&at_break),
+        [
+            ("supply".to_owned(), value.clone()),
+            ("channel".to_owned(), value.clone()),
+            ("current".to_owned(), Known::Known(BindingState::Empty)),
+        ]
+    );
+    assert_eq!(at_break.inspection.as_ref().unwrap().stopped_by, None);
+    block_on(control.debug_control(DebugControl {
+        run: started.run.clone(),
+        token: at_break.token,
+        operation: Known::Known(DebugOperation::Continue),
+        breakpoints: None,
+    }))
+    .unwrap();
+    let ClientEvent::Debug(running) = event(&mut events) else {
+        panic!("no observation after the continue");
+    };
+    assert_eq!(running.inspection, None);
+    let ClientEvent::Debug(at_failure) = event(&mut events) else {
+        panic!("no halt at the failure");
+    };
+    assert_eq!(names(&at_failure)[2], ("current".to_owned(), value));
+    let stopped = at_failure
+        .inspection
+        .as_ref()
+        .unwrap()
+        .stopped_by
+        .clone()
+        .unwrap();
+    assert_eq!(stopped.cause, Known::Known(StopCause::Failure));
+    assert_eq!(stopped.verdicts.len(), 1);
+    assert_eq!(
+        stopped.verdicts[0].origin,
+        Some(Known::Known(hbs_schema::Origin::Measured))
+    );
+    block_on(control.debug_control(DebugControl {
+        run: started.run.clone(),
+        token: at_failure.token,
+        operation: Known::Known(DebugOperation::Stop),
+        breakpoints: None,
+    }))
+    .unwrap();
+    check_journal(&executable, VALUES);
+}
+
+/// The client's refusals of UXR-C4, each the protocol's end with the line received: names for a
+/// start that did not ask for the values (the start without `values`, the same engine lines), an
+/// inspection without the names for a start that asked, and a halt's inspection again with a
+/// stopping verdict while the run is held at a breakpoint. A halt at a failure without a cause
+/// is taken (the engine gave none). The slips: unasked names taken because their member is
+/// known, an asked start's names silently missing, a cause taken outside a failure, a missing
+/// cause refused.
+#[test]
+fn names_not_as_asked_and_a_cause_outside_a_failure_are_protocol_faults() {
+    if supervised("live::names_not_as_asked_and_a_cause_outside_a_failure_are_protocol_faults") {
+        return;
+    }
+    let unasked = edited(VALUES, c::Method::DebugStart, |start: &mut DebugStart| {
+        start.values = None;
+    });
+    let nameless = edited(
+        VALUES,
+        c::Method::DebugChanged,
+        |halt: &mut DebugChanged| {
+            if halt.token == 2 {
+                halt.inspection.as_mut().unwrap().bindings = None;
+            }
+        },
+    );
+    // After the breakpoint's observation, its inspection again with the failure's cause.
+    let failure_line = VALUES
+        .lines()
+        .filter(|line| line.contains(c::Method::DebugChanged.as_str()))
+        .nth(2)
+        .unwrap();
+    let failure: DebugChanged = {
+        let message = hbs_rpc::Message::parse(&failure_line.as_bytes()[2..]).unwrap();
+        c::DebugChanged::decode(message.field("params").unwrap())
+            .unwrap()
+            .value
+    };
+    let params = hbs_rpc::Message::parse(&failure_line.as_bytes()[2..])
+        .unwrap()
+        .field("params")
+        .unwrap()
+        .get()
+        .to_owned();
+    let again = c::DebugInspection {
+        run: failure.run.clone(),
+        token: 2,
+        inspection: failure.inspection.clone().unwrap(),
+    };
+    let again_line = failure_line
+        .replace(&params, again.encode().unwrap().get())
+        .replace(
+            c::Method::DebugChanged.as_str(),
+            c::Method::DebugInspection.as_str(),
+        );
+    let first_halt = VALUES
+        .lines()
+        .find(|line| line.contains(c::Method::DebugChanged.as_str()))
+        .unwrap();
+    let caused_at_break = VALUES.replace(
+        &format!("{first_halt}\n"),
+        &format!("{first_halt}\n{again_line}\n"),
+    );
+    for (name, script, method) in [
+        ("values-unasked", unasked, c::Method::DebugChanged),
+        ("values-nameless", nameless, c::Method::DebugChanged),
+        ("values-cause", caused_at_break, c::Method::DebugInspection),
+    ] {
+        assert_ne!(script, VALUES, "{name}");
+        let executable = install(name, format!("{script}! exit 0\n"));
+        let (mut control, mut events) = launched(&executable);
+        handshake(&mut control);
+        let start: DebugStart = request(&script, c::Method::DebugStart);
+        let StartOutcome::Started(_) = block_on(control.start_debug(start)).unwrap() else {
+            panic!("{name}: the start did not start");
+        };
+        if method == c::Method::DebugInspection {
+            let ClientEvent::Debug(_) = event(&mut events) else {
+                panic!("{name}: no breakpoint");
+            };
+        }
+        let ClientEvent::Ended(EngineEnd::Protocol(ProtocolFault::Unexpected { raw })) =
+            event(&mut events)
+        else {
+            panic!("{name}: the session did not end");
+        };
+        let line = hbs_rpc::Message::parse(raw.as_bytes()).unwrap();
+        assert!(
+            matches!(&line.kind, hbs_rpc::MessageKind::Notification { method: m } if m == method.as_str()),
+            "{name}: {raw}"
+        );
+    }
+    // A failure the engine gave no cause for is taken, its names as they came.
+    let untold = edited(
+        VALUES,
+        c::Method::DebugChanged,
+        |halt: &mut DebugChanged| {
+            if let Some(inspection) = halt.inspection.as_mut() {
+                inspection.stopped_by = None;
+            }
+        },
+    );
+    let executable = install("values-untold", format!("{untold}! exit 0\n"));
+    let (mut control, mut events) = launched(&executable);
+    handshake(&mut control);
+    let start: DebugStart = request(&untold, c::Method::DebugStart);
+    let StartOutcome::Started(started) = block_on(control.start_debug(start)).unwrap() else {
+        panic!("the start did not start");
+    };
+    let ClientEvent::Debug(at_break) = event(&mut events) else {
+        panic!("no breakpoint");
+    };
+    block_on(control.debug_control(DebugControl {
+        run: started.run.clone(),
+        token: at_break.token,
+        operation: Known::Known(DebugOperation::Continue),
+        breakpoints: None,
+    }))
+    .unwrap();
+    let ClientEvent::Debug(_) = event(&mut events) else {
+        panic!("no observation after the continue");
+    };
+    let ClientEvent::Debug(at_failure) = event(&mut events) else {
+        panic!("a failure without a cause was refused");
+    };
+    let inspection = at_failure.inspection.as_ref().unwrap();
+    assert_eq!(inspection.stopped_by, None);
+    assert!(inspection.bindings.is_some());
+}

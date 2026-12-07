@@ -180,6 +180,7 @@ fn a_bench_halts_inspection_follows_the_calls_at_it_and_holds_only_this_runs_rea
         breakpoints: Vec::new(),
         pause_on_failure: true,
         inspect: Some(true),
+        values: None,
     };
     // The run's input digest names the registry of this project (the target's pack among its
     // packs); the engine's refusal gives the one it computed, and the start goes with it.

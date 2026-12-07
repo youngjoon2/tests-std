@@ -162,7 +162,7 @@ fn place(out: &mut Object<'_>, position: &Position, range: &ByteRange) -> Result
 /// `{arg, origin, weak?}` in the order held, `[]` when it is empty; `weak` (`not_known`) only on
 /// an entry whose value is a declared "not known" word (judgment J132 4). Nothing when the line
 /// holds none.
-fn computed_inputs(
+pub(crate) fn computed_inputs(
     out: &mut Object<'_>,
     key: &str,
     inputs: Option<&[ComputedInput]>,

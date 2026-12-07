@@ -102,6 +102,12 @@ pub struct PersonEnd {
     pub asked: Arc<PersonAsked>,
     pub answer: Known<PersonReply>,
 }
+/// UXR-W3J: the names of a halt's place and what stopped a halt at a failure, as
+/// [`Inspection::bindings`] and [`Inspection::stopped_by`] carry them.
+pub use hbs_engine_client::{
+    BindingEntry, BindingKind, BindingState, INSPECTION_ENTRIES_MAX, ManualArgument as ArgValue,
+    MissingWhy, StopCause, StoppedBy, StoppedVerdict, ValueKind,
+};
 /// FX-LIVE: what a debug halt shows of its run, as [`DebugChanged::inspection`] carries it.
 pub use hbs_engine_client::{
     HeldBy, HeldEntry, HeldKind, Inspection, ManualCompletion, ObserverEntry, ObserverMode,
@@ -691,6 +697,9 @@ pub struct Runs {
     monitor_runs: bool,
     /// Debug starts ask for the inspection of each halt ([`Runs::inspect_debug_halts`], FX-LIVE).
     inspect_halts: bool,
+    /// Debug starts ask for the names and the stopping verdict of each halt with its inspection
+    /// ([`Runs::name_debug_halts`], UXR-C4).
+    halt_values: bool,
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
@@ -708,6 +717,7 @@ impl Runs {
             reviewed: Default::default(),
             monitor_runs: false,
             inspect_halts: false,
+            halt_values: false,
             active: None,
             next_id: 0,
             history_generation: 0,
@@ -739,6 +749,13 @@ impl Runs {
     /// panel calls it once. Without it a start's bytes are those of before.
     pub fn inspect_debug_halts(&mut self) {
         self.inspect_halts = true;
+    }
+    /// From the next debug start on, every debug start that asks for the inspection asks for the
+    /// names of each halt's place and what stopped a halt at a failure as well (`run.debug_start`
+    /// member `values`, UXR-C4). The composition whose panel shows them calls it once, with
+    /// [`Runs::inspect_debug_halts`]. Without it a start's bytes are those of before.
+    pub fn name_debug_halts(&mut self) {
+        self.halt_values = true;
     }
     /// Pure lookup in the immutable result. A recorded input that failed to load keeps its error.
     pub fn input_text(

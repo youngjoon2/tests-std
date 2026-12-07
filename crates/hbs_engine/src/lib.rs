@@ -26,7 +26,8 @@ mod fit;
 mod guard;
 mod inspect;
 pub use inspect::{
-    Bounded, HeldBy, HeldEntry, HeldWhat, INSPECTION_ENTRIES_MAX, Inspection, ObserverEntry,
+    BindingEntry, BindingKind, BindingState, Bounded, HeldBy, HeldEntry, HeldWhat,
+    INSPECTION_ENTRIES_MAX, Inspection, MissingWhy, ObserverEntry, StopCause, StoppedBy,
     TargetEntry, TargetRead,
 };
 mod journal;

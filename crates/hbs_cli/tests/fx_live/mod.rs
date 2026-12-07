@@ -140,13 +140,25 @@ fn pin(project: &Path, relative: &str) -> c::InputFile {
 /// The transcript's debug start of `project`'s files into `output`, with `inspect` as given,
 /// pinned to the run input digest the engine names when it refuses the transcript's placeholder.
 fn start(engine: &mut Engine, project: &Path, output: &Path, inspect: Option<bool>) -> c::Started {
+    start_of(engine, project, output, "tests/live.hbt", (inspect, None))
+}
+
+/// [`start`] of the test file `test`, with `inspect` and `values` (UXR-C4) as given.
+fn start_of(
+    engine: &mut Engine,
+    project: &Path,
+    output: &Path,
+    test: &str,
+    (inspect, values): (Option<bool>, Option<bool>),
+) -> c::Started {
     let mut debug = c::DebugStart::decode(sent(c::Method::DebugStart).field("params").unwrap())
         .unwrap()
         .value;
-    debug.start.tests = vec![pin(project, "tests/live.hbt")];
+    debug.start.tests = vec![pin(project, test)];
     debug.start.profile_chain = vec![pin(project, "duts/board_l.dut.toml")];
     debug.start.output_parent = output.to_str().unwrap().to_owned();
     debug.inspect = inspect;
+    debug.values = values;
     let reply = |message: Message| {
         c::StartReply::decode(message.field("result").unwrap())
             .unwrap()
@@ -327,4 +339,183 @@ fn a_halt_carries_the_hand_transcripts_inspection_and_reads_nothing_for_it() {
     }
     assert_eq!(records[0], records[1]);
     engine.shutdown();
+}
+
+/// A test of the live project's board with names (UXR-W3J): a `let` of the measured voltage at
+/// line 7, a `for each` over two voltages whose round copies its variable (lines 8 and 9), the
+/// failing `expect` at line 11 (0.25 A after 500 ms) and a `let` after it at line 12.
+const NAMES: &str = "uses supply main\n\ntest Names\n  setup\n    main.set voltage=12V limit=2A\n    main.on\n  let supply = main.voltage\n  for each level in 9 V, 12 V\n    let copy = $level\n  wait 500 ms\n  expect main.current in 0.5 A .. 1 A\n  let late = main.current\n  teardown\n    main.off\n";
+
+/// Acceptance ACC-7.44, the host's share, over the real `hbs.exe engine` and `hbs-sim.exe`: a
+/// debug start that asks for the values gets at the failure the names of the test in the plan's
+/// order (`supply` with its value and the origin `measured`, the loop variable `level` with the
+/// last round's value and no origin, its copy `copy` with no origin, `late` not reached:
+/// `empty`, no value), and what stopped it: a failure at line 11 whose one verdict line is the
+/// record's verdict line of that line, value, origin, evidence and clock as written. A start that
+/// asks only for the inspection gets neither member (the bytes of before), and the two runs write
+/// the same record: the engine read nothing for the names. The slips: a name not reached sent
+/// with a value, a loop variable sent with an origin, the stopping verdict not the record's, the
+/// members sent to a start that did not ask, a read made for them.
+#[test]
+fn a_failure_halt_carries_the_names_and_the_records_verdict_when_asked() {
+    if support::supervised(
+        "fx_live::a_failure_halt_carries_the_names_and_the_records_verdict_when_asked",
+    ) {
+        return;
+    }
+    let (executable, project, output) = case();
+    std::fs::write(project.join("tests/names.hbt"), NAMES).unwrap();
+    let test = pin(&project, "tests/names.hbt").sha256;
+    let mut engine = Engine::launch(&executable, &project);
+    let hello = engine.call(
+        c::Method::Initialize,
+        sent(c::Method::Initialize).field("params").unwrap(),
+    );
+    assert!(hello.field("result").is_some(), "{}", hello.raw());
+    let units = hbs_schema::UnitTable::product();
+    let mut records = Vec::new();
+    for values in [Some(true), None] {
+        let started = start_of(
+            &mut engine,
+            &project,
+            &output,
+            "tests/names.hbt",
+            (Some(true), values),
+        );
+        let seen = observations(&mut engine, &started, &test);
+        let halts: Vec<_> = seen
+            .iter()
+            .filter(|s| s.changed.state == Known::Known(c::DebugState::AtFailure))
+            .collect();
+        assert_eq!(
+            halts.len(),
+            1,
+            "{:#?}",
+            seen.iter().map(|s| &s.line).collect::<Vec<_>>()
+        );
+        let inspection = halts[0].changed.inspection.clone().unwrap();
+        let folder = Path::new(&started.directory);
+        let lines = support::record_lines(folder);
+        if values.is_none() {
+            assert_eq!((inspection.bindings, inspection.stopped_by), (None, None));
+            records.push(masked(&lines));
+            continue;
+        }
+        let (names, omitted) = inspection.bindings.clone().expect("the names, asked for");
+        assert_eq!(omitted, 0);
+        let listed: Vec<_> = names
+            .iter()
+            .map(|b| {
+                (
+                    b.name.as_str(),
+                    b.kind.clone(),
+                    b.step.line,
+                    b.state.clone(),
+                    b.origin.clone(),
+                    b.value
+                        .as_ref()
+                        .map(|v| (v.value.get().to_owned(), v.unit.clone())),
+                )
+            })
+            .collect();
+        let volts = |text: &str| Some((format!("\"{text}\""), Some("V".to_owned())));
+        let value = Known::Known(c::BindingState::Value);
+        let r#let = Known::Known(c::BindingKind::Let);
+        assert_eq!(listed.len(), 4, "{listed:#?}");
+        assert_eq!(
+            (
+                &listed[0].0,
+                &listed[0].1,
+                listed[0].2,
+                &listed[0].3,
+                &listed[0].4
+            ),
+            (
+                &"supply",
+                &r#let,
+                7,
+                &value,
+                &Some(Known::Known(hbs_schema::Origin::Measured))
+            )
+        );
+        assert!(listed[0].5.is_some());
+        assert_eq!(
+            listed[1],
+            (
+                "level",
+                Known::Known(c::BindingKind::Loop),
+                8,
+                value.clone(),
+                None,
+                volts("12")
+            )
+        );
+        assert_eq!(
+            listed[2],
+            ("copy", r#let.clone(), 9, value, None, volts("12"))
+        );
+        assert_eq!(
+            listed[3],
+            (
+                "late",
+                r#let,
+                12,
+                Known::Known(c::BindingState::Empty),
+                None,
+                None
+            )
+        );
+        let stopped = inspection.stopped_by.expect("the cause of the failure");
+        assert_eq!(stopped.cause, Known::Known(c::StopCause::Failure));
+        assert_eq!(stopped.step.as_ref().map(|s| s.line), Some(11));
+        assert_eq!((stopped.verdicts.len(), stopped.verdicts_omitted), (1, 0));
+        let sent_line = &stopped.verdicts[0];
+        let written: Vec<_> = lines
+            .iter()
+            .filter_map(|line| {
+                match hbs_wire::record::decode_line(line, &units)
+                    .unwrap()
+                    .value
+                    .body
+                {
+                    hbs_record::EventBody::Verdict(verdict) if verdict.step.line == 11 => {
+                        Some(verdict)
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(written.len(), 1);
+        let line = &written[0];
+        assert_eq!(sent_line.step, line.step);
+        assert_eq!(sent_line.mode, Known::Known(line.mode));
+        assert_eq!(sent_line.verdict, Known::Known(line.verdict.kind()));
+        assert_eq!(sent_line.reason.as_deref(), line.verdict.reason());
+        assert_eq!(sent_line.origin, line.origin.map(Known::Known));
+        assert_eq!(sent_line.evidence, line.evidence);
+        assert_eq!(sent_line.clock, line.clock.map(Known::Known));
+        let quantity = match line.value.as_ref().and_then(hbs_record::LineValue::known) {
+            Some(hbs_schema::Value::Quantity(q)) => q.clone(),
+            other => panic!("the record's value {other:?}"),
+        };
+        let sent_value = sent_line.value.as_ref().expect("the verdict's value");
+        assert_eq!(
+            (sent_value.value.get(), sent_value.unit.as_deref()),
+            (
+                format!("\"{}\"", quantity.value).as_str(),
+                Some(quantity.unit.symbol.as_str())
+            )
+        );
+        records.push(masked(&lines));
+    }
+    assert_eq!(records[0], records[1]);
+    engine.shutdown();
+}
+
+/// A record's lines with the header masked (its run, time and paths).
+fn masked(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| hbs_wire::record::mask_header(line).unwrap())
+        .collect()
 }

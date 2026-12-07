@@ -13,6 +13,7 @@ mod requested_by;
 mod start;
 mod suites;
 mod template;
+mod values;
 
 use crate::support::raw;
 use hbs_wire::control::*;

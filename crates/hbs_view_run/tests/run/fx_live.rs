@@ -113,6 +113,8 @@ fn inspection(source: Source) -> Inspection {
             },
         ],
         observers_omitted: 2,
+        bindings: None,
+        stopped_by: None,
     }
 }
 
@@ -336,6 +338,7 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
             ),
             info("준비된 관측자 · expect · uart.line · example.hbt · 9줄 · 판정 구간 시작 전"),
             info("준비된 관측자 · 그 밖에 2개"),
+            warning("이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)"),
             info("역할 읽기 · uart.line.text · READY · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
         ]
     );
@@ -364,6 +367,7 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
             "Armed observer · watch never · uart.line · example.hbt · line 5 · judged from 0 ns · Virtual clock",
             "Armed observer · expect · uart.line · example.hbt · line 9 · window not yet open",
             "Armed observer · 2 more",
+            "Names · Unknown (the engine reported no names)",
             "Role reading · uart.line.text · READY · Measurement · Simulation · Age 30 ns · Virtual clock",
         ]
     );
@@ -384,6 +388,8 @@ fn what_a_halt_lacks_is_said_and_a_bench_value_names_its_driver(cx: &mut TestApp
         targets_omitted: 0,
         observers: vec![],
         observers_omitted: 0,
+        bindings: None,
+        stopped_by: None,
     };
     let mut nothing = station(Source::Simulated);
     nothing.run_monitor = None;
@@ -402,6 +408,10 @@ fn what_a_halt_lacks_is_said_and_a_bench_value_names_its_driver(cx: &mut TestApp
                 Icon::Warning
             ),
             ("준비된 관측자 없음".to_owned(), Icon::Info),
+            (
+                "이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)".to_owned(),
+                Icon::Warning
+            ),
             (
                 "역할 읽기 · 쓸 수 없음(이 실행의 모니터 값 없음)".to_owned(),
                 Icon::Warning
@@ -452,6 +462,8 @@ fn the_next_run_of_an_id_shows_none_of_the_ended_runs_values(cx: &mut TestAppCon
         targets_omitted: 0,
         observers: vec![],
         observers_omitted: 0,
+        bindings: None,
+        stopped_by: None,
     };
     let mut next = halted(false, DebugState::AtBreakpoint, Some(empty));
     Arc::make_mut(next.current.as_mut().unwrap()).monitor_from = 2;
@@ -524,6 +536,8 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
         targets_omitted: 0,
         observers: vec![],
         observers_omitted: 0,
+        bindings: None,
+        stopped_by: None,
     };
     let after = Inspection {
         held: vec![],
@@ -564,6 +578,7 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
             "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · test · example.hbt · 4줄",
             "타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음",
             "준비된 관측자 없음",
+            "이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)",
         ]
     );
     v.update(|_, cx| s.runs().update(cx, |r, cx| fixtures::publish(r, again, cx)));
@@ -573,6 +588,7 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
             "잡고 있는 자원 없음",
             "타깃 상태 · probe · halted · 측정 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계",
             "준비된 관측자 없음",
+            "이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)",
         ]
     );
 }
@@ -649,6 +665,8 @@ fn a_values_words_are_the_monitors_words(cx: &mut TestAppContext) {
         targets_omitted: 0,
         observers: vec![],
         observers_omitted: 0,
+        bindings: None,
+        stopped_by: None,
     };
     let mut state = station(Source::Bench);
     let batch = Arc::make_mut(&mut Arc::make_mut(&mut state.bench.monitor).batches[0]);
@@ -794,5 +812,204 @@ fn the_readings_columns_stay_put_when_a_value_grows(cx: &mut TestAppContext) {
     for (before, after) in short.iter().zip(&long) {
         assert_eq!(before.left(), after.left());
         assert_eq!(before.size.width, after.size.width);
+    }
+}
+
+/// UXR-W3J: a halt's names of every state and what stopped a halt at a failure (one verdict line),
+/// by hand, for a start that asked for the values.
+fn named(source: Source) -> Inspection {
+    use hbs_runs::{BindingEntry, BindingKind, BindingState, MissingWhy, StopCause, StoppedBy};
+    use hbs_runs::{StoppedVerdict, fixtures::spelled};
+    let volts = |text: &str, unit: &str| {
+        spelled(&hbs_schema::Value::Quantity(hbs_schema::Quantity {
+            value: hbs_schema::Decimal::parse(text).unwrap(),
+            unit: hbs_schema::UnitTable::product()
+                .lookup(unit)
+                .unwrap()
+                .clone(),
+        }))
+    };
+    let name = |name: &str, kind: BindingKind, at: u32, state: BindingState| BindingEntry {
+        kind: Known::Known(kind),
+        name: name.into(),
+        step: line(at),
+        state: Known::Known(state),
+        value: None,
+        origin: None,
+        computed_from: None,
+        not_known: false,
+        why: None,
+    };
+    let mut inspection = inspection(source);
+    inspection.bindings = Some((
+        vec![
+            BindingEntry {
+                value: Some(volts("3.30", "V")),
+                origin: Some(Known::Known(Origin::Measured)),
+                ..name("supply", BindingKind::Let, 6, BindingState::Value)
+            },
+            BindingEntry {
+                value: Some(spelled(&hbs_schema::Value::Int(2))),
+                ..name("channel", BindingKind::Loop, 7, BindingState::Value)
+            },
+            name("current", BindingKind::Let, 10, BindingState::Empty),
+            BindingEntry {
+                why: Some(Known::Known(MissingWhy::Failed)),
+                ..name("limit", BindingKind::Let, 14, BindingState::Missing)
+            },
+            BindingEntry {
+                why: Some(Known::Known(MissingWhy::Errored)),
+                ..name("reply", BindingKind::Let, 15, BindingState::Missing)
+            },
+            name("seed", BindingKind::Let, 16, BindingState::Sensitive),
+            BindingEntry {
+                value: Some(spelled(&hbs_schema::Value::Word(
+                    hbs_schema::fixtures::name("unknown"),
+                ))),
+                origin: Some(Known::Known(Origin::SetpointReadback)),
+                not_known: true,
+                ..name("mode", BindingKind::Let, 17, BindingState::Value)
+            },
+        ],
+        2,
+    ));
+    inspection.stopped_by = Some(StoppedBy {
+        cause: Known::Known(StopCause::Failure),
+        step: Some(line(11)),
+        verdicts: vec![StoppedVerdict {
+            step: line(11),
+            mode: Known::Known(ObserverMode::Expect),
+            verdict: Known::Known(hbs_schema::VerdictKind::Fail),
+            reason: None,
+            value: Some(volts("0.120", "A")),
+            origin: Some(Known::Known(Origin::Measured)),
+            evidence: Some(TimeInterval {
+                earliest: Some(Nanos(400)),
+                latest: Nanos(400),
+            }),
+            clock: Some(Known::Known(ClockName::Virtual)),
+        }],
+        verdicts_omitted: 0,
+    });
+    inspection
+}
+
+/// Acceptance ACC-7.44, the panel's share: at a failure the section `멈춘 까닭` heads the tab
+/// (its cause and line, then the verdict line with the observed value, origin, source, clock
+/// and interval), and the section `이름` lists each name with its kind, its value or why it has
+/// none in the availability words, its origin (a loop variable's: the plan wrote it), the run's
+/// source and its line, the sensitive one masked, the "not known" word beside `알 수 없음`, and
+/// the engine's count past its bound. In English the same rows. The slips: a name without a
+/// value drawn as 0 or an empty text, a loop variable's origin drawn as a measurement or a
+/// command, a sensitive value shown, the cause below the other sections or missing, the
+/// verdict's value recomputed.
+#[gpui::test]
+fn the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them(cx: &mut TestAppContext) {
+    let pick = |rows: Vec<(String, Icon)>| -> Vec<String> {
+        rows.into_iter()
+            .map(|(text, _)| text)
+            .filter(|text| {
+                ["멈춘 까닭", "이름", "Stopped by", "Names"]
+                    .iter()
+                    .any(|head| text.starts_with(head))
+            })
+            .collect()
+    };
+    let at_failure = || halted(false, DebugState::AtFailure, Some(named(Source::Simulated)));
+    let korean = shown(cx, Korean, station(Source::Simulated), at_failure());
+    assert!(korean[0].0.starts_with("멈춘 까닭"), "{korean:#?}");
+    assert_eq!(
+        pick(korean),
+        [
+            "멈춘 까닭 · 실패 · example.hbt · 11줄",
+            "멈춘 까닭 · 실패 · 관측 0.120 A · 측정 · 시뮬레이션 · 가상 · 400 ns..400 ns · example.hbt · 11줄",
+            "이름",
+            "이름 · supply · let · 3.30 V · 측정 · 시뮬레이션 · example.hbt · 6줄",
+            "이름 · channel · for each · 2 · 없음(계획이 적은 값) · 시뮬레이션 · example.hbt · 7줄",
+            "이름 · current · let · 쓸 수 없음(아직 닿지 않음) · 시뮬레이션 · example.hbt · 10줄",
+            "이름 · limit · let · 쓸 수 없음(값을 내지 못함 · 실패) · 시뮬레이션 · example.hbt · 14줄",
+            "이름 · reply · let · 쓸 수 없음(값을 내지 못함 · 오류) · 시뮬레이션 · example.hbt · 15줄",
+            "이름 · seed · let · 쓸 수 없음(민감한 읽기 · 값 가림) · 시뮬레이션 · example.hbt · 16줄",
+            "이름 · mode · let · unknown · 알 수 없음 · 설정값 되읽기 · 시뮬레이션 · example.hbt · 17줄",
+            "이름 · 외 2개",
+        ]
+    );
+    let english = shown(cx, English, station(Source::Simulated), at_failure());
+    assert_eq!(
+        pick(english),
+        [
+            "Stopped by · Failed · example.hbt · line 11",
+            "Stopped by · Failed · observed 0.120 A · Measurement · Simulation · Virtual · 400 ns..400 ns · example.hbt · line 11",
+            "Names",
+            "Names · supply · let · 3.30 V · Measurement · Simulation · example.hbt · line 6",
+            "Names · channel · for each · 2 · None (written in the plan) · Simulation · example.hbt · line 7",
+            "Names · current · let · Unavailable (not reached yet) · Simulation · example.hbt · line 10",
+            "Names · limit · let · Unavailable (gave no value · failed) · Simulation · example.hbt · line 14",
+            "Names · reply · let · Unavailable (gave no value · error) · Simulation · example.hbt · line 15",
+            "Names · seed · let · Unavailable (sensitive reading · value masked) · Simulation · example.hbt · line 16",
+            "Names · mode · let · unknown · Unknown · Setpoint readback · Simulation · example.hbt · line 17",
+            "Names · 2 more",
+        ]
+    );
+}
+
+/// What the engine did not give is `알 수 없음` where it would stand: a failure without a cause,
+/// a halt of a start that did not ask for the names; an error's stop without a verdict line says
+/// where its detail is; a halt with no names says so; a breakpoint has no cause; a run that goes
+/// on has neither section. The slips: a missing cause drawn as none or as a pass, unasked names
+/// drawn as an empty list, a cause at a breakpoint, a section of a running run.
+#[gpui::test]
+fn what_the_engine_did_not_give_is_unknown_and_a_running_run_has_no_section(
+    cx: &mut TestAppContext,
+) {
+    use hbs_runs::{StopCause, StoppedBy};
+    let first = |cx: &mut TestAppContext, state, inspection| {
+        let rows = shown(
+            cx,
+            Korean,
+            station(Source::Simulated),
+            halted(false, state, Some(inspection)),
+        );
+        rows.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+    };
+    let mut untold = named(Source::Simulated);
+    untold.stopped_by = None;
+    let rows = first(cx, DebugState::AtFailure, untold);
+    assert_eq!(rows[0], "멈춘 까닭 · 알 수 없음(엔진이 알리지 않음)");
+    let mut errored = named(Source::Simulated);
+    errored.stopped_by = Some(StoppedBy {
+        cause: Known::Known(StopCause::Error),
+        step: Some(line(19)),
+        verdicts: Vec::new(),
+        verdicts_omitted: 0,
+    });
+    let rows = first(cx, DebugState::AtFailure, errored);
+    assert_eq!(
+        rows[0],
+        "멈춘 까닭 · 오류 · example.hbt · 19줄 · 세부는 결과의 그 줄에 있음"
+    );
+    assert!(!rows[1].starts_with("멈춘 까닭"), "{rows:#?}");
+    let mut lineless = named(Source::Simulated);
+    if let Some(stopped) = lineless.stopped_by.as_mut() {
+        stopped.step = None;
+    }
+    let rows = first(cx, DebugState::AtFailure, lineless);
+    assert_eq!(rows[0], "멈춘 까닭 · 실패 · 줄 알 수 없음");
+    let rows = first(cx, DebugState::AtFailure, inspection(Source::Simulated));
+    assert!(
+        !rows.iter().any(|row| row.starts_with("멈춘 까닭")),
+        "{rows:#?}"
+    );
+    assert!(rows.contains(&"이름 · 알 수 없음(엔진이 이름의 값을 알리지 않음)".to_owned()));
+    let mut nameless = inspection(Source::Simulated);
+    nameless.bindings = Some((Vec::new(), 0));
+    let rows = first(cx, DebugState::AtBreakpoint, nameless);
+    assert!(rows.contains(&"이름 없음".to_owned()), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.starts_with("멈춘 까닭")));
+    for state in [DebugState::Running, DebugState::StopRequested] {
+        assert!(
+            first(cx, state, named(Source::Simulated)).is_empty(),
+            "{state:?}"
+        );
     }
 }

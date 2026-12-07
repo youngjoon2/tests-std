@@ -162,6 +162,8 @@ fn the_run_panel_knows_the_monitors_registry_and_names_each_bench_values_level(
             targets_omitted: 0,
             observers: vec![],
             observers_omitted: 0,
+            bindings: None,
+            stopped_by: None,
         });
     }
     runs.update(&mut h.cx, |r, cx| hbs_runs::fixtures::publish(r, halt, cx));

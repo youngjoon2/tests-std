@@ -21,6 +21,8 @@ pub(crate) fn done<T: Send + 'static>(result: Result<T, ClientError>) -> Reply<T
 struct Asked {
     monitored: bool,
     inspected: bool,
+    /// The names and the stopping verdict of each halt (`values`, UXR-C4).
+    valued: bool,
 }
 
 fn owner(weak: Weak<Session>) -> Result<Arc<Session>, ClientError> {
@@ -157,6 +159,7 @@ impl EngineControl {
         let asked = Asked {
             monitored: start.monitor == Some(true),
             inspected: false,
+            valued: false,
         };
         self.start_with(start.target.clone(), c::Method::Start, asked, &start)
     }
@@ -165,6 +168,7 @@ impl EngineControl {
         let asked = Asked {
             monitored: start.start.monitor == Some(true),
             inspected: start.inspect == Some(true),
+            valued: start.values == Some(true),
         };
         self.start_with(
             start.start.target.clone(),
@@ -226,6 +230,8 @@ impl EngineControl {
                         state.debug_token = None;
                         state.monitored = asked.monitored;
                         state.inspected = asked.inspected;
+                        state.valued = asked.valued;
+                        state.halt_at_failure = false;
                         state.halt_clocked = None;
                         state.person_last = 0;
                         state.person_open = None;

@@ -269,3 +269,9 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 - **옮김.** `BenchControl::manage_permit(&PermitAction) -> Reply<PermitReport>`. `EngineControl`은 다른 벤치 요청과 같은 `bench_reply`(정상 차선)로 보낸다: 벤치 제어를 협상하지 않은 엔진에는 보내지 않고 `ClientError::NotReady`다. 몸을 바꾸지 않고 옮긴다. 답을 잃으면 다시 보내지 않는다(`revoke`도): 모델이 목록을 다시 읽어 사실을 안다. 답에 제 기한을 두지 않는 것은 다른 요청과 같다.
 - **다시 내보냄.** `PermitAction`, `PermitOperation`, `PermitReport`, `PermitEntry`, `PermitDevice`, `PERMIT_UNKNOWN`(`hbs_wire.md`의 「꾸러미 UXR-W3I」).
 - **재생 시험.** `tests/bench`의 `permits_are_listed_and_revoked_as_the_hand_transcript_writes_them`: 손 기준 `fixtures/s16/control/permits.transcript`의 교환에 이 세션의 악수와 끝(`fixtures/s9/safe/recover.transcript`의 머리, `engine.shutdown`)을 붙이고 id를 이 세션의 것으로 바꾼 대본이다. 보낸 줄이 대본의 요청 줄과 같고(일지), 답과 거부가 그대로 온다. 벤치 제어 없는 엔진에는 아무것도 보내지 않는다.
+
+## 꾸러미 UXR-W3J · 멈춤의 이름과 멈춘 까닭 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 J)
+
+- **옮김.** `start_debug`가 `DebugStart::values`를 바꾸지 않고 보내고, 디버그 관찰과 `ClientEvent::Inspection`의 `bindings`·`stopped_by`를 그대로 넘긴다. 다시 내보냄: `BindingEntry`, `BindingKind`, `BindingState`, `MissingWhy`, `StopCause`, `StoppedBy`, `StoppedVerdict`, `ValueKind`(이름과 판정 줄의 값은 `ManualArgument`의 꼴이다).
+- **거절(원문을 가진 프로토콜 끝).** 위 「계약 변경 UXR-C4」의 셋 그대로다: `values`를 청하지 않은 시작의 들여다보기에 `bindings`나 `stopped_by`가 있음, 청한 시작의 들여다보기에 `bindings`가 없음, `at-failure`가 아닌 멈춤의 들여다보기에 `stopped_by`가 있음(관찰은 코덱이, 같은 토큰의 다시 보낸 들여다보기는 이 크레이트가 그 멈춤의 상태로 본다: `State::halt_at_failure`). `at-failure`에 `stopped_by`가 없는 것은 받는다.
+- **시험.** `tests/live`: `values.transcript`의 재생(일지가 대본의 요청 줄과 같음, 이름과 까닭이 호출자에게 감), 거절 셋, 까닭 없는 실패를 받음.

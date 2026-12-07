@@ -3120,3 +3120,9 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
   - `src/permits.rs`의 `the_host_lists_the_permits_and_revokes_the_one_asked_for`(손으로 지은 저장소: 차례, 만료 여부와 그 순간, 신원 철자, 테스트 묶음, 거두기 뒤 남은 하나, 다른 저장 파일의 바이트, 없는 id의 `permit_unknown`과 허가 파일의 바이트), `the_host_refuses_what_it_cannot_do_and_says_why`(세 거부, 깨진 허가 파일의 `store_format`과 그 글).
   - `tests/bench_run/interactive/permits.rs`의 `a_revoked_permit_no_longer_starts_an_unattended_run`(실제 stdio 소유자: 나열, 없는 id의 거부, 거두기, 저장소에 없음, 그 id의 `hbs run --arm`이 `permit-missing`으로 거부되고 잠금이 없음).
   - `tests/bench_run/interactive.rs`의 `only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`에 더한 몫: 무장한 벤치에서 발급한 허가를 같은 연결로 나열하고 거둔 뒤 벤치가 그대로 `armed`다(`bench.keep`의 관찰).
+
+## 꾸러미 UXR-W3J · 멈춤의 이름과 멈춘 까닭 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 J)
+
+- 엔진 모드의 `run.debug_start`가 `"values":true`를 실었으면(`inspect`와 함께만: 코덱이 거부한다) 실행 다리가 `with_values`로 들여다보기마다 엔진의 이름과 멈춘 까닭을 싣는다(`run_bridge/debug.rs`의 `inspected`). 값은 기록 줄의 꼴(`value_to_wire`, 단위를 모르는 양과 단위 값은 적힌 그대로)이고, 판정 줄은 엔진이 기록에 쓴 줄의 같은 멤버다. 청하지 않은 시작의 들여다보기에는 두 멤버가 없다(앞의 바이트).
+- 철자를 짓지 못하는 값은 엔진 오류(`UnexpectedInput`)이고 빼고 보내지 않는다.
+- 시험: `tests/fx_live`의 `a_failure_halt_carries_the_names_and_the_records_verdict_when_asked`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 실패의 이름 넷과 판정 줄이 기록의 줄과 같음, 청하지 않은 시작에는 두 멤버 없음, 두 실행의 기록이 같음).
