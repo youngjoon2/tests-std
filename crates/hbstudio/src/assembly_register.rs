@@ -1212,6 +1212,9 @@ pub(super) fn availability(
     if let Some(available) = super::walk::availability(id, fixed, parts, cx) {
         return available;
     }
+    if let Some(available) = super::w3n::availability(id, models, fixed, parts, cx) {
+        return available;
+    }
     if let Some(available) = super::nav::availability(id, context, models, fixed, parts, cx) {
         return available;
     }

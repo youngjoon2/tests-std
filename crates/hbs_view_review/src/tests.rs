@@ -186,8 +186,9 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
     });
     cx.run_until_parked();
     assert_eq!(actions.borrow().len(), 2);
+    // Rejecting all asks first (contract change UXR-C4): nothing is discarded by the key.
     press(&mut cx, "shift-alt-z");
-    assert!(cx.update(|_, cx| model.read(cx).review().rows.is_empty()));
+    assert!(!cx.update(|_, cx| model.read(cx).review().rows.is_empty()));
 }
 
 /// FR-UXB-17, FR-ALL-24: the review shows each fragment line by line, a removed line with `-`
@@ -784,3 +785,5 @@ fn the_fragment_head_is_secondary_and_its_lines_run_across_the_detail() {
         );
     }
 }
+
+mod uxr_w3n;

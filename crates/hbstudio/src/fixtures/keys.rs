@@ -1,8 +1,8 @@
 //! The hand copy of the key tables of contract change KEY-C (package KEY-G1; judgment J144 F5),
 //! written from `docs/interfaces/hbs_keymap.md` 12.2 (the command key policies), 12.3 (the
 //! default table outside the editor's tables), 12.5 (contract change UXR-C2, package UXR-RUN)
-//! 12.6 (package UXR-W3K) and 12.7 (package UXR-W3M), never from the code under test. The tests compare the assembly's
-//! catalog with it.
+//! 12.6 (package UXR-W3K), 12.7 (package UXR-W3M) and 12.8 (package UXR-W3N), never from the
+//! code under test. The tests compare the assembly's catalog with it.
 
 /// The commands of 12.2 and 12.5 by policy, in the order of their tables.
 pub const CONFIRMATION_FOLLOWS: [&str; 12] = [
@@ -30,9 +30,9 @@ pub const NO_KEY: [&str; 3] = [
 
 /// The commands of 12.2 whose policy is `free`, group by group (views and moves 32, zoom 3,
 /// record walks 11, files 18, scenario 1, conversation 2, breakpoint 1, editor 12, choosing 3,
-/// run 1, stop 1, debugger 6, bench 5, keys 3), then the eighteen of 12.5, the one of 12.6 and the
-/// one of 12.7.
-pub const FREE: [&str; 120] = [
+/// run 1, stop 1, debugger 6, bench 5, keys 3), then the eighteen of 12.5, the one of 12.6, the
+/// one of 12.7 and the three of 12.8.
+pub const FREE: [&str; 123] = [
     "hbstudio.show.explorer",
     "hbstudio.show.outline",
     "hbstudio.show.command",
@@ -157,6 +157,10 @@ pub const FREE: [&str; 120] = [
     "hbstudio.results.walk_from_here",
     // 12.7
     "hbstudio.breakpoints.toggle",
+    // 12.8
+    "hbstudio.review.go_to_source",
+    "hbstudio.conversation.go_to_waiting_card",
+    "hbstudio.conversation.open_closed",
 ];
 
 /// The commands of 12.2 that show another action's key, with that action ("보이는 키").
@@ -309,7 +313,8 @@ pub const ACTIONS: [(&str, &str); 15] = [
     ("review.accept_current", "free"),
     ("review.reject_current", "free"),
     ("review.accept_all", "free"),
-    ("review.reject_all", "free"),
+    // 12.8: the discard asks first (contract change UXR-C4).
+    ("review.reject_all", "confirmation-follows"),
     ("review.cancel_confirmation", "no-key"),
     ("conversation.allow_once", "free"),
     ("conversation.reject_once", "free"),

@@ -582,6 +582,18 @@ impl Assist {
         self.set_review(review, cx);
     }
 
+    /// The conversation's session is over (`Assist::close`): its new files go, and what an
+    /// earlier channel still delivers is dropped. The cards and the channel's end stay for the
+    /// history the panel keeps showing (ADR 0072, `ux.md` 8.2 「끊긴 세션」).
+    pub(crate) fn forget_proposals(&mut self, cx: &mut Context<Self>) {
+        self.close_link();
+        self.operating.generation += 1;
+        self.operating.proposals.clear();
+        self.publish_operations(cx);
+        let review = (*self.review).clone();
+        self.set_review(review, cx);
+    }
+
     /// Drops the link: the task closes the channel without waiting for the server (an answer
     /// that waits ends, `link`). True when there was one.
     fn close_link(&mut self) -> bool {

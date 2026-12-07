@@ -249,6 +249,8 @@ pub(super) struct Runtime {
     new_files: Vec<review::NewFileAnalysis>,
     /// The number of the last analysis of a new file started.
     analyses: u64,
+    /// The shell's answers to the review's question of [모두 거절] (package UXR-W3N).
+    pub(super) review_answers: Option<Subscription>,
 }
 impl Runtime {
     fn choices_for(&mut self, agent: hbs_assist::Agent) -> &mut hbs_workspace::AgentChoices {
@@ -314,6 +316,20 @@ impl Assembly {
     }
     pub fn review_panel(&self) -> Option<Entity<ReviewPanel>> {
         self.parts.review.borrow().clone()
+    }
+    /// The path of the attachment `id` (package UXR-W3N, [원문 줄로 가기]): its open document's,
+    /// or the unopened file's; `None` for an attachment this conversation does not hold.
+    pub(super) fn assist_target_path(&self, id: AttachmentId, cx: &App) -> Option<PathBuf> {
+        let target = self.assist.targets.iter().find(|t| t.id == id)?;
+        match &target.source {
+            Source::Open(doc) => self
+                .models
+                .documents
+                .read(cx)
+                .snapshot(*doc)
+                .map(|d| d.path.to_path_buf()),
+            Source::Disk { path, .. } => Some(path.to_path_buf()),
+        }
     }
     pub(super) fn show_assist(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(shell) = self.shell.clone()
@@ -393,6 +409,12 @@ impl Assembly {
             subs.push(
                 cx.subscribe(&p, |s, _, e: &hbs_view_review::ReviewAction, cx| {
                     s.review_action(e, cx)
+                }),
+            );
+            // The question of [모두 거절] in the shell (package UXR-W3N).
+            subs.push(
+                cx.subscribe(&p, |s, panel, e: &hbs_view_review::ReviewPrompt, cx| {
+                    s.ask_reject_all(panel, e, cx)
                 }),
             );
         }

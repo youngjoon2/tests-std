@@ -13,10 +13,15 @@ use std::sync::Arc;
 
 mod chip_strip;
 mod chips;
+mod closed;
 mod config;
 mod header;
 mod operations;
 pub use chips::{AttachmentChoice, CarriedCopy, StepLabel};
+pub use closed::{
+    BACK_TO_CURRENT, NO_CLOSED_CONVERSATION, NO_WAITING_CARD, closed_row_text, discard_text,
+    dropped_closed_text, reading_text,
+};
 pub const CONTEXT: &str = "HbsConversation";
 actions!(hbs_conversation, [AllowOnce, RejectOnce]);
 /// The conversation's actions and their default keys in [`CONTEXT`] (contract change KEY-C,
@@ -76,6 +81,21 @@ pub enum ConversationAction {
     /// [설정 열기] on the line `AI 조작 · 승인 없이 진행(설정 11)` (package UXR-FLOW).
     OpenApprovalSetting,
 }
+/// The title of `대화: 기다리는 카드로 가기` (package UXR-W3N, `hbs_keymap.md` 12.8): the focus to
+/// the refusing button of the card that has waited longest; it answers nothing.
+pub const GO_TO_WAITING_CARD: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
+    "Conversation: Go to the waiting card",
+    "대화: 기다리는 카드로 가기",
+);
+/// The title of `대화: 닫은 대화 열기` (package UXR-W3N, `hbs_keymap.md` 12.8): the list of the
+/// conversations closed in this run of the app.
+pub const OPEN_CLOSED_CONVERSATION: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
+    "Conversation: Open a closed conversation",
+    "대화: 닫은 대화 열기",
+);
+/// The same in the head's More menu.
+pub const OPEN_CLOSED_ITEM: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Open a closed conversation", "닫은 대화 열기");
 /// The words of the button that opens the setting a reason names (package UXR-FLOW).
 pub const OPEN_SETTING: (&str, &str) = ("Open setting", "설정 열기");
 /// How many history rows Page Up and Page Down move.
@@ -234,6 +254,32 @@ fn operation_rows(
         }
     }
 }
+/// The history rows of the closed conversation `closed` (ADR 0072): its rows as
+/// [`history_lines`] makes them, without a pending card, then its operation cards' lines as
+/// they were drawn, with the line of the cards the bound dropped. No card has answers.
+fn closed_history_lines(
+    closed: &hbs_assist::ClosedConversation,
+    language: hbs_ui::UiLanguage,
+) -> Vec<HistoryLine> {
+    let mut lines = history_lines(&closed.rows, &[], &OperateSnapshot::closed(), language);
+    if closed.dropped_cards != 0 {
+        lines.push(HistoryLine::DroppedOperations {
+            text: operations::dropped_text(language, closed.dropped_cards).into(),
+        });
+    }
+    for card in closed.cards.iter() {
+        for (text, icon) in operations::closed_card_lines(language, card) {
+            for (index, text) in text.lines().enumerate() {
+                lines.push(HistoryLine::Operation {
+                    text: text.to_owned().into(),
+                    card: card.number,
+                    icon: if index == 0 { icon } else { None },
+                });
+            }
+        }
+    }
+    lines
+}
 pub struct ConversationPanel {
     header: Option<header::Controls>,
     docked_header: bool,
@@ -244,7 +290,18 @@ pub struct ConversationPanel {
     history_basis: Option<Arc<std::collections::VecDeque<hbs_assist::ConversationRow>>>,
     history_cards: Option<Arc<Vec<hbs_assist::PermissionCard>>>,
     history_operations: Option<Arc<OperateSnapshot>>,
+    /// The closed conversation the history was built from, when one is read.
+    history_reading: Option<Arc<hbs_assist::ClosedConversation>>,
     history_language: hbs_ui::UiLanguage,
+    /// The closed conversation read instead of the current one (ADR 0072): read-only.
+    reading: Option<Arc<hbs_assist::ClosedConversation>>,
+    /// The list of the closed conversations, while it is open.
+    closed_picker: Option<closed::ClosedPicker>,
+    /// The cards that wait on their buttons, with the order they began to wait in.
+    waiting: BTreeMap<closed::Waiting, u64>,
+    waiting_seq: u64,
+    /// The focus of [지금 대화로].
+    back_focus: FocusHandle,
     /// The AI operations drawn: the model's snapshot as `show_operations` last took it.
     operations: Arc<OperateSnapshot>,
     /// The lines under the panel's head for `operations`, made when it or the language changes.
@@ -350,6 +407,7 @@ impl ConversationPanel {
             });
             let operations = this.model.read(cx).operations();
             this.show_operations(operations, window, cx);
+            this.track_waits(cx);
             this.update_history(cx);
             this.update_summary(cx);
             cx.notify();
@@ -420,7 +478,13 @@ impl ConversationPanel {
             history_basis: None,
             history_cards: None,
             history_operations: None,
+            history_reading: None,
             history_language: appearance.read(cx).snapshot().language,
+            reading: None,
+            closed_picker: None,
+            waiting: BTreeMap::new(),
+            waiting_seq: 0,
+            back_focus: focus_handle(1, cx),
             operations: Arc::new(OperateSnapshot::closed()),
             operation_head: Arc::from([]),
             operation_focus: BTreeMap::new(),
@@ -445,6 +509,7 @@ impl ConversationPanel {
             setting_buttons: std::array::from_fn(|_| focus_handle(0, cx)),
         };
         panel.show_operations(operations, window, cx);
+        panel.track_waits(cx);
         panel.refresh_header(window, cx);
         panel.update_history(cx);
         panel.update_summary(cx);
@@ -519,6 +584,7 @@ impl ConversationPanel {
             refuse.focus(window, cx);
         }
         self.update_operation_head(cx);
+        self.track_waits(cx);
         self.update_history(cx);
         cx.notify();
     }
@@ -562,14 +628,24 @@ impl ConversationPanel {
     /// scrolled up stays where it is (FR-UXB-3).
     fn update_history(&mut self, cx: &mut Context<Self>) {
         let conversation = self.model.read(cx).conversation();
-        let rows = conversation.rows.clone();
+        let reading = self.reading.clone();
+        // A closed conversation read shows its own rows and cards (ADR 0072).
+        let rows = reading
+            .as_ref()
+            .map_or_else(|| conversation.rows.clone(), |closed| closed.rows.clone());
         let cards = conversation.permissions.clone();
         let operations = self.operations.clone();
         let language = self.appearance.read(cx).snapshot().language;
-        if self
-            .history_basis
-            .as_ref()
-            .is_some_and(|basis| Arc::ptr_eq(basis, &rows))
+        let same_reading = match (&self.history_reading, &reading) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same_reading
+            && self
+                .history_basis
+                .as_ref()
+                .is_some_and(|basis| Arc::ptr_eq(basis, &rows))
             && self
                 .history_cards
                 .as_ref()
@@ -583,8 +659,10 @@ impl ConversationPanel {
             return;
         }
         let follow = self.history_scroll.is_scrolled_to_end() != Some(false);
-        let history: Arc<[HistoryLine]> =
-            history_lines(&rows, &cards, &operations, language).into();
+        let history: Arc<[HistoryLine]> = match &reading {
+            Some(closed) => closed_history_lines(closed, language).into(),
+            None => history_lines(&rows, &cards, &operations, language).into(),
+        };
         // The chosen row stays chosen while it is the same row; one the rebuild moved or
         // removed is no longer chosen (no other row is chosen in its place).
         self.history_chosen = self
@@ -599,6 +677,7 @@ impl ConversationPanel {
         self.history_basis = Some(rows);
         self.history_cards = Some(cards);
         self.history_operations = Some(operations);
+        self.history_reading = reading;
         self.history_language = language;
         if follow {
             self.history_scroll.scroll_to_end();
@@ -633,6 +712,19 @@ impl ConversationPanel {
                 Some(lines.join("\n"))
             }
             // An operation card's row gives the card's lines, as a permission card's does.
+            HistoryLine::Operation { card, .. } if self.history_reading.is_some() => {
+                let card = self
+                    .history_reading
+                    .as_ref()?
+                    .cards
+                    .iter()
+                    .find(|drawn| drawn.number == *card)?;
+                let lines: Vec<String> = operations::closed_card_lines(language, card)
+                    .into_iter()
+                    .map(|(text, _)| text)
+                    .collect();
+                Some(lines.join("\n"))
+            }
             HistoryLine::Operation { card, .. } | HistoryLine::Answers { card } => {
                 let card = self
                     .history_operations
@@ -708,6 +800,10 @@ impl ConversationPanel {
     /// one permission card when no operation card waits beside it. With cards of both kinds
     /// waiting and none focused, nothing is chosen.
     fn permission_key(&self, reject: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A closed conversation read answers nothing (ADR 0072).
+        if self.reading.is_some() {
+            return;
+        }
         if let Some(card) = self
             .operation_focus
             .iter()
@@ -742,6 +838,221 @@ impl ConversationPanel {
         }) {
             cx.emit(ConversationAction::Select(card.token, once.id.clone()));
         }
+    }
+
+    /// The history region (FX-UI3): a virtual list of the rows the history holds, a pending
+    /// card at its tool's place with its choices, an operation card's answers. The current
+    /// conversation's, or the closed one's when one is read (it has neither).
+    fn history_list(
+        &self,
+        frame: &ConversationSnapshot,
+        style: hbs_ui::UiStyle,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let language = style.language;
+        let history = self.history.clone();
+        let row_height = history_row_height(&style);
+        // What a row of the history draws needs, cloned once: a pending card is drawn in
+        // the history at its tool's place (ux 8.1), its choices as buttons.
+        let cards = frame.permissions.clone();
+        let handles = Arc::new(self.permission_focus.clone());
+        let answering = Arc::new(self.operation_focus.clone());
+        let painted = self.painted.clone();
+        let appearance = self.appearance.clone();
+        let view = cx.weak_entity();
+        let chosen = self.history_chosen;
+        let chosen_background = style.theme.color(hbs_ui::theme::Token::ElementSelected);
+        div()
+            .id("conversation-history-region")
+            .border_t_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+            .debug_selector(|| HISTORY_SELECTOR.into())
+            .track_focus(&self.history_focus)
+            .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
+            // The rest of the region's height, not a fixed one (FX-UI3; it was 320
+            // px, more than the auxiliary region's default height of 12rem), and
+            // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
+            // rows that fit are built.
+            .flex_1()
+            .pt(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+            .min_h(row_height * HISTORY_ROWS_MIN as f32)
+            .child(
+                gpui::list(self.history_scroll.clone(), move |i, _, _| {
+                    let choose = view.clone();
+                    let mut row = div()
+                        .id(("conversation-history-row", i))
+                        .min_h(row_height)
+                        .w_full()
+                        .px(gpui::px(style.metrics.padding()))
+                        // A click chooses the row for Ctrl+C (FR-UXB-13).
+                        .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                            let _ = choose.update(cx, |this, cx| {
+                                this.history_chosen = Some(i);
+                                window.focus(&this.history_focus, cx);
+                                cx.notify();
+                            });
+                        });
+                    if chosen == Some(i) {
+                        row = row
+                            .bg(chosen_background)
+                            .debug_selector(|| HISTORY_CHOSEN_SELECTOR.into());
+                    }
+                    match &history[i] {
+                        HistoryLine::Text {
+                            text,
+                            caption: true,
+                            ..
+                        } => row
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_size(gpui::px(style.metrics.secondary_size()))
+                            .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                            .child(hbs_ui::painted_text(text.clone())),
+                        HistoryLine::Text { text, .. } => {
+                            row.child(hbs_ui::painted_text(text.clone()))
+                        }
+                        HistoryLine::Card {
+                            text,
+                            targets,
+                            tooltip,
+                            token,
+                            count,
+                        } => {
+                            let mut choices = div()
+                                .debug_selector(move || format!("permission-choices-{i}"))
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight));
+                            for choice in 0..*count {
+                                if let Some(items) = choice_row(
+                                    &cards,
+                                    &handles,
+                                    *token,
+                                    choice,
+                                    language,
+                                    &appearance,
+                                    &view,
+                                ) {
+                                    choices = choices.children(items);
+                                }
+                            }
+                            // The mock's `.permcard`: `padding: 8px 10px`, its
+                            // lines and its buttons 8 DIP apart (package FU3-UI).
+                            row.child(
+                                div()
+                                    .debug_selector(move || format!("permission-card-{i}"))
+                                    .w_full()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .border_1()
+                                    .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                                    .px(style.metrics.gap(hbs_ui::metrics::Space::Inset))
+                                    .py(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                                    .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                                    .child(
+                                        card_text(&painted, text.clone())
+                                            .text_size(gpui::px(style.metrics.body_size()))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD),
+                                    )
+                                    .child(
+                                        div()
+                                            .debug_selector(move || {
+                                                format!("permission-targets-{i}")
+                                            })
+                                            .min_w_0()
+                                            .child(
+                                                hbs_ui::TruncatedLabel::new(
+                                                    ("permission-targets", i),
+                                                    targets.clone(),
+                                                    appearance.clone(),
+                                                )
+                                                .secondary()
+                                                .color(hbs_ui::theme::Token::TextMuted)
+                                                .with_tooltip(tooltip.clone()),
+                                            ),
+                                    )
+                                    .when(*count > 0, |card| card.child(choices)),
+                            )
+                        }
+                        HistoryLine::Operation {
+                            text,
+                            icon: Some(icon),
+                            ..
+                        } => row
+                            .pl(style.metrics.gap(hbs_ui::metrics::Space::Wide)
+                                + style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                            .child(state_line(&painted, text.clone(), *icon, &style)),
+                        HistoryLine::Operation { text, .. }
+                        | HistoryLine::DroppedOperations { text } => row
+                            .border_l_1()
+                            .border_color(style.theme.color(hbs_ui::theme::Token::BorderFocused))
+                            .pl(gpui::px(style.metrics.padding()))
+                            .child(card_text(&painted, text.clone())),
+                        HistoryLine::Answers { card } => {
+                            let card = *card;
+                            let refuse = view.clone();
+                            let row = row
+                                .pl(style.metrics.gap(hbs_ui::metrics::Space::Wide)
+                                    + style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                                .flex()
+                                .items_center()
+                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+                                // Escape on an answer is [거부] (ux 8.1).
+                                .on_key_down(move |event, _, cx| {
+                                    if event.keystroke.key == "escape"
+                                        && event.keystroke.modifiers == gpui::Modifiers::default()
+                                    {
+                                        let _ = refuse.update(cx, |_, cx| {
+                                            cx.emit(ConversationAction::AnswerOperation(
+                                                card,
+                                                CardAnswer::Refuse,
+                                            ))
+                                        });
+                                        cx.stop_propagation();
+                                    }
+                                });
+                            match answer_row(&answering, card, language, &appearance, &view) {
+                                Some(children) => row.children(children),
+                                None => row,
+                            }
+                        }
+                    }
+                    .into_any_element()
+                })
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
+    /// The input of a conversation whose session ended (ADR 0072): there, but off, and the send
+    /// button off with `쓸 수 없음(에이전트 세션 닫힘)`.
+    fn closed_input(&self, style: &hbs_ui::UiStyle) -> gpui::Div {
+        let language = style.language;
+        let reason: SharedString = unavailable(
+            language,
+            word(language, hbs_assist::StatusWord::AgentClosed),
+        )
+        .into();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p(gpui::px(style.metrics.padding()))
+            .gap(gpui::px(style.metrics.space()))
+            .child(self.input.clone())
+            .child(
+                div().flex().items_center().justify_end().child(
+                    Button::new(
+                        "send-message",
+                        language.label("Send", "보내기"),
+                        &self.send_focus,
+                        self.appearance.clone(),
+                    )
+                    .kind(hbs_ui::ButtonKind::Primary)
+                    .disabled_reason(Some(reason)),
+                ),
+            )
     }
 
     pub fn input(&self) -> Entity<TextArea> {
@@ -997,6 +1308,29 @@ impl Render for ConversationPanel {
             .flex()
             .flex_col()
             .when(!self.docked_header, |d| d.child(self.tools(cx)));
+        // The list of the closed conversations, while it is open (ADR 0072).
+        if let Some(open) = &self.closed_picker {
+            ui = ui.child(open.picker.clone());
+        }
+        // A closed conversation read: its head line with [지금 대화로], its rows and cards as
+        // drawn, and nothing that sends, answers or goes on (ADR 0072, `ux.md` 8.2).
+        if let Some(closed) = self.reading.clone() {
+            ui = ui.child(self.reading_head(&closed, &style, cx));
+            if closed.dropped_rows != 0 {
+                ui = ui.child(format!(
+                    "{} · {}",
+                    style
+                        .language
+                        .label("Omitted conversation rows", "생략된 대화 행"),
+                    closed.dropped_rows
+                ));
+            }
+            ui = ui.child(self.history_list(&frame, style, cx));
+            return focus_scope("conversation", &self.focus, style)
+                .key_context(CONTEXT)
+                .size_full()
+                .child(ui);
+        }
         // The lines under the head (ux 8.1): the AI operation channel when it cannot be used,
         // setting 11 while it is on, and the operations allowed in the conversation with their
         // [거두기], in every phase.
@@ -1140,8 +1474,34 @@ impl Render for ConversationPanel {
                         }
                     }
                 }
+                // The session ended: its rows and cards stay readable; what sends or answers is
+                // off with the reason (ADR 0072, `ux.md` 8.2 「끊긴 세션」).
+                if !self.history.is_empty() {
+                    if frame.dropped_rows != 0 {
+                        ui = ui.child(format!(
+                            "{} · {}",
+                            style
+                                .language
+                                .label("Omitted conversation rows", "생략된 대화 행"),
+                            frame.dropped_rows
+                        ));
+                    }
+                    ui = ui.child(self.history_list(&frame, style, cx));
+                    ui = ui.child(self.closed_input(&style));
+                }
             }
             Phase::Confirm { ticket, preview } => {
+                // A new conversation discards what the review still proposes: the launch says how
+                // much (ADR 0072). [띄우기] is that confirmation.
+                let proposed = self.model.read(cx).review().entries();
+                if proposed > 0 {
+                    ui = ui.child(state_line(
+                        &self.painted,
+                        discard_text(style.language, proposed),
+                        hbs_ui::icons::Icon::Warning,
+                        &style,
+                    ));
+                }
                 ui = ui
                     .child(preview.agent_name)
                     .child(preview.executable.clone());
@@ -1225,7 +1585,6 @@ impl Render for ConversationPanel {
             }
             Phase::Ready(_) | Phase::Prompt(_) | Phase::Cancelling(_) => {
                 let language = style.language;
-                let history = self.history.clone();
                 if frame.dropped_rows != 0 {
                     ui = ui.child(format!(
                         "{} · {}",
@@ -1236,205 +1595,7 @@ impl Render for ConversationPanel {
                 if !self.chip_strip.is_empty() {
                     ui = ui.child(self.chip_strip.element(style, self.painted.clone()));
                 }
-                let row_height = history_row_height(&style);
-                // What a row of the history draws needs, cloned once: a pending card is drawn in
-                // the history at its tool's place (ux 8.1), its choices as buttons.
-                let cards = frame.permissions.clone();
-                let handles = Arc::new(self.permission_focus.clone());
-                let answering = Arc::new(self.operation_focus.clone());
-                let painted = self.painted.clone();
-                let appearance = self.appearance.clone();
-                let view = cx.weak_entity();
-                let chosen = self.history_chosen;
-                let chosen_background = style.theme.color(hbs_ui::theme::Token::ElementSelected);
-                ui = ui.child(
-                    div()
-                        .id("conversation-history-region")
-                        .border_t_1()
-                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
-                        .debug_selector(|| HISTORY_SELECTOR.into())
-                        .track_focus(&self.history_focus)
-                        .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
-                        // The rest of the region's height, not a fixed one (FX-UI3; it was 320
-                        // px, more than the auxiliary region's default height of 12rem), and
-                        // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
-                        // rows that fit are built.
-                        .flex_1()
-                        .pt(style.metrics.gap(hbs_ui::metrics::Space::Gap))
-                        .min_h(row_height * HISTORY_ROWS_MIN as f32)
-                        .child(
-                            gpui::list(self.history_scroll.clone(), move |i, _, _| {
-                                let choose = view.clone();
-                                let mut row = div()
-                                    .id(("conversation-history-row", i))
-                                    .min_h(row_height)
-                                    .w_full()
-                                    .px(gpui::px(style.metrics.padding()))
-                                    // A click chooses the row for Ctrl+C (FR-UXB-13).
-                                    .on_mouse_down(
-                                        gpui::MouseButton::Left,
-                                        move |_, window, cx| {
-                                            let _ = choose.update(cx, |this, cx| {
-                                                this.history_chosen = Some(i);
-                                                window.focus(&this.history_focus, cx);
-                                                cx.notify();
-                                            });
-                                        },
-                                    );
-                                if chosen == Some(i) {
-                                    row = row
-                                        .bg(chosen_background)
-                                        .debug_selector(|| HISTORY_CHOSEN_SELECTOR.into());
-                                }
-                                match &history[i] {
-                                    HistoryLine::Text {
-                                        text,
-                                        caption: true,
-                                        ..
-                                    } => row
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(gpui::px(style.metrics.secondary_size()))
-                                        .text_color(
-                                            style.theme.color(hbs_ui::theme::Token::TextMuted),
-                                        )
-                                        .child(hbs_ui::painted_text(text.clone())),
-                                    HistoryLine::Text { text, .. } => {
-                                        row.child(hbs_ui::painted_text(text.clone()))
-                                    }
-                                    HistoryLine::Card {
-                                        text,
-                                        targets,
-                                        tooltip,
-                                        token,
-                                        count,
-                                    } => {
-                                        let mut choices = div()
-                                            .debug_selector(move || {
-                                                format!("permission-choices-{i}")
-                                            })
-                                            .flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight));
-                                        for choice in 0..*count {
-                                            if let Some(items) = choice_row(
-                                                &cards,
-                                                &handles,
-                                                *token,
-                                                choice,
-                                                language,
-                                                &appearance,
-                                                &view,
-                                            ) {
-                                                choices = choices.children(items);
-                                            }
-                                        }
-                                        // The mock's `.permcard`: `padding: 8px 10px`, its
-                                        // lines and its buttons 8 DIP apart (package FU3-UI).
-                                        row.child(
-                                            div()
-                                                .debug_selector(move || {
-                                                    format!("permission-card-{i}")
-                                                })
-                                                .w_full()
-                                                .flex()
-                                                .flex_col()
-                                                .min_w_0()
-                                                .border_1()
-                                                .border_color(
-                                                    style.theme.color(hbs_ui::theme::Token::Border),
-                                                )
-                                                .px(style
-                                                    .metrics
-                                                    .gap(hbs_ui::metrics::Space::Inset))
-                                                .py(style.metrics.gap(hbs_ui::metrics::Space::Gap))
-                                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
-                                                .child(
-                                                    card_text(&painted, text.clone())
-                                                        .text_size(gpui::px(
-                                                            style.metrics.body_size(),
-                                                        ))
-                                                        .font_weight(gpui::FontWeight::SEMIBOLD),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .debug_selector(move || {
-                                                            format!("permission-targets-{i}")
-                                                        })
-                                                        .min_w_0()
-                                                        .child(
-                                                            hbs_ui::TruncatedLabel::new(
-                                                                ("permission-targets", i),
-                                                                targets.clone(),
-                                                                appearance.clone(),
-                                                            )
-                                                            .secondary()
-                                                            .color(hbs_ui::theme::Token::TextMuted)
-                                                            .with_tooltip(tooltip.clone()),
-                                                        ),
-                                                )
-                                                .when(*count > 0, |card| card.child(choices)),
-                                        )
-                                    }
-                                    HistoryLine::Operation {
-                                        text,
-                                        icon: Some(icon),
-                                        ..
-                                    } => row
-                                        .pl(style.metrics.gap(hbs_ui::metrics::Space::Wide)
-                                            + style.metrics.gap(hbs_ui::metrics::Space::Gap))
-                                        .child(state_line(&painted, text.clone(), *icon, &style)),
-                                    HistoryLine::Operation { text, .. }
-                                    | HistoryLine::DroppedOperations { text } => row
-                                        .border_l_1()
-                                        .border_color(
-                                            style.theme.color(hbs_ui::theme::Token::BorderFocused),
-                                        )
-                                        .pl(gpui::px(style.metrics.padding()))
-                                        .child(card_text(&painted, text.clone())),
-                                    HistoryLine::Answers { card } => {
-                                        let card = *card;
-                                        let refuse = view.clone();
-                                        let row = row
-                                            .pl(style.metrics.gap(hbs_ui::metrics::Space::Wide)
-                                                + style.metrics.gap(hbs_ui::metrics::Space::Gap))
-                                            .flex()
-                                            .items_center()
-                                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
-                                            // Escape on an answer is [거부] (ux 8.1).
-                                            .on_key_down(move |event, _, cx| {
-                                                if event.keystroke.key == "escape"
-                                                    && event.keystroke.modifiers
-                                                        == gpui::Modifiers::default()
-                                                {
-                                                    let _ = refuse.update(cx, |_, cx| {
-                                                        cx.emit(
-                                                            ConversationAction::AnswerOperation(
-                                                                card,
-                                                                CardAnswer::Refuse,
-                                                            ),
-                                                        )
-                                                    });
-                                                    cx.stop_propagation();
-                                                }
-                                            });
-                                        match answer_row(
-                                            &answering,
-                                            card,
-                                            language,
-                                            &appearance,
-                                            &view,
-                                        ) {
-                                            Some(children) => row.children(children),
-                                            None => row,
-                                        }
-                                    }
-                                }
-                                .into_any_element()
-                            })
-                            .size_full(),
-                        ),
-                );
+                ui = ui.child(self.history_list(&frame, style, cx));
                 // Under the history, the rows that keep their own height: the history alone
                 // takes what the region leaves (FX-UI3).
                 let mut rest = div()

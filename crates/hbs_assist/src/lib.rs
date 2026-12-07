@@ -1,10 +1,11 @@
 //! Conversation and review state shared by the two panels (contract 42).
+mod closed;
 mod display;
 mod review;
 mod review_state;
 pub use review_state::{
-    DiffLine, DiffSide, NewFileRow, Remaining, ReviewFile, ReviewRow, ReviewSummary, RowChanges,
-    refusal_message,
+    DiffLine, DiffSide, EntryKey, NewFileRow, Remaining, ReviewFile, ReviewRow, ReviewSummary,
+    RowChanges, refusal_message,
 };
 pub mod bench_attachment;
 pub mod operate;
@@ -12,6 +13,10 @@ pub mod profile_attachment;
 pub mod proposal;
 pub mod step_attachment;
 pub mod unopened;
+pub use closed::{
+    CLOSED_CONVERSATIONS_KEPT, ClosedCard, ClosedCardState, ClosedConversation,
+    ClosedConversations, utc_text,
+};
 pub use review::Fragment;
 mod session;
 pub use display::{Caption, ConversationRow};
@@ -140,6 +145,11 @@ pub struct Assist {
     review: Arc<ReviewSnapshot>,
     operate: Arc<operate::OperateSnapshot>,
     operating: operate::Operating,
+    /// The agent and the start (seconds since 1970 UTC) of the conversation shown, from its
+    /// confirmed launch until the next one: what its closed copy is named by (ADR 0072).
+    started: Option<(&'static str, i64)>,
+    /// The conversations closed in this run of the app (ADR 0072): memory only.
+    closed: closed::Kept,
 }
 impl EventEmitter<AssistEvent> for Assist {}
 impl EventEmitter<operate::OperateEvent> for Assist {}
@@ -153,7 +163,34 @@ impl Assist {
             review: Arc::default(),
             operate: Arc::new(operate::OperateSnapshot::closed()),
             operating: operate::Operating::new(false),
+            started: None,
+            closed: closed::Kept::default(),
         }
+    }
+    /// The conversations closed in this run of the app, newest first, and how many the bound
+    /// dropped (ADR 0072, `CLOSED_CONVERSATIONS_KEPT`).
+    pub fn closed_conversations(&self) -> ClosedConversations {
+        self.closed.snapshot()
+    }
+    /// The conversation shown becomes a closed one when it drew anything: its rows and cards as
+    /// drawn, with the agent and the start of its launch. Called when a new conversation is
+    /// launched; the copy holds no value the panel did not draw.
+    fn keep_closed(&mut self) {
+        let Some((agent, started)) = self.started.take() else {
+            return;
+        };
+        if self.conversation.rows.is_empty()
+            && self.operate.cards.is_empty()
+            && self.conversation.dropped_rows == 0
+        {
+            return;
+        }
+        self.closed.keep(ClosedConversation::new(
+            agent,
+            started,
+            &self.conversation,
+            &self.operate,
+        ));
     }
     /// Contract 59: the conversation's operation channel and cards.
     pub fn operations(&self) -> Arc<operate::OperateSnapshot> {
@@ -218,6 +255,10 @@ impl Assist {
         }
         let line = preview.line.clone();
         self.session = Some(ticket.clone());
+        // The conversation shown before is closed: it is kept, read-only, for this run of the
+        // app (ADR 0072).
+        self.keep_closed();
+        self.started = Some((line.details.agent_name, closed::now_utc()));
         // A new conversation: its cards, channel, allowed list and new files are its own
         // (contract 59).
         self.clear_operations(cx);

@@ -40,6 +40,10 @@ impl ConversationPanel {
             0 => self.open_options(window, cx),
             1 => cx.emit(ConversationAction::ChooseAttachments),
             2 => cx.emit(ConversationAction::Close),
+            // The closed conversations of this run (ADR 0072).
+            3 => {
+                self.open_closed_list(window, cx);
+            }
             _ => {}
         }
     }
@@ -92,13 +96,20 @@ impl ConversationPanel {
             })
             .collect();
         let ready = matches!(frame.phase, Phase::Ready(_));
+        // A session that ended keeps its history; what sends is off with that reason (ADR 0072).
+        let ended = matches!(frame.phase, Phase::Closed | Phase::Unavailable(_));
         let busy = (!ready).then(|| {
-            lang.label(
-                "No conversation ready for input",
-                "입력할 수 있는 대화 없음",
-            )
-            .into()
+            if ended {
+                unavailable(lang, word(lang, hbs_assist::StatusWord::AgentClosed)).into()
+            } else {
+                lang.label(
+                    "No conversation ready for input",
+                    "입력할 수 있는 대화 없음",
+                )
+                .into()
+            }
         });
+        let closed = self.model.read(cx).closed_conversations();
         let config=frame.config.as_deref().is_some_and(|opts|opts.iter().any(|o|matches!(&o.control,hbs_assist::acp::ConfigControl::Select{choices,..} if !choices.is_empty())));
         let options = vec![
             entry(
@@ -118,6 +129,19 @@ impl ConversationPanel {
                 lang.label("Close conversation", "대화 닫기"),
                 matches!(frame.phase, Phase::Closed | Phase::Closing)
                     .then(|| lang.label("No open conversation", "열린 대화 없음").into()),
+            ),
+            entry(
+                lang.label(OPEN_CLOSED_ITEM.english, OPEN_CLOSED_ITEM.korean),
+                closed.conversations.is_empty().then(|| {
+                    unavailable(
+                        lang,
+                        lang.label(
+                            NO_CLOSED_CONVERSATION.english,
+                            NO_CLOSED_CONVERSATION.korean,
+                        ),
+                    )
+                    .into()
+                }),
             ),
         ];
         if let Some(h) = &self.header

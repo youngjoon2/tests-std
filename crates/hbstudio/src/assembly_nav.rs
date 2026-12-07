@@ -1020,7 +1020,11 @@ impl Assembly {
 
     /// The place of the caret of the active document now, for the history.
     fn current_place(&self, cx: &App) -> Option<HistoryPlace> {
-        let id = self.active_document(cx)?;
+        self.place_in(self.active_document(cx)?, cx)
+    }
+
+    /// The place of the caret in the document `id`'s view, open in a tab or not active.
+    fn place_in(&self, id: DocumentId, cx: &App) -> Option<HistoryPlace> {
         let frame = self.tabs.get(&id)?.view.read(cx).frame(cx);
         let text = frame.text()?;
         let (line_id, line, column) = place_of(text, frame.selection().head)?;
@@ -1041,6 +1045,22 @@ impl Assembly {
         let Some(place) = self.current_place(cx) else {
             return;
         };
+        self.remember(place);
+    }
+
+    /// [`Self::remember_place`] for the caret of the document `id` when no document tab is
+    /// active (package UXR-W3N: a jump from the review's tab to a document's line leaves that
+    /// document's caret).
+    pub(super) fn remember_place_in(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        self.follow_history_root(cx);
+        let Some(place) = self.place_in(id, cx) else {
+            return;
+        };
+        self.remember(place);
+    }
+
+    /// Keeps `place` as the last place of the location history.
+    fn remember(&mut self, place: HistoryPlace) {
         let same = self
             .nav
             .back

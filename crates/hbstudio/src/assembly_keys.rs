@@ -79,7 +79,7 @@ use KeyPolicy::{ConfirmationFollows as Confirm, Free, NoKey};
 /// palette rows show when it has none of its own. The policy is the contract's word for the
 /// command, never read from its name. A command registered without a row here, or a row whose
 /// command is not registered, is a defect the tests catch.
-pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 135] = [
+pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 138] = [
     // Confirmation follows: the command opens a person's window first.
     ("shell.run.start", Confirm, None),
     ("hbstudio.run.bench_setup", Confirm, None),
@@ -162,6 +162,11 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 135] = [
     // Package UXR-W3M (`hbs_keymap.md` 12.7): turning a breakpoint on or off keeps it and
     // touches no device; during a debug run it goes to the engine as F9 does.
     ("hbstudio.breakpoints.toggle", Free, None),
+    // Package UXR-W3N (`hbs_keymap.md` 12.8): a move to a source line, a focus on a refusing
+    // button and a read-only view; none answers, discards or starts anything.
+    (super::w3n::GO_TO_SOURCE, Free, None),
+    (super::w3n::GO_TO_WAITING_CARD, Free, None),
+    (super::w3n::OPEN_CLOSED, Free, None),
     // Free: files, documents, the project.
     ("hbstudio.project.open_folder", Free, None),
     ("hbstudio.project.rescan", Free, None),

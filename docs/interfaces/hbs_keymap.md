@@ -425,7 +425,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `review.accept_current` | `Review` | 자유 | 지금 조각을 수락한다. 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다(`quality-rules.md` ST-2의 수락 기록, [hbs_runs.md](hbs_runs.md)의 `keep_reviews_in`, ADR 0021) | `hbs_review::AcceptCurrent` |
 | `review.reject_current` | `Review` | 자유 | 지금 조각을 거절한다(파일을 바꾸지 않는다) | `hbs_review::RejectCurrent` |
 | `review.accept_all` | `Review` | 자유 | 모두 수락. 근거는 `review.accept_current`와 같다 | `hbs_review::AcceptAll` |
-| `review.reject_all` | `Review` | 자유 | 모두 거절 | `hbs_review::RejectAll` |
+| `review.reject_all` | `Review` | 확인이 뒤따름 | 모두 거절. 곧바로 버리지 않고 버릴 조각과 새 파일의 수를 든 셸의 물음을 연다(처음 포커스와 Escape는 [취소], 계약 변경 UXR-C4, 12.8절). 꾸러미 UXR-W3N 전에는 `자유`였다 | `hbs_review::RejectAll` |
 | `review.cancel_confirmation` | `Review` | 키 없음. 고정 묶음 `escape` | 검토의 확인을 취소한다: 확인에 답하기(J126 1). 그 Escape는 확인 창의 Escape라 고정이다(J126 2) | `hbs_review::CancelConfirmation` |
 | `conversation.allow_once` | `Conversation` | 자유 | 포커스가 있는 AI 조작 카드의 [허용], 또는 권한 카드의 한 번 허용(`ux.md` 8.1). 승인은 확인이 아니다: 승인된 벤치 조작도 사람의 창(무장 대화상자, 벤치 실행 확인, 연결 확인 창)을 그대로 기다리고, 그 창에는 어떤 키도 AI도 답하지 못한다(ADR 0045의 B-12, `ux.md` 8.1의 「무장과 실행 전 확인」). 에이전트의 권한은 사본 안의 일이다(ADR 0018, 0022) | `hbs_conversation::AllowOnce` |
 | `conversation.reject_once` | `Conversation` | 자유 | 거부. 아무것도 하지 않는 쪽의 답이다 | `hbs_conversation::RejectOnce` |
@@ -689,6 +689,22 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 - 새 명령은 하나다(자유). 12.2절, 12.5절, 12.6절을 더한 등록된 명령은 135개다(확인이 뒤따름 12, 키 없음 3, 자유 120).
 - **기본 키 없음.** 목록 안의 `Space`는 목록의 부품 키이고(참고서 §20.6의 `debugger::ToggleEnableBreakpoint`, 문맥 `BreakpointList`) 명령의 묶음이 아니다: 키 편집기에 줄이 없다. 명령에는 기본 키가 없고 사람이 키 파일로 줄 수 있다. 새 기본 묶음은 없다. `F9`(`shell.debug.breakpoint`)는 그대로 걸고 지운다: 꺼 둔 중단점의 줄에서는 지운다.
 - **원문의 문맥 메뉴.** 중단점이 있는 줄의 문맥 메뉴의 `중단점 끄기` / `중단점 켜기`는 명령이 아니라 그 줄에 붙은 동작이다(12.6절의 문맥 메뉴 항목과 같은 뜻).
+### 12.8 물결 3 묶음 N의 명령 (꾸러미 UXR-W3N, 계약 변경 UXR-C4)
+
+결정은 [ADR 0072](../adr/0072-ui-review-wave-3.md)의 결정 3, 화면의 규칙은 [ux.md](../spec/ux.md) 8.2절 「검토와 대화의 흐름」이다. 명령의 문맥은 `Shell`이다. 12.2절의 표에 더해지는 줄이다.
+
+| id | 제목 | 정책 | 근거(그 명령의 계약) |
+|---|---|---|---|
+| `hbstudio.review.go_to_source` | `검토: 원문 줄로 가기` / `Review: Go to source line` | 자유 | 변경 검토의 고른 조각이 바꾸는 첫 줄로 가는 뛰는 이동이다. 문서를 열고 캐럿을 옮길 뿐 제안에 답하지 않는다(`hbs_view_review.md`의 「원문 줄로 가기」). 12.2절의 `hbstudio.results.source_line`과 같은 근거다 |
+| `hbstudio.conversation.go_to_waiting_card` | `대화: 기다리는 카드로 가기` / `Conversation: Go to the waiting card` | 자유 | 가장 오래 기다린 카드의 거부 쪽 단추에 포커스를 둔다. 답하지 않는다(`hbs_view_conversation.md`의 「기다리는 카드로 가기」). 패널 보기 명령과 같은 근거다 |
+| `hbstudio.conversation.open_closed` | `대화: 닫은 대화 열기` / `Conversation: Open a closed conversation` | 자유 | 이번 앱 실행에서 닫은 대화를 고르기 목록으로 열고 읽기 전용으로 보인다. 통로를 열지 않고 아무것도 보내지 않는다(`hbs_view_conversation.md`의 「닫은 대화」) |
+
+- 새 명령은 셋이다(자유). 12.2절, 12.5절, 12.6절, 12.7절을 더한 등록된 명령은 138개다(확인이 뒤따름 12, 키 없음 3, 자유 123).
+- **기본 키 없음.** 참고서에 세 동작의 Windows 키가 없다(Zed의 검토에는 원문 줄로 가는 동작의 키가 없고, 기다리는 카드로 가는 동작과 닫은 대화가 없다). 정책이 `키 없음`인 것이 아니다: 사람이 키 파일로 줄 수 있다. 새 기본 묶음은 없다.
+- **`review.reject_all`의 정책.** `확인이 뒤따름`이 되었다(12.1절의 줄). 기본 키 `shift-alt-z`와 문맥 `Review`는 그대로다(12.3절). 조각 하나의 `review.reject_current`는 묻지 않아 `자유` 그대로다.
+- **패널의 항목.** 대화 패널 머리 더 보기의 `닫은 대화 열기`와 검토 조각 머리의 [원문 줄로 가기]는 명령이 아니라 그 패널의 단추다(12.6절의 문맥 메뉴 항목과 같은 뜻). 상태 표시줄의 신호 항목이 대화의 카드를 가리킬 때 그 누름은 `대화: 기다리는 카드로 가기`와 같은 길이다.
+- **AI 조작.** 세 명령에는 AI 조작 도구가 없다(`hbs_control_mcp.md`의 「계약 변경 UXR-C4」: 화면만 바꾸는 명령).
+
 ## 13. fixture (`fixtures/s12/keymap/`)
 
 모두 손으로 썼고 UTF-8, LF, BOM 없음이다([fixtures/README.md](../../fixtures/README.md)의 규칙 5). CRLF와 겹친 키의 입력은 시험 코드가 만든다.

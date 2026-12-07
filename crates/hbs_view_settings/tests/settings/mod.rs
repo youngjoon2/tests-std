@@ -241,7 +241,9 @@ fn stops_of(control: SettingsControl) -> usize {
         SettingsControl::FontSize => 4,
         SettingsControl::Depth => 5,
         SettingsControl::Mode => 4,
-        SettingsControl::Language | SettingsControl::Path | SettingsControl::Toggle => 2,
+        SettingsControl::Language | SettingsControl::Toggle => 2,
+        // The field, [찾아보기…] (package UXR-W3N) and the reset.
+        SettingsControl::Path => 3,
     }
 }
 

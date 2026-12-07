@@ -280,3 +280,34 @@ impl Assist {
 ## 꾸러미 UXR-FIN2: 통로 끝의 글
 
 - `operate::channel_end_in(language, &ChannelEnd) -> String`이 공개다: 대화 패널의 머리 아래 줄이 이 글을 쓴다. 깨진 통로(`ChannelEnd::Io`)의 시스템 글은 운영체제 원문 표지 뒤에 선다(`통로가 닫힘: 운영체제 원문: {글}`). 패널이 같은 글을 따로 짓던 자리는 없어졌다(`hbs_view_conversation`의 `operations.rs`).
+
+## 꾸러미 UXR-W3N: 끊긴 세션의 기록, 닫은 대화, 검토의 행 (계약 변경 UXR-C4, ADR 0072의 결정 3)
+
+화면의 규칙은 `ux.md` 8.2절, 뷰는 `hbs_view_review.md`와 `hbs_view_conversation.md`의 「꾸러미 UXR-W3N」이다. 요구는 ACC-7.48, ACC-7.49다.
+
+```rust
+pub const CLOSED_CONVERSATIONS_KEPT: usize; // 8 [출발점]
+pub struct ClosedConversation {
+    pub agent: &'static str, pub started_utc: i64, pub turns: u64,
+    pub rows: Arc<VecDeque<ConversationRow>>, pub dropped_rows: u64,
+    pub cards: Arc<[ClosedCard]>, pub dropped_cards: u64,
+}
+impl ClosedConversation { pub fn started_text(&self) -> String; }
+pub struct ClosedCard { pub number: u64, pub operation: Arc<Operation>, pub state: ClosedCardState, pub unavailable_clause: Option<Words> }
+pub enum ClosedCardState { Performed(Approval), Other(CardState) }
+pub struct ClosedConversations { pub conversations: Arc<[Arc<ClosedConversation>]>, pub dropped: u64 }
+pub fn utc_text(seconds: i64) -> String; // `YYYY-MM-DD hh:mm:ss`
+impl Assist { pub fn closed_conversations(&self) -> ClosedConversations; }
+pub enum EntryKey { Row { file: AttachmentId, unit: Option<usize>, place: Option<(usize, usize)> }, NewFile { card: u64 } }
+impl ReviewSnapshot {
+    pub fn entry_key(&self, index: usize) -> Option<EntryKey>;
+    pub fn source_line(&self, index: usize) -> Option<(AttachmentId, u32)>;
+    pub fn counts(&self) -> (usize, usize);
+}
+```
+
+- **끊긴 세션의 기록.** `Assist::close`가 대화의 행, 조작 카드(끝난 상태로), 통로의 끝을 지운다는 앞의 동작을 바꿨다: 열린 카드는 지금처럼 `conversation_closed`로 거부되고, 권한 카드는 답할 수 없어 비고, 세션의 선택지가 비고, 새 파일의 제안이 없어지고 앞 통로가 아직 보내는 것은 버려진다(`forget_proposals`). 행과 카드는 다음 `accept_launch`까지 남는다. `unavailable`은 앞처럼 행을 남긴다.
+- **결정의 행.** 사람이 권한 요청에 답하면(`decide`, `reject`) 그 도구 호출의 행 `권한 답함` / `Permission answered`이 더해진다: 고른 선택지의 에이전트 이름, 거절 선택지 없는 거부는 `거부` / `Rejected`(두 언어). 닫은 대화가 요청과 결정을 보이는 행이다.
+- **닫은 대화.** `accept_launch`가 새 대화를 열기 전에 앞 대화가 그린 것(행이 있거나, 버린 행이 있거나, 카드가 있을 때)을 `ClosedConversation`으로 지닌다: 그 띄우기의 에이전트 이름과 시각(`SystemTime`, UTC 초), 요청 수, 행(같은 `Arc`), 카드. 수행한 카드는 승인만 지니고 조작의 사실(`facts`)은 지니지 않는다. 첨부의 글, 가리기 전의 값도 지니지 않는다(행은 화면이 그린 글이다). 새것이 앞이고 `CLOSED_CONVERSATIONS_KEPT`를 넘으면 가장 오래된 것을 버리고 센다. 메모리에만 있고 디스크에 쓰지 않는다.
+- **검토의 행.** `entry_key`는 목록 항목의 정체(뷰가 선택을 잇는 데 쓴다), `source_line`은 [원문 줄로 가기]의 자리(첫 바꿈이 바꾸는 기준의 첫 줄, 넣기만 하면 넣는 자리의 앞 줄, 처음에 넣으면 1. 단계 범위의 사본은 문서 전체의 제안으로 바뀐 뒤라 문서의 줄이다. 가린 사본의 줄은 가린 사본의 줄 번호다), `counts`는 (조각 행, 새 파일)이다.
+- 시험: `closed::tests`(손으로 셈한 UTC 날짜, 아홉째가 첫째를 버림), `operate::tests::a_closed_conversation_keeps_what_was_drawn_and_not_the_facts`, `operate::tests::the_conversations_end_refuses_its_open_card_and_closes_the_channel`(닫은 뒤 카드가 남고 다음 띄우기가 지움), `session::tests::the_answer_to_a_permission_request_stays_in_the_history`.

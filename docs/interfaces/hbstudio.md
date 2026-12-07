@@ -1531,3 +1531,17 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **AI 조작 `set_breakpoint`.** `on`이고 그 줄의 중단점이 꺼져 있으면 F9로 지우지 않고 그 자리에서 켠다(목록의 [켜기]와 같음). `on`이 아니면 지금처럼 F9의 일이라 꺼 둔 것도 지운다.
 - **걷기의 포커스.** 열린 기록 걷기의 걸음이 다른 문서의 탭을 앞으로 내면, 포커스가 앞에 있던 다른 문서의 탭(원문, 단계, 다이어그램) 안에 있었을 때는 그 포커스를 되돌리지 않는다: 앞으로 온 탭의 원문이 포커스를 갖는다(셸의 `activate_tab`). 숨은 탭의 편집기가 포커스를 쥐지 않아 친 글자가 보이지 않는 문서를 고치지 않는다(UXR-W3K 판정 2). 그 밖의 자리(결과 패널 등)에 있던 포커스는 지금처럼 그대로다. 시험: `tests/uxr_w3k`의 `a_walk_step_to_another_document_leaves_no_focus_in_a_hidden_editor`.
 - 시험: `tests/fx_brk/w3m.rs`(닫은 탭과 다시 띄운 앱 뒤의 중단점, 목록의 `space`, 꺼 둔 줄의 F9, 문맥 메뉴, 줄이 바뀐 파일의 `위치 잃음`), `tests/fx_brk/debug.rs`의 `a_closed_group_files_breakpoint_stops_and_one_turned_off_does_not`(실제 엔진).
+
+## 꾸러미 UXR-W3N: 검토와 대화의 흐름, 경로 고르기 (계약 변경 UXR-C4, ADR 0072의 묶음 N)
+
+화면의 규칙은 `ux.md` 8.2절과 11절, 요구는 ACC-7.48, ACC-7.49다. 뷰와 모델 쪽은 `hbs_view_review.md`, `hbs_view_conversation.md`, `hbs_view_settings.md`, `hbs_assist.md`의 「꾸러미 UXR-W3N」이다. 코드는 `assembly_w3n.rs`다.
+
+- **명령 셋**(`hbs_keymap.md` 12.8, 모두 자유, 기본 키 없음, UXR-W3M의 명령 다음에 등록). 팔레트의 명령은 138개다.
+  - `검토: 원문 줄로 가기`(`hbstudio.review.go_to_source`): 검토 패널의 `go_to_source`. 가용성은 `ReviewPanel::source_refusal`의 이유다.
+  - `대화: 기다리는 카드로 가기`(`hbstudio.conversation.go_to_waiting_card`): 대화 패널을 보이고(닫힌 영역이면 연다) `focus_waiting_card`. 가용성은 `waiting_cards`가 0이면 `쓸 수 없음(기다리는 카드 없음)`이다. 답하지 않는다.
+  - `대화: 닫은 대화 열기`(`hbstudio.conversation.open_closed`): 대화 패널을 보이고 `open_closed_list`. 가용성은 모델의 `closed_conversations`가 비면 `쓸 수 없음(닫은 대화 없음)`이다.
+- **원문 줄로 가기.** `ReviewAction::GoToSource { file, line }`을 받으면 그 첨부(대화의 첨부 목록 `targets`: 열린 문서의 경로, 열지 않은 파일의 경로)를 `remember_place` 뒤에 `NavTarget::Position { line, column: None, expect: None }`으로 연다(뛰는 이동, `ux.md` 4.9. 그 줄이 글에 없으면 줄로 가기의 알림). 첨부가 더는 없으면 `쓸 수 없음(원문 파일이 더는 붙어 있지 않음)` 알림이다.
+- **모두 거절의 물음.** 검토 패널의 `ReviewPrompt`를 셸의 물음(`open_prompt`)으로 보이고 셸의 답(id가 `hbstudio.review.reject_all.`로 시작)을 `answer_reject_all`로 돌려준다(중단점 모두 지우기와 같은 길). 열지 못하면 취소로 답하고 알린다. `ReviewAction::RejectAll { basis }`는 `Assist::reject_review(basis, None)`이고 `ReviewAction::Notice`는 경고 알림이다. 검토를 반영하는 동안(`editing`)에는 버리지 않는다.
+- **신호 항목.** 상태 표시줄의 신호 항목의 줄을 누르면, 그 줄이 대화 패널을 가리키고 대화 패널에 답 단추로 기다리는 카드가 있을 때 `focus_waiting_card`의 길로 간다(`signal_to_waiting_card`). 단추 없는 기다림(무장 확인, 벤치 실행 확인, 실행 전 확인, 마법사)은 앞처럼 패널만 보인다.
+- **에이전트 경로의 [찾아보기…].** 설정 창의 `BrowseRequested(key)`는 다른 경로 창과 같이 벤치가 연결된 동안 먼저 안전 상태로 키의 경고를 거친다(`before_path`의 `PathPurpose::AgentPath`). 시스템 경로 창(`path_window::open_one`, 파일 하나, `파일 선택`)이 고른 경로는 설정 창의 `browsed`로 칸에 들어가 친 것과 같이 쓰인다. 그새 설정 창이 닫혔으면 `Settings::set`로 쓰고 거부는 알림이다. 유니코드 글이 아닌 경로는 쓰지 않고 `저장하지 못함: 고른 경로가 유니코드 글이 아님: <경로>` 알림이다. 닫은 창은 아무것도 바꾸지 않는다.
+- 시험: `tests/uxr_w3n/mod.rs`. `closed_conversations_are_read_in_this_run_only`(팔레트의 세 이유, 닫은 대화의 목록과 읽기, 대화 폴더 밖의 파일에 그 글이 없음, 다시 띄운 앱에 닫은 대화 없음, 조작 동작 서른다섯), `the_browse_button_writes_the_chosen_file_and_a_closed_window_changes_nothing`, `the_review_and_the_waiting_card_with_a_stand_in_agent`(손 대본의 가짜 상대 `review.script`: 기다리는 카드로 가기가 답하지 않음, 검토가 첫 조각으로 열림, 원문 줄로 가기와 `보기: 뒤로`, 모두 거절의 셸 물음과 `escape`, 확인한 거절, 닫은 세션의 행).

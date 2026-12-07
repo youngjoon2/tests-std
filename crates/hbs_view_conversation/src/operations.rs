@@ -10,6 +10,7 @@ use hbs_assist::operate::{
     OperationCard, Outcome, Refusal, SettingInput, Words,
 };
 use hbs_assist::{Caption, StatusWord};
+use hbs_assist::{ClosedCard, ClosedCardState};
 use hbs_ui::{UiLanguage, icons::Icon};
 
 fn word(language: UiLanguage, word: StatusWord) -> &'static str {
@@ -349,14 +350,51 @@ pub(crate) fn card_lines(
     language: UiLanguage,
     card: &OperationCard,
 ) -> Vec<(String, Option<Icon>)> {
+    let (state, approval) = card_word(&card.state);
+    lines_of(
+        language,
+        card.number,
+        &card.operation,
+        (state, approval),
+        card.unavailable_clause.as_ref(),
+    )
+}
+
+/// The lines of a card of a closed conversation (ADR 0072): the lines its card drew, from what
+/// the closed copy keeps (a performed card keeps its approval, not its facts).
+pub(crate) fn closed_card_lines(
+    language: UiLanguage,
+    card: &ClosedCard,
+) -> Vec<(String, Option<Icon>)> {
+    let word = match &card.state {
+        ClosedCardState::Performed(approval) => (CardWord::Performed, *approval),
+        ClosedCardState::Other(state) => card_word(state),
+    };
+    lines_of(
+        language,
+        card.number,
+        &card.operation,
+        word,
+        card.unavailable_clause.as_ref(),
+    )
+}
+
+/// The lines of the card `number` of `operation` in the state `word`.
+fn lines_of(
+    language: UiLanguage,
+    number: u64,
+    operation: &Operation,
+    (state, approval): (CardWord<'_>, Approval),
+    clause: Option<&Words>,
+) -> Vec<(String, Option<Icon>)> {
     let mut lines = vec![
         (
             hbs_ui::ui_format!(
                 language,
                 "Operation {} · {}",
                 "조작 {} · {}",
-                card.number,
-                title_text(language, card.operation.name())
+                number,
+                title_text(language, operation.name())
             ),
             None,
         ),
@@ -365,16 +403,15 @@ pub(crate) fn card_lines(
                 language,
                 "Grade · {}",
                 "등급 · {}",
-                grade_text(language, card.operation.grade())
+                grade_text(language, operation.grade())
             ),
             None,
         ),
     ];
-    if let Some(arguments) = arguments_line(&card.operation) {
+    if let Some(arguments) = arguments_line(operation) {
         lines.push((arguments, None));
     }
-    let (state, approval) = card_word(&card.state);
-    let state = match (state, card.unavailable_clause.as_ref()) {
+    let state = match (state, clause) {
         (CardWord::Unavailable(_), Some(clause)) => CardWord::Unavailable(clause),
         _ => state,
     };
