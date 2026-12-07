@@ -13,14 +13,16 @@ use crate::event::{MAX_PENDING_EVENTS, TwinEvent, TwinOpened};
 use crate::fault::{FaultKind, FaultPlan};
 use crate::reply::TwinReply;
 use crate::run::Live;
+use crate::session::aggregate::History;
 use crate::setup::{Setup, build};
 
 mod faults;
+mod sessions;
 use faults::Faults;
 
 /// The most change instants one [`World::advance`] passes (sections 6.3 and 6.4): the
-/// activation times of waiting rules and the instants of waiting `later` blocks, an instant
-/// that is both counted once. When one more comes before the time asked for, the advance is
+/// activation times of waiting rules, the instants of waiting `later` blocks and the ticks and
+/// ends of sessions, an instant that is several of them counted once. When one more comes before the time asked for, the advance is
 /// not taken: the answer is `TooManyActivations { at }` with that time, and the world is as it
 /// was.
 ///
@@ -74,6 +76,8 @@ pub struct World {
     /// The events produced and not taken yet, oldest first (section 3.1). Never more than
     /// [`MAX_PENDING_EVENTS`].
     events: VecDeque<TwinEvent>,
+    /// The events the aggregate readings summarise, taken or not ("P3-C1").
+    histories: Vec<History>,
     units: UnitTable,
     faults: Option<Faults>,
 }
@@ -90,16 +94,15 @@ impl World {
     ) -> Result<World, SimError> {
         let (setup, mut live) = build(roles, model, units)?;
         let mut events = VecDeque::new();
-        setup.settle(&mut live, &mut events, Nanos(0))?;
-        if events.len() > MAX_PENDING_EVENTS {
-            return Err(SimError::EventOverflow {
-                limit: MAX_PENDING_EVENTS,
-            });
-        }
+        let mut histories = History::all(&setup);
+        transact(&mut live, &mut events, &mut histories, |live, events| {
+            setup.settle(live, events, Nanos(0))
+        })?;
         Ok(World {
             setup,
             live,
             events,
+            histories,
             units: units.clone(),
             faults: None,
         })
@@ -145,8 +148,8 @@ impl World {
 
     /// Moves the virtual time to `to`, applying in time order every change up to and including
     /// `to`: at each change instant the blocks that wait for it, then the answers that wait for
-    /// it, then the rules settled, then the waiting answers whose conditions no longer hold
-    /// dropped (sections 6.3, 6.4 and 6.5). Answers `to`. One advance passes at most as many
+    /// it, then the sessions that end or tick then, then the rules settled, then the waiting
+    /// answers whose conditions no longer hold dropped (sections 6.3, 6.4 and 6.5, "P3-C1"). Answers `to`. One advance passes at most as many
     /// change instants as a bound of the crate; when one more comes before `to`, the answer is
     /// `TooManyActivations` at that time. An error leaves the world as it was, the time and the
     /// events included.
@@ -155,12 +158,13 @@ impl World {
             setup,
             live,
             events,
+            histories,
             ..
         } = self;
         if to < live.now {
             return Err(SimError::TimeBackwards { now: live.now, to });
         }
-        transact(live, events, |live, events| {
+        transact(live, events, histories, |live, events| {
             let mut passed = 0;
             while let Some(at) = setup.next_change(live, live.now, to) {
                 if passed == MAX_ACTIVATIONS {
@@ -170,6 +174,7 @@ impl World {
                 live.now = at;
                 setup.run_blocks(live, events, at)?;
                 setup.run_answers(live, events, at)?;
+                setup.run_sessions(live, events, at)?;
                 setup.settle(live, events, at)?;
                 setup.keep_held(live)?;
             }
@@ -261,6 +266,7 @@ impl World {
             setup,
             live,
             events,
+            histories,
             ..
         } = self;
         let Some(twin) = setup.twin(role) else {
@@ -276,7 +282,7 @@ impl World {
             if let Some(detail) = rating_refusal(&twin.data.rating, &verb.params, args)? {
                 return Ok(TwinReply::OutsideRating { detail });
             }
-            return transact(live, events, |live, events| {
+            return transact(live, events, histories, |live, events| {
                 setup.carry_out(live, events, twin, entry, args)
             });
         }
@@ -302,8 +308,9 @@ impl World {
 
     /// The next instant, after the current time and not after `limit`, at which something
     /// scheduled changes the world: a waiting rule's activation, a waiting `later` block
-    /// (section 6.4) or a waiting answer of an answer rule (section 6.5). `None` when nothing is scheduled up to `limit`, also when `limit` is not
-    /// after the current time. It does not say whether a twin produces an event then: a host
+    /// (section 6.4), a waiting answer of an answer rule (section 6.5), or a tick or the end of
+    /// a session ("P3-C1"). `None` when nothing is scheduled up to `limit`, also when `limit` is
+    /// not after the current time. It does not say whether a twin produces an event then: a host
     /// advances to it, takes the events, and asks again.
     pub fn next_event_time(&self, limit: Nanos) -> Option<Nanos> {
         self.setup.next_change(&self.live, self.live.now, limit)
@@ -342,10 +349,12 @@ impl World {
 
 /// Runs a call that may change the world on a copy of the live state, and keeps the copy only
 /// when the call succeeds and leaves no more events waiting than the bound (section 3.1). A
-/// call that fails takes its events off the queue again, so the world is as it was.
+/// call that fails takes its events off the queue again, so the world is as it was. The events
+/// of a call that succeeds go into the histories that keep their reading.
 fn transact<T>(
     live: &mut Live,
     events: &mut VecDeque<TwinEvent>,
+    histories: &mut [History],
     work: impl FnOnce(&mut Live, &mut VecDeque<TwinEvent>) -> Result<T, SimError>,
 ) -> Result<T, SimError> {
     let kept = events.len();
@@ -362,6 +371,15 @@ fn transact<T>(
     match result {
         Ok(answer) => {
             *live = changed;
+            if !histories.is_empty() {
+                for event in events.range(kept..) {
+                    for history in histories.iter_mut() {
+                        if history.is_of(&event.role, &event.reading) {
+                            history.take(event);
+                        }
+                    }
+                }
+            }
             Ok(answer)
         }
         Err(error) => {

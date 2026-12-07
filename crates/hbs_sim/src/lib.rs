@@ -33,6 +33,12 @@
 //! of a role answers each call of that verb the twin carries out with the arguments it names,
 //! the rule's delay later, while its conditions hold; so a board model answers what a test
 //! sends, once per send. The answers wait in a bounded list, as the events do.
+//!
+//! Contract change P3-C1 (package P3-N2T) adds the twin's sessions and aggregate readings
+//! ([`session`]): [`World::session_start`], [`World::session_update`], [`World::session_read`],
+//! [`World::session_stop`] and [`World::aggregate`]. A session works at its ticks, change
+//! instants that [`World::advance`] passes; an aggregate reading summarises a bounded history
+//! of the events the twin produced and says what it covers.
 
 mod answer;
 mod arguments;
@@ -43,8 +49,6 @@ mod expr;
 mod fault;
 mod reply;
 mod run;
-// The twin's sessions and aggregate primitives (contract change P3-C1, ADR 0061): answers and
-// skeleton calls.
 pub mod session;
 mod setup;
 mod world;

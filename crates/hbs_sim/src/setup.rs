@@ -18,6 +18,8 @@ use crate::condition::{Kind, Left, Test, Unfit, written};
 use crate::error::SimError;
 use crate::expr::{Expr, Scope, Target, Vars, fits, is_delay, mismatch, resolve, unknown};
 use crate::run::{Live, Phase, RoleState, Standing, TableState};
+use crate::session::check::{AggregateSetup, SessionSetup, aggregates, sessions};
+use crate::session::live::Sessions;
 use crate::world::SimRole;
 
 /// The twins and the rules of one world.
@@ -60,6 +62,24 @@ pub(crate) struct TwinSetup {
     pub(crate) verbs: Vec<VerbSetup>,
     /// The twin's reading entries, in type-file order.
     pub(crate) readings: Vec<ReadingSetup>,
+    /// The sessions the twin serves, in type-file order ("P3-C1").
+    pub(crate) sessions: Vec<SessionSetup>,
+    /// The aggregate readings the twin gives primitives for, in type-file order ("P3-C1").
+    pub(crate) aggregates: Vec<AggregateSetup>,
+}
+
+impl TwinSetup {
+    pub(crate) fn session(&self, name: &Name) -> Option<&SessionSetup> {
+        self.sessions
+            .iter()
+            .find(|entry| entry.declared.name == *name)
+    }
+
+    pub(crate) fn aggregate(&self, reading: &Name) -> Option<&AggregateSetup> {
+        self.aggregates
+            .iter()
+            .find(|entry| entry.declared.name == *reading)
+    }
 }
 
 /// What a verb does to the twin (section 5.5, item 3).
@@ -261,6 +281,7 @@ pub(crate) fn build(
         },
         blocks: Vec::new(),
         answers: Vec::new(),
+        sessions: Sessions::default(),
     };
     Ok((
         Setup {
@@ -296,7 +317,7 @@ fn start(twin: &TwinSetup) -> RoleState {
 
 /// The twin of one role (sections 4.2 and 4.6), and its rules: no twin is `NoTwin` before
 /// anything else; then the kinds of its variables, its tables, groups and streams, ratings,
-/// verb entries, reading entries and rules, each in list order.
+/// verb entries, reading entries, rules, sessions and aggregate readings, each in list order.
 fn twin(
     role: &Name,
     device_type: &DeviceType,
@@ -340,12 +361,16 @@ fn twin(
         .iter()
         .map(|rule| twin_rule(role, device_type, &vars, &twin.tables, rule, units))
         .collect::<Result<Vec<_>, _>>()?;
+    let sessions = sessions(role, device_type, twin, &vars)?;
+    let aggregates = aggregates(role, device_type, units)?;
     let setup = TwinSetup {
         role: role.clone(),
         device_type: device_type.clone(),
         data: twin.clone(),
         verbs,
         readings,
+        sessions,
+        aggregates,
     };
     Ok((setup, rules))
 }
@@ -446,7 +471,7 @@ fn verb(
     })
 }
 
-fn emit_params(emits: &[EmitSetup], into: &mut Vec<Name>) {
+pub(crate) fn emit_params(emits: &[EmitSetup], into: &mut Vec<Name>) {
     for emit in emits {
         for (_, expr) in &emit.fields {
             expr.params(into);
@@ -454,11 +479,11 @@ fn emit_params(emits: &[EmitSetup], into: &mut Vec<Name>) {
     }
 }
 
-/// The `set` of a verb entry, a block or a twin rule: each left side is a state variable
+/// The `set` of a verb entry, a block, a twin rule or a session: each left side is a state variable
 /// (inputs are driven by the model, not by verbs), and its expression gives a value of the
 /// variable's kind without reading a table (section 4.6: a table entry may have no value, and
 /// an assignment without a value would leave a state half applied).
-fn assignments(
+pub(crate) fn assignments(
     role: &Name,
     pairs: &[(Name, hbs_catalog::TwinExpr)],
     scope: &Scope<'_>,
@@ -501,7 +526,7 @@ fn put_setup(role: &Name, put: &TwinPut, scope: &Scope<'_>) -> Result<PutSetup, 
     })
 }
 
-fn emits(
+pub(crate) fn emits(
     role: &Name,
     device_type: &DeviceType,
     emits: &[TwinEmit],
