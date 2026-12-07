@@ -1,5 +1,5 @@
 # UXR-W3H: wave 3 group H (ADR 0072): first bench in one flow (type, driver with templates and allow, roles, this PC values, files to write), two layers with addresses only local, add a device to a bench, close question, engine template operation
-base PENDING
+base 8ee29d91564337b6fb7c32bf380575af8d043473
 protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 path crates/hbs_bench/**
