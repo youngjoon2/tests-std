@@ -181,3 +181,5 @@
 
 - (1) 수정 회차는 핵심 gate 없이 바꾼 크레이트(와 범위의 `crate`)의 시험·clippy·fmt. 보고의 gate는 NOT-RUN. 주도 세션이 차이와 범위를 보고 병합, 전체 gate로 판정. gate·정책·tools·ops를 바꾼 꾸러미는 예외. (2) GATE-JOBS. (3) GATE-DIAG.
 - UXR-W3L: 지시에 별도 검토가 빠져 있었다(`hbs_engine`·`hbs_wire`·`hbs_cli`를 고침, ADR 0026). 병합 전에 붙인다.
+
+- GATE-JOBS(f1714af2): 차이를 읽고 받아들임. 요청 1: main 사본 gate는 옛 글을 견주어 실패하므로 E-1 전례대로 병합 뒤 새 gate의 전체 gate와 자체 시험. 2: 전체 gate가 도는 동안에는 `D:\hbstudio`에 병합하지 않는다(섞인 트리를 본다. `lead.md` 10절의 한 줄은 UXR-DOC2). 3: W3L 수정 회차의 띄우는 글에 적는다.
