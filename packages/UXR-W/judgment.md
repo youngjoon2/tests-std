@@ -245,3 +245,5 @@
 - main 95315202(SIM-REAP, GATE-SPLIT, UXR-T1) 조용한 전체 gate PASS 11.8분(컴파일 약 290 s, 시험 296 s: `hbs_cli` 144 s, `hbstudio` 39 s), push함.
 - 도는 것: UXR-T2 g1, UXR-T3 g2(다시 깨움), GATE-DOC n1(ADR 0074), UXR-DOC2 n2. 앞에 이 파일이 gate의 두 실패를 겹침 탓으로 적은 것은 확인되지 않았다(GATE-DOC의 지적): 하나는 시험의 결함, 하나는 원인 모름이고, 견준 시간은 조건이 다르다. 조용히 돌리는 방침은 그대로.
 - GATE-DOC에는 자체 시험을 시키지 않음: `tools/README.md`의 글만 고친다.
+
+- GATE-DOC(5f87d945): 차이를 끝까지 읽고 받아들임. ADR 0074 수락. 병합(문서만, 전체 gate는 다음 묶음과 함께).

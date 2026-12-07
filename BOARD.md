@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@95315202(전체 gate PASS 11.8분, push함) | 도는 것: UXR-T2 g1, UXR-T3 g2, GATE-DOC n1(ADR 0074), UXR-DOC2 n2(Opus). 다음: 별도 검토와 병합, 조용한 전체 gate, gate의 컴파일 시간 진단(GATE-BUILD)
+updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@95315202(전체 gate PASS 11.8분, push함. 그 위에 GATE-DOC(ADR 0074) 병합) | 도는 것: UXR-T2 g1, UXR-T3 g2, UXR-DOC2 n2(Opus). 다음: 별도 검토와 병합, 조용한 전체 gate, gate의 컴파일 시간 진단(GATE-BUILD)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
