@@ -1486,6 +1486,7 @@ incremental = false
 
 [profile.dev.package."*"]
 debug = false
+opt-level = 1
 ```
 
 - Design chapter 12 measured a gpui worktree's `target` growing to 75-155 GB in three days. Most of it is
@@ -1496,9 +1497,13 @@ debug = false
   the same fingerprints and share one set of artifacts (otherwise each switch rebuilds the workspace
   crates), and the incremental caches never accumulate. The gate and `cargo.ps1` also set
   `CARGO_INCREMENTAL=0`.
-- Optimization levels are unchanged, so tests behave as before. The `test` profile inherits from `dev`,
-  including the package override.
-- The first build after this change rebuilds everything once (fingerprints changed).
+- Dependencies are built at opt-level 1 (package GATE-TEST): the drawing and layout of the gpui tests run
+  in them. Workspace crates keep opt-level 0, and debug assertions and overflow checks stay on everywhere.
+  Measured in one worktree with `-j 4`: the `hbstudio` tests took 47.2 and 44.7 s instead of 124.0 and
+  144.3 s; rebuilding the dependencies alone took 252.1 s instead of 128.8 s.
+- The `test` profile inherits from `dev`, including the package override.
+- A change of these lines rebuilds what it covers once in every worktree (fingerprints changed): the
+  opt-level of the dependencies rebuilds the dependencies and everything above them.
 - Not done here: "clean at every stage merge" is the lead's step (`.\tools\cargo.ps1 clean` in the
   worktree, no slot needed).
 

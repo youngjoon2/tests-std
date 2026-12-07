@@ -623,10 +623,13 @@ pub fn supervise_alone(test_name: &str, limits: Limits) -> Role;
 - **가정하면 안 되는 것.**
   - 다른 시험 프로세스를 막는다. 다른 시험 실행 파일, 다른 worktree의 gate와 빌드, 이 PC의 다른 프로그램은 그대로 돈다. 차례는 한 프로세스 안의 것이다.
   - 감독되지 않은 시험(프로세스를 띄우지 않는 시험)을 막는다. 그 시험은 그대로 함께 돈다.
-  - 혼자 사례의 순서나 시작 시각이 정해진다. libtest가 시험을 고르는 차례와 앞선 사례의 끝에 달렸다.
+  - 혼자 사례의 순서나 시작 시각이 정해진다. libtest가 시험을 고르는 차례(이름의 차례)와 앞선 사례의 끝에 달렸다. 사례의 판정은 그 차례에 기대지 않는다. 걸리는 시간은 기댄다: 혼자 사례가 이름의 차례에서 흩어져 있으면 무리마다 앞선 사례가 다 끝나기를 기다린다. 그래서 `hbs_cli`는 혼자 사례를 이름이 맨 앞인 모듈 `ahead`에 모은다(꾸러미 GATE-SPLIT). 이름이 그보다 앞서는 사례가 생기면 느려질 뿐 실패하지 않는다.
   - 제품의 기한이 늘어난다. 기한은 그대로이고, 사례가 그 기한 안에 할 일을 다른 사례의 부하 없이 한다.
 - **비용.** 혼자 사례가 도는 동안 같은 프로세스의 다른 감독된 사례는 기다린다. 혼자 사례가 많으면 시험 실행 파일 전체가 그만큼 길어진다. 판정을 제품의 기한이 정하는 사례에만 쓴다.
-- **쓰는 곳.** `hbs_cli`의 `tests/pack_commands`(열셋: 꾸러미 LOAD-7이 제품 템플릿과 데모의 한 사례를 팩마다 아홉으로 나눴다), `tests/fx_conf`(셋)(`hbs_cli.md`의 「꾸러미 FU3-CONF」), `hbs_link`의 `tests/conformance_process`(일곱, `hbs_link.md`의 「꾸러미 FU3-CONF」).
+- **쓰는 곳.**
+  - `hbs_cli`의 모듈 `ahead`(`tests/pack_commands/ahead.rs`, 스물다섯). 파일은 제자리에 있고 시험 이름이 `ahead::`로 시작한다: `ahead::shipped::…`(아홉: 꾸러미 LOAD-7이 제품 템플릿과 데모의 한 사례를 팩마다 나눴다), `ahead::conformance::…`(다섯), `ahead::external::…`(셋), `ahead::fx_conf::…`(셋), `ahead::calc::…`(둘), `ahead::rsp::…`(둘), `ahead::bad_descriptors_…`(하나). `support::supervised_alone`과 `support::turn_alone`은 이름이 `ahead::`로 시작하지 않으면 실패한다. 까닭은 `hbs_cli.md`의 「꾸러미 FU3-CONF」다.
+  - `hbs_link`의 `tests/conformance_process`(일곱: `conformance::runner::tests::…`, `hbs_link.md`의 「꾸러미 FU3-CONF」).
+  - `hbstudio`의 `tests/`(열여덟): `aic_f::facts`(둘), `fx_ask2`, `fx_brk::debug`(둘), `fx_live`, `fx_replay::run`, `fx_simmon`, `run::stage_five`(셋), `uxr_fin2::engine`(셋), `uxr_run::fix2`(둘), `uxr_run::sim`(둘). 꾸러미 LOAD-3의 넷과 LOAD-8의 여섯의 까닭은 `hbstudio.md`의 「혼자 도는 사례」 두 곳이다.
 
 | 무엇 | 시험 |
 |---|---|

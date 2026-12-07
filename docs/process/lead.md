@@ -2,7 +2,7 @@
 
 주도 세션(`D:\hbstudio`에서 연 Claude 세션, Fable 5.2)이 이행을 어떻게 굴리는지 정한다. 새 세션이 이 문서와 보드만 읽고 이어받을 수 있어야 한다. 처음 행동하기 전에, 그리고 대화가 압축된 뒤마다 처음부터 끝까지 읽는다.
 
-- 근거는 [설계 12장](../design/12-migration.md)과 [ADR 0017](../adr/0017-single-lead-session.md)이다. 다르면 설계가 맞다. ADR 0017의 꾸러미 흐름 가운데 별도 검토와 재검토는 [ADR 0026](../adr/0026-light-process-and-stage-3-first.md)이 좁혔고, 꾸러미의 gate를 언제 돌리는지는 [ADR 0073](../adr/0073-faster-package-checks.md)이 정했다.
+- 근거는 [설계 12장](../design/12-migration.md)과 [ADR 0017](../adr/0017-single-lead-session.md)이다. 다르면 설계가 맞다. ADR 0017의 꾸러미 흐름 가운데 별도 검토와 재검토는 [ADR 0026](../adr/0026-light-process-and-stage-3-first.md)이 좁혔고, 꾸러미의 gate를 언제 돌리는지는 [ADR 0073](../adr/0073-faster-package-checks.md)이, 전체 gate를 조용할 때 돌리는 것은 [ADR 0074](../adr/0074-quiet-full-gate.md)가 정했다.
 - 꾸러미의 흐름과 파일 형식은 [workflow.md](workflow.md), 이 PC의 배치는 [setup.md](setup.md), 에이전트의 규칙은 [AGENTS.md](../../AGENTS.md)에 있다.
 - 도구의 동작은 [tools/README.md](../../tools/README.md)가 원천이다. 이 문서의 명령 줄이 도구와 다르면 도구가 맞고, 이 문서를 고친다.
 
@@ -121,7 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - `path`의 glob이 같은 물결의 다른 꾸러미와 겹치지 않는다.
 - 보호 경로는 `protected`로 정확한 경로를 적는다. glob은 보호 경로를 덮지 못한다.
 - 그 꾸러미가 바꾸는 동작을 쓰는 하류 크레이트가 있으면 `crate`로 적어 그 시험도 돌게 한다.
-- 화면 크레이트를 고치는 꾸러미에는 `crate hbs_cli`(언어 원본 시험)를 늘 넣는다(ADR 0073의 결정 2).
+- 화면 크레이트를 고치는 꾸러미에는 `crate hbs_cli`(언어 원본 시험, ADR 0073의 결정 2)와 `crate hbstudio`(화면을 조립한 시험, 주도 세션의 결정, 꾸러미 UXR-W3L 뒤)를 늘 넣는다.
 - 에이전트가 도는 동안에는 고치지 않는다.
 
 ## 6. 차선, worktree, 빌드 토큰
@@ -213,6 +213,8 @@ worktree 루트의 AGENTS.md를 끝까지 읽고 9절의 절차대로 한다.
 - **검토 에이전트에게 넘기지 않는 것**: 주도 세션의 결론이나 기대하는 판정, 구현 에이전트의 대화와 요약, 어디가 의심스럽다는 귀띔. 검토가 볼 초점은 `brief.md`에 적는다. 그 글은 구현 에이전트도 읽는다.
 - 구현 에이전트에게도 지시에 없는 설계를 글로 얹지 않는다. 더 줄 것이 있으면 `brief.md`를 고친 뒤에 띄운다.
 - 에이전트의 마지막 줄(`REPORT …`, `REVIEW …`)은 신호다. 근거는 디스크다(8절).
+- 에이전트가 `report.md`나 `review.md`를 쓰지 못하는 때가 있다. 그때는 주도 세션이 에이전트의 마지막 메시지를 그 파일에 옮기고, 옮겼다고 적는다. gate 출력은 원문 그대로 옮긴다.
+- `WAIT <id>`로 끝난 턴은 끝난 꾸러미가 아니다. 전체 gate를 기다리는 것이고, 전체 gate가 끝나면 주도 세션이 깨운다(10절).
 - 구현 에이전트가 `status: blocked`로 끝나면 질문을 풀고(지시 보완, 계약 변경, 소유자에게 질문) 같은 worktree에서 다시 띄운다.
 
 ## 8. 인수 점검
@@ -221,7 +223,7 @@ worktree 루트의 AGENTS.md를 끝까지 읽고 9절의 절차대로 한다.
 
 ```powershell
 $wt = 'D:\hbstudio-wt\n1'; $pkg = 'D:\hbstudio-wt\coord\packages\S1-1'
-Test-Path "$pkg\report.md"                         # 1. 보고서가 있다
+Test-Path "$pkg\report.md"                         # 1. 보고서가 있다(에이전트가 쓰지 못했으면 옮긴 것, 7절)
 git -C $wt status --porcelain                      # 2. 비어 있다(worktree가 깨끗하다)
 git -C $wt rev-parse HEAD                          # 3. 보고서의 commit과 같다
 git -C $wt symbolic-ref --short HEAD               # 4. pkg/<id>다
@@ -275,7 +277,7 @@ git -C D:\hbstudio merge --no-ff -m 'S1-1: <제목>' <보고된 커밋>
 
 - `--no-ff`로 꾸러미당 병합 커밋 하나다. squash와 fast-forward는 쓰지 않는다. 메시지는 15절을 따른다.
 - 충돌하면 `git -C D:\hbstudio merge --abort`를 한다. 손으로 풀지 않는다. 한 물결의 꾸러미는 범위가 겹치지 않으므로 충돌은 꾸러미를 잘못 자른 신호다. 새 기준 커밋에서 다시 자른다.
-- **병합하면 전체 gate를 돌린다.** 같은 물결의 꾸러미를 이어서 병합하면 그 마지막 뒤에 한 번이다. 병합된 트리는 꾸러미마다의 핵심 gate가 본 트리와 다르고, main 사본 핵심 gate를 뺀 꾸러미와 수정 회차는 이 전체 gate가 판정한다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 1, 4).
+- **병합하면 전체 gate를 돌린다.** 병합을 몇 개 모아 그 마지막 뒤에 한 번 돌려도 된다([ADR 0074](../adr/0074-quiet-full-gate.md)의 결정 3). 병합된 트리는 꾸러미마다의 핵심 gate가 본 트리와 다르고, main 사본 핵심 gate를 뺀 꾸러미와 수정 회차는 이 전체 gate가 판정한다([ADR 0073](../adr/0073-faster-package-checks.md)의 결정 1, 4).
 
 ```powershell
 Set-Location D:\hbstudio; .\ops\env.ps1
@@ -285,7 +287,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 
 - 둘째 줄은 단계의 마지막 병합에서 쓴다. 골격의 "이 단계에 없음" 오류가 남아 있으면 실패한다. 이때 그 단계의 시나리오 하나도 돌린다(설계 12장의 수용 칸).
 - 전체 gate는 작업공간 전체를 빌드하고 빌드 자리 하나를 쓴다. `D:\hbstudio\target\`에 쌓인다.
-- **기다리지 않는다.** 병합하면 전체 gate의 끝을 기다리지 않고 그 커밋에서 다음 꾸러미를 띄운다(ADR 0073의 결정 6). push는 전체 gate가 PASS인 뒤에만 한다(15절). 전체 gate가 실패하면 push하지 않는다. 원인이 된 꾸러미에 고침을 연다. 고쳐질 때까지 다음 것을 병합하지 않는다.
+- **조용할 때 돌린다**(ADR 0074). 전체 gate는 다른 worktree의 cargo와 시험이 돌지 않을 때 돌린다.
+  - 시작하기 전에 도는 에이전트에게 청한다: 새 cargo를 시작하지 말고 글은 이어 쓰되, cargo가 필요해지면 `WAIT <id>`로 턴을 끝낸다. 전체 gate가 끝나면 깨운다.
+  - 시작할 때 이미 도는 시험 하나는 전체 gate의 컴파일 단계와 겹쳐도 된다.
+  - 전체 gate가 도는 동안 `D:\hbstudio`에 병합하거나 커밋하지 않는다. 하면 gate가 섞인 트리를 본다.
+- **다음 꾸러미는 띄워도 된다.** 병합한 커밋에서 다음 꾸러미를 띄우는 데 전체 gate의 끝을 기다리지 않는다. 전체 gate가 도는 동안 띄우면 위의 청을 지시나 띄우는 글에 적는다.
+- push는 전체 gate가 PASS인 뒤에만 한다(15절). 전체 gate가 실패하면 push하지 않는다. 원인이 된 꾸러미를 가려 고침을 연다. 고쳐질 때까지 다음 것을 병합하지 않는다.
 - 병합한 뒤: N 차선의 worktree를 지운다(`-Action Remove`). G 차선의 worktree는 다음 꾸러미로 돌려쓴다(`-Action Switch`). 계약이면 [interfaces.md](../architecture/interfaces.md)의 상태를, 단계가 끝났으면 수용 체크리스트를 고친다. 보드를 고친다.
 - 주도 세션이 main에 직접 커밋하는 것은 병합 커밋과 작은 갱신뿐이다: 상태 칸(접점 등록부, 수용 체크리스트, 결정 기록의 색인)과 gate 정책 파일의 조정. 크레이트를 들이는 변경은 조정이 아니다. 계약 꾸러미가 한다(4절). 직접 커밋한 뒤에도 전체 gate를 돌린다. 그 밖의 글과 코드는 꾸러미로 한다.
 
@@ -398,7 +405,7 @@ git -C D:\hbstudio-wt\coord push origin coord
 | 빌드 자리 | `Get-ChildItem D:\hbstudio\.git\hbs-build-tokens` | 자리 파일은 cargo가 도는 동안에만 있다 |
 
 - gpui worktree 하나의 `target\`이 사흘 만에 75~155 GB까지 자란 실측이 있다(산출물 정책을 두기 전이다). 그래서 G 차선은 둘까지다. 이 한도는 설계가 정했고([설계 12장](../design/12-migration.md)), 디스크뿐 아니라 메모리와 빌드 자리 때문이기도 하다. 디스크 여유가 늘어도 30 GB 문턱과 이 한도는 그대로다.
-- 산출물 정책은 뿌리 `Cargo.toml`에 있다: 디버그 정보 축소, incremental 끔. 이 정책 아래의 첫 실측(2026-11-19, `D:\hbstudio`, 작업 수 2, 크레이트 셋): 빈 상태에서 작업공간 전체 clippy가 1분 41초, 시험 빌드가 1분 26초, `target\`은 5.1 GB였다. 그 뒤의 전체 gate는 52초였다. 크레이트가 늘면 다시 재서 [setup.md](setup.md)에 적는다.
+- 산출물 정책은 뿌리 `Cargo.toml`에 있다: 디버그 정보 축소, incremental 끔, 외부 크레이트의 opt-level 1(꾸러미 GATE-TEST). opt-level을 바꾸기 전의 첫 실측(2026-11-19, `D:\hbstudio`, 작업 수 2, 크레이트 셋): 빈 상태에서 작업공간 전체 clippy가 1분 41초, 시험 빌드가 1분 26초, `target\`은 5.1 GB였다. 그 뒤의 전체 gate는 52초였다. 크레이트가 늘면 다시 재서 [setup.md](setup.md)에 적는다.
 - 단계를 병합할 때마다 worktree를 clean한다. 자리가 필요 없다.
 
 ```powershell
