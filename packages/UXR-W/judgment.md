@@ -156,3 +156,9 @@
 - 요청: 1 새 글 받아들임(`Values of this PC`, `Files to write`, 닫기 물음 영어), UXR-DOC2. 2 「내렸다 돌아옴」 받아들임(셸 겹침 층 계약은 하지 않음). 3 벤치 쪽 [장비 더하기] 단추와 꺼진 명령의 다음 동작은 UXR-TAIL. 4 소유자 확인.
 
 - UXR-W3H 수정 회차 1(57bf06f0): 주도 세션이 차이를 읽음(사전 점검 대상 확인이 마법사와 조립 두 곳). 받아들여 병합. 새 글 셋은 UXR-DOC2.
+
+## UXR-W3I (2026-12-07)
+
+- 끝 0e803a6f. `wire-fields.txt`·`wire-keys.txt`를 바꿔 gate 정책이 바뀐 꾸러미라 병합 뒤 새 gate로 판정. 별도 검토(안전 렌즈) 뒤 병합.
+- 계약과 다른 점: 목록의 자리를 `StationSnapshot::permit_listing` 대신 `BenchSnapshot::pc_permits`(범위 밖 시험이 필드로 짓기 때문), 받아들임 — UXR-DOC2가 `hbs_station.md`를 맞춘다. 장면을 더하지 않음(장면 도구가 엔진의 PC 저장소를 `target\` 아래로 쥐는지 확인 못 함), 받아들임 — 소유자 확인.
+- 요청: 1 새 낱말은 UXR-DOC2. 2 장면 도구의 PC 저장소 자리 확인은 UXR-TAIL. 3 `hbs_cli` `fx_simmon::the_record_of_a_monitored_run_is_the_record_without_the_monitor` 흔들림을 LOAD 무리 후보로.
