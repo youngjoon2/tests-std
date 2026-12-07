@@ -8,8 +8,9 @@
 //! as exact bytes against their digests, builds the unit table from the run's pack unit
 //! declarations, decodes the files with the crates `hbs.exe` uses, resolves the DUT profile from
 //! its chain, builds one world with a twin per role of the profile, and serves protocol bundles
-//! A and B on its stdin and stdout until `shutdown` or the end of stdin: the calls of bundle A
-//! and the subscriptions, credit, barriers and early stops of bundle B (contract 29e).
+//! A, B and E on its stdin and stdout until `shutdown` or the end of stdin: the calls of bundle A,
+//! the subscriptions, credit, barriers and early stops of bundle B (contract 29e), and the
+//! sessions and aggregate readings of bundle E (package P3-N2S).
 //!
 //! - `args`: the argument vector (sections 18 and 18.1).
 //! - `start`: the start order (sections 19 and 19.1). Every failure before serving ends the
@@ -24,7 +25,7 @@
 //!
 //! The product host opens no device, port or network, writes no file, reads no environment
 //! variable or setting, starts no process and never waits in real time. It sends no request and
-//! no notification but `device.event`, and no `log`. Limits are not looked at: the guard is in
+//! no notification but `device.event` and `device.session_event`, and no `log`. Limits are not looked at: the guard is in
 //! the engine of `hbs.exe`. It reads no fault plan: the only way to faults is the test-only
 //! executable (section 28.5). The fault simulator differs from it in two files only: it reads
 //! its fault plan beside its own executable (28.6) and writes its journal there (29.2); the rest

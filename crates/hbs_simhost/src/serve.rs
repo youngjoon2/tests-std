@@ -1,11 +1,11 @@
-//! Serving protocol bundles A and B on this process's stdin and stdout (`hbs_sim.md` sections
+//! Serving protocol bundles A, B and E on this process's stdin and stdout (`hbs_sim.md` sections
 //! 20, 20.1 and 23).
 //!
 //! Events are taken one at a time, in the order they arrive. A request gets exactly one answer,
-//! after the `device.event` messages it produced (V2), and the next request is taken only after
+//! after the `device.session_event` and `device.event` messages it produced (V7, V2), and the next request is taken only after
 //! that answer is written (its `Receipt`): so the answers follow the requests, and when the end
-//! of stdin is seen every request before it has been answered. A message is sent only with a
-//! credit of its subscription (B6). When one has none, the host waits for `device.credit` and
+//! of stdin is seen every request before it has been answered. A stream's message is sent
+//! only with a credit of its subscription (B6). When one has none, the host waits for `device.credit` and
 //! keeps taking events meanwhile (V4): a credit is added, a request is held and answered after
 //! the one in progress, in arrival order, and the end of stdin ends the session without the
 //! answers that wait behind the message (section 23). Events and receipts are awaited without a
@@ -189,7 +189,7 @@ pub fn serve(
     }
 }
 
-/// Answers one request: its messages first, each with a credit of its subscription, waiting
+/// Answers one request: its messages first, a stream's with a credit of its subscription, waiting
 /// for credit where there is none (V4), then its answer.
 fn send_reply(
     server: &Server,
@@ -201,11 +201,20 @@ fn send_reply(
     reply: Reply,
 ) -> Result<After, TransportFailure> {
     for message in &reply.messages {
-        if !wait_for_credit(events, session, journal, held, message)? {
-            return Ok(After::InputEnd);
-        }
+        let (method, params) = match message {
+            Outgoing::Session { params } => (Method::DeviceSessionEvent, params),
+            Outgoing::Stream {
+                subscription,
+                params,
+            } => {
+                if !wait_for_credit(events, session, journal, held, *subscription)? {
+                    return Ok(After::InputEnd);
+                }
+                (Method::DeviceEvent, params)
+            }
+        };
         let receipt = server
-            .notify(Method::DeviceEvent.as_str(), Some(&message.params))
+            .notify(method.as_str(), Some(params))
             .map_err(|error| {
                 TransportFailure(crate::text::raw_after(
                     format!("a stream message cannot be queued: {error}"),
@@ -250,7 +259,7 @@ fn send_reply(
     })
 }
 
-/// Takes a credit of the message's subscription, waiting for one while there is none (V4):
+/// Takes a credit of a message's subscription, waiting for one while there is none (V4):
 /// meanwhile a `device.credit` is added, a request is held, and the rest is handled as
 /// section 20 says. False when stdin ended first: the message and the answers behind it are
 /// not written (section 23).
@@ -259,9 +268,9 @@ fn wait_for_credit(
     session: &mut Session,
     journal: &mut Journal,
     held: &mut VecDeque<Request>,
-    message: &Outgoing,
+    subscription: usize,
 ) -> Result<bool, TransportFailure> {
-    while !session.take_credit(message.subscription) {
+    while !session.take_credit(subscription) {
         match take(events, session, journal)? {
             Taken::Request(request) => {
                 if held.len() == HELD_MAX {

@@ -14,45 +14,18 @@ use crate::expr::{Expr, is_of_type};
 use crate::session::aggregate::ordering;
 use crate::session::check::SessionSetup;
 
-/// Why the arguments of a call of the verb or reading `member` are refused, or `None` when they
-/// fit (section 5.5, item 1): every argument names a parameter of the member once and holds a
-/// value of its type, and every parameter that is required or that the twin entry uses (`uses`)
-/// is given. A reading without parameters therefore takes no argument. The text is for people,
-/// in English and Korean (`ux.md` 13.1, UXR-L1), each whole in its language (FR-FNA-28); the host
-/// carries the English on the wire (`hbs_sim.md` 24).
+/// Why the arguments of a call of the verb or reading `member`, or of a start of the session
+/// `member`, are refused, or `None` when they fit (section 5.5, item 1): every argument names a
+/// parameter of the member once and holds a value of its type, and every parameter that is
+/// required or that the twin entry uses (`uses`) is given. A reading without parameters therefore
+/// takes no argument. The twin does not look at the value of a secret parameter, only whether it
+/// is given ("P3-C1"). The text is for people, in English and Korean (`ux.md` 13.1, UXR-L1), each
+/// whole in its language (FR-FNA-28); the host carries the English on the wire (`hbs_sim.md` 24).
 pub(crate) fn refusal(
     member: &Name,
     params: &[Param],
     uses: &[Name],
     args: &[(Name, Value)],
-) -> Option<LocalizedText> {
-    refusal_by(member, params, uses, args, is_of_type)
-}
-
-/// Why the arguments of a start of the session `session` are refused, or `None` when they fit: a
-/// member's arguments, except that the twin does not look at the value of a secret parameter,
-/// only whether it is given (`hbs_sim.md`, "P3-C1").
-pub(crate) fn session_refusal(
-    session: &Name,
-    params: &[Param],
-    uses: &[Name],
-    args: &[(Name, Value)],
-) -> Option<LocalizedText> {
-    refusal_by(session, params, uses, args, is_taken)
-}
-
-/// Whether a session takes a value for a parameter of this type.
-fn is_taken(value: &Value, value_type: &ValueType) -> bool {
-    *value_type == ValueType::Secret || is_of_type(value, value_type)
-}
-
-/// [`refusal`] with `fits` for whether a value is one of its parameter's type.
-fn refusal_by(
-    member: &Name,
-    params: &[Param],
-    uses: &[Name],
-    args: &[(Name, Value)],
-    fits: impl Fn(&Value, &ValueType) -> bool,
 ) -> Option<LocalizedText> {
     for (at, (arg, value)) in args.iter().enumerate() {
         let Some(param) = params.iter().find(|param| param.name == *arg) else {
@@ -69,7 +42,7 @@ fn refusal_by(
         // The tables of sections 5.2 and 5.5: a quantity of its dimension, a word of its
         // list, or the value form of the type (an image is a path); a unit symbol has no value
         // in this world.
-        if !fits(value, &param.value_type) {
+        if !is_taken(value, &param.value_type) {
             return Some(not_of_type(arg));
         }
     }
@@ -84,6 +57,11 @@ fn refusal_by(
         }
     }
     None
+}
+
+/// Whether the twin takes a value for a parameter of this type.
+fn is_taken(value: &Value, value_type: &ValueType) -> bool {
+    *value_type == ValueType::Secret || is_of_type(value, value_type)
 }
 
 fn given_twice(arg: &Name) -> LocalizedText {

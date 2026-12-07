@@ -1812,7 +1812,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 전송 몫이다. 선언은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」, 기록의 뜻과 접기는 [hbs_record.md](hbs_record.md)의 「기록 판 7」, 엔진의 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 호스트의 몫은 [hbs_cli.md](hbs_cli.md), [hbs_link.md](hbs_link.md), [hbs_run_store.md](hbs_run_store.md), [hbs_adapter.md](hbs_adapter.md)의 「P3-C2」다.
 
-더하기만 한다. `PROTOCOL`(1)과 묶음 A~D의 요청·답·기록 줄은 바이트 그대로이고, 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. 꾸러미 P3-C2가 몸의 자료와 철자(`hbs_wire::session`, `hbs_wire::secret`, `hbs_record::version7`)를 두었고, 꾸러미 P3-N3W가 전송의 코덱(이 절의 몸과 앞 묶음에 더하는 멤버의 `Body`, `device::Method`의 갈래와 그것을 빠짐없이 짝짓는 `hbs_adapter`·호스트의 갈래, 가림 목록)을 썼다(아래 「구현 (꾸러미 P3-N3W)」). 기록 판 7의 줄(P3-N3R)과 가림의 본문 `redact`(P3-N4)는 아직 없다. 세션을 돌리는 어댑터, 시뮬레이터 호스트, 엔진도 아직 없다: 묶음 E를 받은 쪽은 거절한다.
+더하기만 한다. `PROTOCOL`(1)과 묶음 A~D의 요청·답·기록 줄은 바이트 그대로이고, 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. 꾸러미 P3-C2가 몸의 자료와 철자(`hbs_wire::session`, `hbs_wire::secret`, `hbs_record::version7`)를 두었고, 꾸러미 P3-N3W가 전송의 코덱(이 절의 몸과 앞 묶음에 더하는 멤버의 `Body`, `device::Method`의 갈래와 그것을 빠짐없이 짝짓는 `hbs_adapter`·호스트의 갈래, 가림 목록)을 썼다(아래 「구현 (꾸러미 P3-N3W)」). 기록 판 7의 줄(P3-N3R)과 가림의 본문 `redact`(P3-N4)는 아직 없다. 시뮬레이터 호스트는 묶음 E를 돌린다(꾸러미 P3-N2S, `hbs_sim.md`의 「P3-N2S」). 세션을 돌리는 어댑터와 엔진은 아직 없다: 그 쪽은 거절한다.
 
 ### 묶음 E의 메서드
 
@@ -1837,7 +1837,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 ### 시뮬레이션 세션의 가상 시간 (6.1절을 넓힌다)
 
-시뮬레이터 호스트(`hbs_simhost`, 구현은 P3-N2)가 묶음 E로 쌍둥이의 세션(`hbs_sim.md`의 「P3-C1」)을 부른다. 세션이 없는 연결은 6절과 6.1절 그대로다.
+시뮬레이터 호스트(`hbs_simhost`, 구현은 꾸러미 P3-N2S)가 묶음 E로 쌍둥이의 세션(`hbs_sim.md`의 「P3-C1」)을 부른다. 세션이 없는 연결은 6절과 6.1절 그대로다.
 
 - V7. 쌍둥이 세션의 상태가 요청 없이 바뀐 순간(스스로 끝남)마다 `device.session_event` 하나이고 `t`는 [그 순간, 그 순간], `clock`은 `virtual`이다. 시뮬레이터는 어느 요청에 답하기 전에 지금까지의 사건을 순간 차례로 보내고, 같은 순간이면 세션 사건이 그 순간의 `device.event`보다 먼저다(끝남이 그 순간의 틱보다 먼저다, `hbs_sim.md`).
 - V8. `sim.advance {to_ns}`는 V3의 「구독된 스트림이 항목을 얻는 첫 순간」에 더해 「세션의 상태가 스스로 바뀌는 첫 순간」에서도 멈추고, V7로 보낸 뒤 `delivered_through_ns` = 그 순간으로 답한다. 그래서 엔진은 `wait until h.state == finished`를 그 순간에 안다. 호스트 쪽 규칙 V5는 세션 사건을 스트림 메시지와 같이 센다(그 진행 아래의 사건은 그 순간을 지닌다).
@@ -1938,17 +1938,14 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | | 세션 항목이 든 `device.safe_plan` | `unsupported`. 계획 전체를 받지 않고 앞에 저장한 계획이 남는다 |
 | | `artifact_dir`이 든 `device.invoke` | `unsupported` |
 | | 표지 인자가 든 `device.invoke` | `rejected` |
-| 시뮬레이터 호스트(`hbs_simhost`) | `device.session_start` | `unsupported` |
-| | `device.session_update`, `read`, `stop` | `rejected` |
-| | 세션 항목이 든 `device.safe_plan` | `rejected`. 계획 전체를 받지 않고 앞에 저장한 계획이 남는다 |
-| | `artifact_dir`이나 표지 인자가 든 `device.invoke` | `rejected` |
+| 시뮬레이터 호스트(`hbs_simhost`) | 묶음 E | 거절하지 않고 돌린다(꾸러미 P3-N2S, `hbs_sim.md`의 「P3-N2S」) |
 | `calc` 팩(`hbs_cmd_calc`) | `artifact_dir`이나 표지 인자가 든 `command.run` | `rejected` |
 | 링크(`hbs_link`) | `sessions`가 든 `device.safe`의 답, `basis`나 `artifacts`가 든 `device.invoke`의 답 | 통째로 알아듣지 못함(원문) |
 | | `artifacts`가 든 `command.run`의 답 | 알아듣지 못함 |
 | | 표지 인자가 든 `host.invoke` 콜백 | `rejected`(`invalid_body`) |
 | | 호스트가 보내려는 세션 항목이 든 계획(`ControlRequest::SafePlan`) | 보내지 않고 오류 |
 
-- 열리지 않은 장치와 읽히지 않는 `params`는 지금처럼 `rejected`다. 세션 항목이 든 계획의 오류 종류는 코덱이 `session_id`를 몰랐을 때와 같다(어댑터 `unsupported`, 시뮬레이터 호스트 `rejected`).
+- 열리지 않은 장치와 읽히지 않는 `params`는 지금처럼 `rejected`다. 어댑터가 세션 항목이 든 계획에 답하는 오류 종류는 코덱이 `session_id`를 몰랐을 때와 같다(`unsupported`).
 
 ## UXR-C4: 멈춤의 이름과 멈춘 까닭, 수동 읽기의 값, 허가, 팩의 템플릿·바뀐 파일·적합성 (계약 변경 UXR-C4, ADR 0072)
 

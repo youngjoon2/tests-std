@@ -1100,6 +1100,28 @@ fn a_secret_is_only_looked_at_for_being_there() {
     assert!(first.is_some());
 }
 
+/// A verb's secret argument is held the same way: any value is taken, and a call without it is
+/// refused. Catches a verb that no call with a secret can reach.
+#[test]
+fn a_secret_of_a_verb_is_only_looked_at_for_being_there() {
+    let mut world = world_of(bus_with(|kind| {
+        twin_mut(kind).verbs.push(twin_verb(
+            name("unlock"),
+            vec![(name("state"), TwinExpr::Literal(word("off")))],
+        ));
+    }));
+    let before = world.clone();
+    assert!(matches!(
+        call(&mut world, "bus", "unlock", &[]),
+        Ok(TwinReply::Rejected { .. })
+    ));
+    assert_eq!(world, before);
+    for secret in [text(""), word("marker")] {
+        done(&mut world, "bus", "unlock", &[("key", secret)]);
+    }
+    assert_eq!(read_one(&mut world, "bus", "state", &[]), word("off"));
+}
+
 /// A field whose word is outside its list has no answer: the start is the error of a reading of
 /// such a word, and no session was started. Catches a session that runs after its start failed.
 #[test]

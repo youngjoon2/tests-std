@@ -3052,7 +3052,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 ### 시뮬레이터 호스트
 
-- `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 아직 없다: 꾸러미 P3-N3W 뒤의 시뮬레이터 호스트는 묶음 E를 읽고 거절한다(`hbs_sim.md`의 「P3-N3W」).
+- `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 구현은 꾸러미 P3-N2S다(`hbs_sim.md`의 「P3-N2S」).
 - 집계 읽기는 `device.invoke`(읽기)로 오고 `World::aggregate`의 답의 근거를 `basis`로 싣는다.
 
 ### 세션 메서드의 답 (11.1절의 꼴, 수정 회차 1, 판정 J206의 F4)

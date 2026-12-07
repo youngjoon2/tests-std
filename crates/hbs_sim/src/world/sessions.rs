@@ -7,7 +7,7 @@ use hbs_schema::language::LocalizedText;
 use hbs_schema::{Name, Value, human_text};
 
 use super::World;
-use crate::arguments::{range_refusal, refusal, session_refusal, update_refusal};
+use crate::arguments::{range_refusal, refusal, update_refusal};
 use crate::expr::unknown;
 use crate::run::{delay, due};
 use crate::session::live::Running;
@@ -31,7 +31,7 @@ impl World {
             return Ok(TwinSessionReply::Unsupported);
         };
         let params = &entry.declared.params;
-        if let Some(detail) = session_refusal(session, params, &entry.uses, args) {
+        if let Some(detail) = refusal(session, params, &entry.uses, args) {
             return Ok(TwinSessionReply::Rejected { detail });
         }
         if let Some(detail) = range_refusal(params, args) {
@@ -136,6 +136,12 @@ impl World {
             state: SessionState::Running,
             values,
         })
+    }
+
+    /// The state of a session. `None` for a handle no start gave. A host asks it after each change
+    /// instant to know the sessions that ended by themselves.
+    pub fn session_state(&self, handle: SessionHandle) -> Option<SessionState> {
+        self.live.sessions.state(handle)
     }
 
     /// The state of a session and, while it runs, its fields in declared order, those that have

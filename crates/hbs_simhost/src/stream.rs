@@ -53,12 +53,17 @@ struct Pending {
     item: EventItem,
 }
 
-/// One `device.event` to send before the answer of the request that produced it.
-pub struct Outgoing {
-    /// The index of its subscription, whose credit it costs.
-    pub subscription: usize,
-    /// The `params` of the notification.
-    pub params: Box<RawValue>,
+/// One message to send before the answer of the request that produced it, with the `params` of
+/// the notification.
+pub enum Outgoing {
+    /// A `device.session_event`. It costs no credit.
+    Session { params: Box<RawValue> },
+    /// A `device.event`.
+    Stream {
+        /// The index of its subscription, whose credit it costs.
+        subscription: usize,
+        params: Box<RawValue>,
+    },
 }
 
 /// What a new subscription is: the device and role it is opened on, the stream it names, and
@@ -294,7 +299,7 @@ impl Streams {
             )
         })?;
         subscription.last_seq = seq;
-        Ok(Outgoing {
+        Ok(Outgoing::Stream {
             subscription: index,
             params,
         })
@@ -337,7 +342,7 @@ mod tests {
     use hbs_wire::Known;
     use hbs_wire::device::{Body, EVENT_ITEMS_MAX, Event};
 
-    use super::{NewSubscription, Streams};
+    use super::{NewSubscription, Outgoing, Streams};
 
     fn name(text: &str) -> Name {
         Name::new(text).unwrap()
@@ -380,7 +385,10 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|outgoing| {
-                let event = Event::decode(&outgoing.params).unwrap();
+                let Outgoing::Stream { params, .. } = outgoing else {
+                    panic!("a message of no subscription");
+                };
+                let event = Event::decode(&params).unwrap();
                 assert!(event.unknown_fields.is_empty());
                 let event = event.value;
                 let texts = event

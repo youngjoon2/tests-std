@@ -3,12 +3,13 @@
 //! The words of a line are the contract's (29.2) and stay as they are; only the reason text in
 //! it is a pair, whose English half the line carries ([`text::on_console`]).
 
-use super::Session;
+use super::{Session, Target};
 use crate::safety::{self, Journal};
 use crate::text;
 use hbs_schema::language::LocalizedText;
 use hbs_schema::{Name, human_text};
 use hbs_sim::{SimError, TwinReply};
+use hbs_wire::device::SafeReasonKind;
 
 impl Session {
     pub fn eof_safe(&mut self, journal: &mut Journal) {
@@ -38,6 +39,20 @@ impl Session {
         }
         entries.sort_by_key(|(delay, ordinal, index, ..)| (*delay, *ordinal, *index));
         for (_, _, index, id, role, target) in entries {
+            let target = match target {
+                Target::Verb(target) => target,
+                Target::Session(session) => {
+                    let stop = self.safe_stop(&id, &session);
+                    let result = match &stop.reason {
+                        Some((kind, detail)) => not_commanded(*kind, detail),
+                        None if stop.commanded => "stopped".to_owned(),
+                        None => format!("not live {}", stop.state.as_str()),
+                    };
+                    let place = index + 1;
+                    journal.safe_line(&format!("eof-safe {id} {place} session {session} {result}"));
+                    continue;
+                }
+            };
             let role_name = self.roles[role].name.clone();
             let confirmation = self.roles[role]
                 .device_type
@@ -45,11 +60,7 @@ impl Session {
                 .and_then(|verb| verb.confirmed_by.clone());
             let reply = self.eof_invoke(&role_name, &target);
             let result = match safety::reason(&reply) {
-                Some((kind, detail)) => format!(
-                    "not commanded ({}): {}",
-                    kind.as_str(),
-                    text::on_console(&detail)
-                ),
+                Some((kind, detail)) => not_commanded(kind, &detail),
                 None => {
                     let mut result = "commanded".to_owned();
                     if let Some(reading) = confirmation {
@@ -77,6 +88,14 @@ impl Session {
         let _ = self.world.take_events(self.world.pending_events());
         reply
     }
+}
+
+fn not_commanded(kind: SafeReasonKind, detail: &LocalizedText) -> String {
+    format!(
+        "not commanded ({}): {}",
+        kind.as_str(),
+        text::on_console(detail)
+    )
 }
 
 fn read_text(reply: Result<TwinReply, SimError>) -> Result<String, LocalizedText> {

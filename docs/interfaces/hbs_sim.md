@@ -1114,7 +1114,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 
 - **분류.** 표는 `hbs_wire::device::Method`의 `class()`에서 오고 예외는 하나다: 알림 `device.credit`은 `Intake::Normal`이다. 그 밖의 알림은 20절대로 `Lossy`다. `device.credit`을 버리면 그 구독의 스트림이 영영 멈추기 때문이다(V4, 부록 C 3.5.2절). 요청의 분류(`device.safe`는 `Urgent`, 나머지는 `Normal`)는 그대로다. `hbs.exe`는 `device.credit`을 칸 `Flow`로 보내지만(`hbs_wire.md` 17.1절) 받는 칸은 이 쪽의 것이다.
 - **알림.** `device.credit`은 21.2절대로 처리하고 답하지 않는다. 그 밖의 알림은 20절의 표대로 stderr에 한 줄이다.
-- **보내는 메시지.** 시뮬레이터가 보내는 알림은 `device.event`뿐이다(21.2절). `Server::notify`로 보내고(칸 `Normal`, 답과 같은 보내는 큐에 부른 차례로, `hbs_rpc.md` 계약 29a), 쓰기가 끝난 뒤(`Receipt`) 다음 메시지나 답을 보낸다. 한 요청이 낳은 메시지는 모두 그 요청의 답 앞에 쓴다(V2). 그래서 stdout의 줄은 요청마다 "그 요청의 메시지들, 그다음 그 답"이다.
+- **보내는 메시지.** 시뮬레이터가 보내는 알림은 `device.event`(21.2절)와 묶음 E의 `device.session_event`(「P3-N2S」)뿐이다. `Server::notify`로 보내고(칸 `Normal`, 답과 같은 보내는 큐에 부른 차례로, `hbs_rpc.md` 계약 29a), 쓰기가 끝난 뒤(`Receipt`) 다음 메시지나 답을 보낸다. 한 요청이 낳은 메시지는 모두 그 요청의 답 앞에 쓴다(V2). 그래서 stdout의 줄은 요청마다 "그 요청의 메시지들, 그다음 그 답"이다.
 - **credit을 기다림(V4).** 요청 하나의 답 앞에 보낼 메시지에 그 구독의 credit이 없으면, 호스트는 답을 쓰지 않고 사건을 계속 받는다.
   - 그동안 온 `device.credit`은 21.2절대로 더하고, 그 credit으로 보낼 수 있는 메시지를 보낸다. 모두 보내면 그 요청에 답한다.
   - 그동안 온 요청은 받은 차례로 모아 두었다가, 진행 중인 요청에 답한 뒤 그 차례로 처리한다. 그래서 20절의 "요청 하나에 답 하나, 받은 순서"가 그대로 선다.
@@ -1713,7 +1713,7 @@ code = 70
 - **하지 않을 때.** `shutdown`에 답하고 끝날 때, 결함의 `Exit`로 끝날 때, 서빙 전에 끝날 때(코드 2)는 하지 않는다.
 - **무엇을.** 그때 열려 있는 장치마다 저장된 안전 계획의 항목이다. 닫은 장치(`device.close`가 장치와 계획을 잊었다)는 세션에 없다. 열려 있고 지령할 항목이 없는 장치(계획을 저장하지 않았거나 항목이 없는 계획을 저장했다. 21절: 빈 계획도 받는다)에는 지령이 없고, 그 사실을 장치마다 한 줄로 보인다(29.2절의 `no plan`, `empty plan`).
 - **차례.** 항목의 시작 지연(`delay_ms`, 30.2절)이 작은 것부터, 같으면 장치를 연 차례, 그다음 계획의 항목 차례다. 가상 시간에서는 기다리지 않는다: 지연은 차례만 정하고 세계의 시계를 움직이지 않는다(9절의 3). 그래서 지령은 모두 지금의 가상 시각에 한다.
-- **지령.** 항목마다 `World::invoke(역할, 항목의 target, [])`이고 그 뒤 사건을 꺼내 버린다(보낼 곳이 없다). `Ok(Done)`이면 지령된 것이다. 그 동작이 확인 읽기(`Verb::confirmed_by`)를 선언했으면 그다음 `World::invoke(역할, 그 읽기, [])`로 읽고 그 값을 줄에 쓴다. 지령되지 않은 항목은 확인 읽기를 하지 않는다. 앞 항목이 한 것은 되돌리지 않는다(21.2절의 `device.safe`와 같다).
+- **지령.** 항목마다 `World::invoke(역할, 항목의 target, [])`이고 그 뒤 사건을 꺼내 버린다(보낼 곳이 없다). `Ok(Done)`이면 지령된 것이다. 그 동작이 확인 읽기(`Verb::confirmed_by`)를 선언했으면 그다음 `World::invoke(역할, 그 읽기, [])`로 읽고 그 값을 줄에 쓴다. 지령되지 않은 항목은 확인 읽기를 하지 않는다. 앞 항목이 한 것은 되돌리지 않는다(21.2절의 `device.safe`와 같다). 세션 항목은 그 세션을 멈춘다(「P3-N2S」).
 - 결함 계획을 지닌 세계에서는 이 지령과 확인 읽기도 호출이다(28.7절의 4): 쌍둥이 몫의 결함은 세계가 한다. 호스트 몫의 결함은 하지 않는다: 붙잡거나 늦출 답이 없고, `Exit`도 하지 않고 안전 계획을 끝까지 한다.
 - 모든 항목을 한 뒤 끝의 줄(`end`)을 쓰고 끝난다. stdin의 끝이면 출력을 닫고 코드 0이다(24절의 0). 전송 실패면 그다음 24절의 끝날 때의 한 줄(전송 실패의 까닭)을 쓰고 코드 1이다. 지령되지 않은 항목이 있어도 코드는 그대로다: 코드는 세션이 어떻게 끝났는지이고, 장비가 안전한지는 줄이 말한다.
 
@@ -1728,6 +1728,9 @@ hbs-sim: eof-safe <장치> <차례> <동작> commanded
 hbs-sim: eof-safe <장치> <차례> <동작> commanded; <읽기>: <필드>=<값>[, <필드>=<값>]...
 hbs-sim: eof-safe <장치> <차례> <동작> commanded; <읽기>: not read (<까닭 글>)
 hbs-sim: eof-safe <장치> <차례> <동작> not commanded (<까닭 낱말>): <까닭 글>
+hbs-sim: eof-safe <장치> <차례> session <session_id> stopped
+hbs-sim: eof-safe <장치> <차례> session <session_id> not commanded (<까닭 낱말>): <까닭 글>
+hbs-sim: eof-safe <장치> <차례> session <session_id> not live <상태>
 hbs-sim: eof-safe end
 ```
 
@@ -1735,6 +1738,7 @@ hbs-sim: eof-safe end
 - `no plan`과 `empty plan`은 열려 있고 지령할 항목이 없는 장치마다 한 줄이다. `no plan`은 계획을 저장하지 않은 장치, `empty plan`은 항목이 없는 계획을 저장한 장치다. 장치를 연 차례로 항목 줄 앞에 온다. 그래서 열린 채 아무것도 지령되지 않은 장치가 이름으로 불리고, 장치를 하나도 열지 않은 세션(`end` 한 줄)과 갈린다. 없는 안전화를 없다고 보인다(정직성 규칙 6, 관문 G1의 "이름이 불린다"와 I12의 "항목이 없는 역할").
 - `commanded` 뒤의 `; <읽기>: …`는 동작이 확인 읽기를 선언했을 때만 있다. `<읽기>`는 그 읽기의 이름이고 필드는 그 읽기의 답의 차례다. `<값>`은 4.6절 "모델의 글을 타입으로 읽기"의 표가 받는 꼴이다: 양은 그 필드의 단위로 옮긴 값의 띄어 쓴 정규형(`0 V`, `hbs_schema`의 `Quantity` 글), 낱말은 그 낱말, 정수는 십진, 참거짓은 `true`와 `false`, 주소는 `0x`와 소문자 16진, 바이트는 `hex"…"`(소문자 16진), 글과 경로는 그대로다. 확인 읽기의 답이 `Ok(Done)`이 아니면 `not read`와 그 까닭이다.
 - `not commanded`의 `<까닭 낱말>`은 같은 까닭으로 `device.safe` 답의 채널 항목이 싣는 까닭 멤버의 낱말과 같다(30.4절, 3단계 N 계획 OD-67 (a)). 그 낱말의 목록과 철자는 계약 33의 단위 33b(꾸러미 S3-C2a 행 a2)의 것이고 이 문서가 짓지 않는다. S3-F1의 대응은 `Unsupported` → `unsupported`, `Rejected` → `rejected`, `OutsideRating`·`Refused` → `device_rejected`, 세계의 `Err` → `world_error`다. 앞으로 추가되어 이 호스트가 모르는 답도 `world_error`와 그 Debug 원문이다. `Done`에는 까닭이 없다. 순수 세계의 실패를 전송 `io`로 바꾸지 않는다.
+- `session` 줄 셋은 계획의 세션 항목의 것이고(꾸러미 P3-N2S) 뜻과 철자는 어댑터의 일지(`hbs_adapter.md`의 「P3-C2」)와 같다: 멈췄다, 멈추지 못했다, 이미 끝났거나(그 끝 상태) 이 프로세스가 모르는(`unknown`) id다.
 - `end`는 이 줄들 가운데 언제나 마지막이고 일지의 마지막 줄이다. 열린 장치가 없으면 이 줄 하나다. 전송 실패로 끝날 때는 stderr에서 그 뒤에 24절의 끝날 때의 한 줄이 오고, 그것이 stderr의 마지막 줄이다(일지에는 그 줄이 없다).
 - **옆 일지.** 결함 시뮬레이터는 같은 줄을 같은 차례로 `<자기 경로>.journal`(`JOURNAL_SUFFIX`)에도 쓴다. 엔진이 죽은 뒤에는 시뮬레이터의 stderr를 읽을 쪽이 없기 때문이다(관문 G4의 끝에서 끝 시험). 일지에는 이 줄들과 28.8절의 이긴 결함 줄, 접수한 요청의 줄이 있다. 요청을 접수할 때마다 결함 선택·답 전송·credit 대기열 보관에 앞서 일지에만 `hbs-sim: received <JSON-RPC 요청 원문>`과 LF 하나를 쓴다. 원문은 받은 한 줄의 바이트이며 끝의 줄바꿈은 제외한다. 알림에는 쓰지 않는다. credit 대기 중 받은 요청도 접수 차례로 한 번만 적는다. 손 예는 `hbs-sim: received {"jsonrpc":"2.0","id":1,"method":"shutdown","params":{}}`이다. 20절의 진단과 전송 실패의 한 줄은 없다. 일지만 읽는 시험이 거짓 통과를 얻지 않게(fail-closed) 아래대로 쓰고 읽는다.
   - **만들기.** 시작의 10a(28.6절)에서 새 파일로 만든다. 그 자리에 파일이 이미 있으면 만들지 않고, 그 파일을 비우거나 그 뒤에 쓰지 않으며, 서빙하지 않는다(시작 실패, 코드 2, 일지의 경로와 까닭을 적은 stderr 한 줄). 만들지 못해도 같다. 그래서 서빙한 실행에는 언제나 그 실행이 만든 일지가 있고, 앞 실행의 줄이 다음 실행의 일지로 읽히지 않는다.
@@ -1871,7 +1875,7 @@ S3-F1의 시험은 아래 수용을 본문으로 검사한다. 순수 `tests/fau
 
 ## P3-C1 · 쌍둥이의 세션과 집계 원시 (계약 변경 P3-C1, ADR 0061)
 
-[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 이 크레이트 몫이다(결정 11). 선언의 꼴은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」이다(`[twin.session.<s>]`, 쌍둥이 읽기의 `{ aggregate = … }`). 호스트(`hbs_simhost`)가 묶음 E의 메서드로 이 호출을 부르는 것과 답의 바이트는 P3-C2다. 이 크레이트의 구현은 꾸러미 P3-N2T(P3-N2의 첫 조각, 별도 검토)가 했다. 호스트와 엔진은 다음 조각이다.
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 이 크레이트 몫이다(결정 11). 선언의 꼴은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」이다(`[twin.session.<s>]`, 쌍둥이 읽기의 `{ aggregate = … }`). 호스트(`hbs_simhost`)가 묶음 E의 메서드로 이 호출을 부르는 것과 답의 바이트는 P3-C2다. 이 크레이트의 구현은 꾸러미 P3-N2T(P3-N2의 첫 조각, 별도 검토), 호스트의 구현은 꾸러미 P3-N2S(아래 「P3-N2S」)가 했다. 엔진은 다음 조각이다.
 
 ### 표면
 
@@ -1890,6 +1894,7 @@ impl World {
     pub fn session_update(&mut self, handle: SessionHandle, args: &[(Name, Value)]) -> Result<TwinSessionReply, SessionError>;
     pub fn session_read(&self, handle: SessionHandle) -> Result<TwinSessionReply, SessionError>;
     pub fn session_stop(&mut self, handle: SessionHandle) -> Result<TwinSessionReply, SessionError>;
+    pub fn session_state(&self, handle: SessionHandle) -> Option<SessionState>;   // P3-N2S. 준 적 없는 핸들은 None
     pub fn aggregate(&self, role: &Name, reading: &Name, args: &[(Name, Value)]) -> Result<TwinAggregateReply, SessionError>;
 }
 ```
@@ -1907,7 +1912,7 @@ impl World {
 - **정지.** `session_stop`은 `running`을 `stopped`로 두고 그 뒤 틱을 없앤다. `finished`와 `stopped`는 그대로 답한다(정지가 끝남을 지우지 않는다). 모르는 핸들은 `Rejected`다.
 - **멈추는 동작.** `resides = "device"`인 세션의 `stopped_by` 동작을 `invoke`가 받으면 그 역할의 그 선언의 `running` 세션이 모두 `stopped`가 된다(동작의 다른 일과 함께).
 - **가상 시계.** 세션은 가상 시계로만 돈다. 시간이 서면 세션도 선다(일시 정지). 벽시계를 읽지 않는다.
-- **비밀 인자.** 쌍둥이는 `secret` 인자의 값을 보지 않는다(그 식에 쓸 수 없다, 복호기의 규칙): 있는지만 본다. 시뮬레이션 호스트가 무엇을 그 자리에 주는지는 P3-C2다.
+- **비밀 인자.** 쌍둥이는 `secret` 인자의 값을 보지 않는다(그 식에 쓸 수 없다, 복호기의 규칙): 있는지만 본다. 동작의 `secret` 인자도 같다(꾸러미 P3-N2S). 시뮬레이터 호스트는 표지를 받은 자리에 빈 글을 준다(아래 「P3-N2S」).
 
 ### 집계 원시의 뜻
 
@@ -1947,7 +1952,7 @@ impl World {
 - 주기와 길이는 `later`의 `after`처럼(5.5절의 3) 0보다 크고 ns의 정수배이며 `u64` 안이어야 한다. 아니면 시작과 갱신이 `Rejected`다. 그래서 한 시각에 되풀이되는 틱이 없다. 리터럴은 복호기(`value-type`)와 `World::new`가, `{p}`의 값은 이 확인이 막는다. 아주 짧은 주기는 `MAX_ACTIVATIONS`가 묶는다. 더한 시각이 `u64`를 넘으면 그 틱이나 끝남은 오지 않는다.
 - 주기가 값으로 같으면(`20 ms`와 `0.02 s`) 바뀐 것이 아니다: 다음 틱이 그대로다.
 - `lasts`가 읽는 인자의 갱신을 거부하는 까닭(「갱신」): 받았다고 답하면서 옛 끝에 끝나면 거짓이다.
-- 세션의 `secret` 인자는 값의 타입을 보지 않고, 세계는 그 값을 지니지 않는다. 동작의 `secret` 인자는 앞과 같다: 그 타입의 값이 없어 `Rejected`다.
+- 세션의 `secret` 인자는 값의 타입을 보지 않고, 세계는 그 값을 지니지 않는다. 동작의 `secret` 인자도 값의 타입을 보지 않는다(꾸러미 P3-N2S. 그 앞에는 그 타입의 값이 없어 언제나 `Rejected`였다).
 - 쌍둥이의 정격(`twin.rating`)은 세션의 인자에 걸지 않는다.
 
 **핸들과 기억.** 모르는 핸들의 읽기와 갱신도 `Rejected`다. 끝난 세션은 상태만 남는다(시작마다 1바이트). 나머지는 도는 동안만 지닌다.
@@ -1963,21 +1968,25 @@ impl World {
 - **경계.** 전송(`hbs_wire`)의 `detail`은 한 글이다. 호스트 `hbs-sim.exe`는 영어 글을 싣는다. 두 글을 싣는 것은 전송의 계약 변경이다(이름 붙은 한계의 크레이트).
 - **시험.** `src/arguments.rs`의 `the_refusals_of_the_arguments_are_english`: 영어 글은 ASCII이고 한국어 글은 역따옴표 밖에 라틴 글자가 없다.
 
-## P3-N3W · 시뮬레이터 호스트가 받는 묶음 E (꾸러미 P3-N3W)
+## P3-N2S · 시뮬레이터 호스트가 돌리는 묶음 E (꾸러미 P3-N2S)
 
-전송 묶음 E의 코덱이 생겨([hbs_wire.md](hbs_wire.md)의 「P3-C2」) `hbs-sim.exe`가 세션 메서드와 새 멤버를 읽는다. 쌍둥이의 세션(「P3-C1」)을 부르는 일, V7, V8은 아직 없다. 21절과 22절에 다음을 더한다.
+`hbs-sim.exe`가 묶음 E(`hbs_wire.md`의 「P3-C2」)를 쌍둥이의 세션과 집계(「P3-C1」)로 돌린다. 꾸러미 P3-N3W의 거절(세션 메서드 모두, 세션 항목이 든 계획, 모든 표지 인자)을 대신한다. 21절과 22절에 다음을 더한다. 세션이 없는 연결의 바이트는 그대로다.
 
-- **`device.session_start`.** `params`, 열린 장치, 끝점, 채널을 이 차례로 보고(어긋나면 `rejected`) `unsupported`다. `detail`은 없다.
-- **`device.session_update`, `device.session_read`, `device.session_stop`.** 이 호스트에는 세션이 없으므로 어느 `session_id`도 모른다: `rejected`다. 읽히지 않는 `params`와 열리지 않은 장치도 `rejected`다.
-- **`device.session_event`.** 호스트의 요청이 아니다: 요청으로 오면 `params`를 보지 않고 `unsupported`다.
-- **`device.safe_plan`.** `session_id`가 든 항목이 하나라도 있으면 계획 전체가 `rejected`다. 그 항목의 `target`이 동작의 이름과 같아도 그렇다. 앞에 저장한 계획과 판은 그대로다. 그래서 저장된 계획에는 세션 항목이 없고 `device.safe`의 답에 `sessions`가 없다.
-- **`device.invoke`.** `artifact_dir`이 있으면 `rejected`다(쌍둥이는 아티팩트를 만들지 않는다). 인자에 비밀의 표지가 있으면 `rejected`다(「P3-C1」의 「그 인자가 있는지만 본다」는 뒤의 조각이다).
-- 어느 거절도 세계, 시각, 저장된 계획을 바꾸지 않는다.
-- **시험.** `tests/bundle_e`의 `every_request_of_a_session_is_refused`, `a_safe_plan_that_stops_a_session_is_refused_and_the_stored_plan_stays`, `a_call_with_a_folder_or_a_marker_is_refused_and_nothing_is_done`.
+- **`device.session_start`.** `params`, 열린 장치, 끝점, 채널, `artifact_dir`(있으면 `rejected`), 타입이 선언한 세션(아니면 `unsupported`), 그 장치에 이미 있는 `session_id`(`rejected`), 인자(`rejected`), 세계의 차례로 본다. 쌍둥이가 내지 않는 세션은 `unsupported`, 쌍둥이의 `Rejected`와 세계의 `Err`는 `rejected`다. 호스트는 장치마다 `session_id`와 핸들을 짝지어 장치를 닫을 때까지 지닌다: 끝난 세션도 제 끝 상태를 답하고 그 id의 두 번째 시작은 `rejected`다.
+- **`device.session_update`.** 모르는 id, 선언의 `update`에 없는 인자, 읽히지 않는 인자는 `rejected`다. 그다음 세션이 이미 끝났으면(스스로, 정지로, 안전으로, 멈추는 동작으로) 세계를 부르지 않고 `done`과 그 끝 상태다(`hbs_cli.md`의 「세션 메서드의 답」).
+- **`device.session_read`, `device.session_stop`.** 세계의 답 그대로다. 모르는 id는 `rejected`다.
+- **세션 사건(V7, V8).** `sim.advance`의 걸음마다 스스로 끝난 세션이 있으면 그 바뀜 시각에서 멈춘다. 그 세션마다 `device.session_event` 하나(`seq` 1, `finished`)를 시작한 차례로, 그 순간의 `device.event`보다 먼저 쓴다. credit을 쓰지 않는다. 요청이 끝낸 세션(정지, 안전, 멈추는 동작)은 사건이 없다.
+- **`device.safe_plan`.** 세션 항목의 `target`은 타입이 선언한 세션이어야 한다(아니면 계획 전체가 `rejected`). 시작하지 않은 id도 받는다.
+- **`device.safe`와 서빙의 끝(29절).** 세션 항목은 그 세션이 돌고 있으면 멈춘다(`commanded` 참). 이미 끝난 세션은 `commanded` 거짓과 그 끝 상태, 그 장치가 시작하지 않은 id는 거짓과 `unknown`이고 둘 다 까닭이 없다. 차례는 동작 항목과 같다(시작 지연, 계획의 차례). 답의 `sessions`는 계획의 차례이고 세션 항목이 없으면 없다. 서빙의 끝의 줄은 29.2절이다.
+- **`device.close`.** 그 장치의 도는 세션을 멈춘 뒤 닫는다(`hbs_adapter.md`의 「P3-C2」의 세션 표와 같다). 닫은 장치의 세션 사건은 없다.
+- **집계 읽기.** 타입이 `aggregate`를 선언한 읽기의 `device.invoke`는 `World::aggregate`다. `Done`은 `done`과 값과 `basis`(`clock` `virtual`), 세계의 `Err(Value)`는 `outcome` `failed`이고 값과 `basis`가 없다. 나머지는 다른 읽기와 같다.
+- **비밀 인자.** `secret` 인자는 표지 둘 가운데 어느 것이든 받고 세계에 빈 글을 준다. 값이 오면 그 글을 되풀이하지 않고 `rejected`다. `secret`이 아닌 인자의 표지도 `rejected`다. 동작, 세션의 시작과 갱신이 같다. `artifact_dir`이 든 `device.invoke`는 지금처럼 `rejected`다.
+- **결함 계획.** 세션과 집계의 호출은 세지 않는다(「P3-C1」).
+- **시험.** `tests/bundle_e/sessions.rs`: 손 기준 `session.transcript`의 재생, 한 순간에 끝난 세션 둘의 사건과 차례, 안전의 답(세션 항목, 한 채널의 동작 항목 둘, 지연), 서빙의 끝의 줄, 사건 없는 끝, 거절, 비밀, `failed`인 집계.
 
 ## P3-C2A · 시뮬레이터 호스트의 안전의 답, 요청의 차례, 세션 사건 (계약 변경 P3-C2A, ADR 0075)
 
-[ADR 0075](../adr/0075-session-stop-safety.md)의 시뮬레이터 호스트(`hbs_simhost`) 몫이다. 세계(`hbs_sim`)의 뜻은 바뀌지 않는다. 계약만 있고 구현은 시뮬레이터 호스트의 조각이다.
+[ADR 0075](../adr/0075-session-stop-safety.md)의 시뮬레이터 호스트(`hbs_simhost`) 몫이다. 세계(`hbs_sim`)의 뜻은 바뀌지 않는다. 구현은 꾸러미 P3-N2S다(위 「P3-N2S」).
 
 - **안전의 답.** `device.safe`의 답의 `channels`는 지금처럼 저장한 계획의 동작 항목마다 원소 하나이고 계획 차례다(30.2절). 한 채널에 동작 항목이 여럿이면 그 채널을 항목 수만큼 든다. 받는 쪽의 규칙은 `hbs_cli.md`의 「P3-C2A」다.
 - **요청의 차례.** 받은 차례대로 하나씩 답한다(H10 그대로). 진행 중인 IO가 없으므로 제품 어댑터의 고르는 차례와 앞질린 요청의 규칙(`hbs_adapter.md`의 SO2, SO4)이 걸릴 자리가 없다. `device.safe`가 멈춘 세션의 `device.session_stop`은 세계의 답 그대로 `done`과 `stopped`다. 가상 시간에서는 세션 항목의 몫(SO9)도 걸릴 자리가 없다.
