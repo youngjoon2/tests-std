@@ -14,7 +14,7 @@ $lock = $null
 try {
     .\ops\env.ps1
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    .\tools\cargo.ps1 build --locked --offline --all-features -p hbstudio -p hbs_cli -p hbs_simhost --example uix_scenes --bin hbs --bin hbs-sim
+    .\tools\cargo.ps1 build --locked --offline --all-features -p hbstudio --example uix_scenes
     if ($LASTEXITCODE -ne 0) { throw "Scene build failed ($LASTEXITCODE)" }
     $exe = Join-Path $root 'target\debug\examples\uix_scenes.exe'
     $matrix = @(& $exe --list-variants)

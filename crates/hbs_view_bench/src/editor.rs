@@ -25,6 +25,23 @@ pub enum BenchEditorEvent {
     /// The 「이 PC」 section wrote this PC's local layer of the bench (ADR 0057): what reads
     /// the bench's values (the bench panel) reads them again.
     LocalLayerWritten,
+    /// [Add device…] of the bench file of this document (package UXR-T2, `ux.md` 2.3): the
+    /// setup wizard's add branch, when that file is the bench the status bar chose.
+    AddDevice(DocumentId),
+    /// The next action beside an [Add device…] that is off: the choice's window opens.
+    Choose(BenchPageChoice),
+}
+/// What the person chooses before a device can be added to the page's bench.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BenchPageChoice {
+    BenchFile,
+    DutProfile,
+}
+/// Why the bench page's [Add device…] is off, and the choice that fixes it when one does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddDeviceRefusal {
+    pub why: LocalizedText,
+    pub next: Option<BenchPageChoice>,
 }
 /// A press of the bench page's [Discover], [Identity check] or [Connect] (FX-WIZ, FR-UXA-46):
 /// the bench panel's own action, asked for the bench file of `document`. Whoever assembles the
@@ -367,7 +384,11 @@ pub struct BenchEditor {
     address: Entity<ComboBox>,
     /// What [`BenchEditor::offer_addresses`] gave the address field last.
     address_offered: Vec<ComboBoxCandidate>,
-    focus: [FocusHandle; 7],
+    focus: [FocusHandle; 9],
+    /// Whether [Add device…] adds to this page's file now, as the owner of the status bar's
+    /// choices said last ([`BenchEditor::set_add_device`]). `None` before it said so: the page
+    /// knows no choice itself and draws no button.
+    add_device: Option<Result<(), AddDeviceRefusal>>,
     form: Option<Arc<BenchForm>>,
     selected: Option<usize>,
     /// This PC's local layer of the bench as last read (ADR 0057): the 「이 PC」 section.
@@ -553,6 +574,7 @@ impl BenchEditor {
             address,
             address_offered: Vec::new(),
             focus: std::array::from_fn(|i| focus_handle(tab + 2 + i as isize, cx)),
+            add_device: None,
             form: None,
             selected: None,
             local: None,
@@ -564,7 +586,7 @@ impl BenchEditor {
             message: None,
             read_message: None,
             menu: None,
-            menu_tab: tab + 9,
+            menu_tab: tab + 11,
         };
         editor.refresh(cx);
         editor
@@ -706,6 +728,40 @@ impl BenchEditor {
             .snapshot(self.id)
             .is_some_and(|d| d.revision == form.document.revision)
             && matches!(self.registries.read(cx).state().as_ref(),RegistryState::Ready(r) if r.snapshot().generation==form.generation)
+    }
+    /// The document the page shows.
+    pub fn document(&self) -> DocumentId {
+        self.id
+    }
+    /// Whether [Add device…] adds to this page's file now (package UXR-T2): the owner of the
+    /// status bar's choices says it when the page is made and after every change.
+    pub fn set_add_device(&mut self, state: Result<(), AddDeviceRefusal>, cx: &mut Context<Self>) {
+        let state = Some(state);
+        if self.add_device != state {
+            // What a press said of the state before this one is no longer so.
+            if let (Some(Err(old)), Some(Said::Both(said))) = (&self.add_device, &self.message)
+                && *said == refused_said(old)
+            {
+                self.message = None;
+            }
+            self.add_device = state;
+            cx.notify();
+        }
+    }
+    /// What [Add device…] shows now: `None` while it is not drawn.
+    pub fn add_device(&self) -> Option<&Result<(), AddDeviceRefusal>> {
+        self.add_device.as_ref()
+    }
+    /// A press of [Add device…]: asked for, or why not.
+    fn press_add_device(&mut self, cx: &mut Context<Self>) {
+        match &self.add_device {
+            Some(Ok(())) => cx.emit(BenchEditorEvent::AddDevice(self.id)),
+            Some(Err(refusal)) => {
+                self.message = Some(Said::Both(refused_said(refusal)));
+                cx.notify();
+            }
+            None => {}
+        }
     }
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()
@@ -1092,6 +1148,10 @@ impl BenchEditor {
         .detach();
     }
 }
+/// `쓸 수 없음(<why>)` of an [Add device…] that is off, in both languages.
+fn refused_said(refusal: &AddDeviceRefusal) -> LocalizedText {
+    unavailable_said(|lang| said_in(&refusal.why, lang).to_owned())
+}
 /// `편집 입력 · <why>` of an input that refused a value, in both languages.
 fn input_said(error: hbs_ui::InputError) -> LocalizedText {
     said(|lang| {
@@ -1210,6 +1270,55 @@ impl Render for BenchEditor {
                         });
                     }),
             );
+        }
+        // A device added to this file, and beside an off button the choice that turns it on
+        // (package UXR-T2, `ux.md` 2.3).
+        if let Some(state) = &self.add_device {
+            let refusal = state.as_ref().err();
+            let unavailable = refusal.map(|refusal| {
+                let why = said_in(&refusal.why, lang);
+                SharedString::from(hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({why})",
+                    "쓸 수 없음({why})"
+                ))
+            });
+            let entity = cx.weak_entity();
+            controls = controls.child(
+                Button::new(
+                    "bench-page-add-device",
+                    lang.label("Add device…", "장비 더하기…"),
+                    &self.focus[7],
+                    self.look.clone(),
+                )
+                .unavailable(unavailable)
+                .on_activate(move |_, cx| {
+                    let _ = entity.update(cx, |this, cx| this.press_add_device(cx));
+                }),
+            );
+            if let Some(choice) = refusal.and_then(|refusal| refusal.next) {
+                let entity = cx.weak_entity();
+                let label = match choice {
+                    BenchPageChoice::BenchFile => {
+                        lang.label("Choose bench file…", "벤치 파일 고르기…")
+                    }
+                    BenchPageChoice::DutProfile => {
+                        lang.label("Choose DUT profile…", "DUT 프로필 고르기…")
+                    }
+                };
+                controls = controls.child(
+                    Button::new(
+                        "bench-page-choose",
+                        label,
+                        &self.focus[8],
+                        self.look.clone(),
+                    )
+                    .on_activate(move |_, cx| {
+                        let _ =
+                            entity.update(cx, |_, cx| cx.emit(BenchEditorEvent::Choose(choice)));
+                    }),
+                );
+            }
         }
         let mut root =
             div()

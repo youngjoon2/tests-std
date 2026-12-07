@@ -9,7 +9,8 @@ mod run_confirm;
 mod setup;
 pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
 pub use permit_list::{
-    PermitListDialog, PermitListEvent, permit_failure_in, permit_header_in, permit_line_in,
+    PermitListDialog, PermitListEvent, PermitRead, permit_failure_in, permit_header_in,
+    permit_line_in,
 };
 pub use run_confirm::{
     BENCH_RERUN_TITLE, BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunOrigin,
@@ -17,7 +18,10 @@ pub use run_confirm::{
 };
 pub use setup::{BenchSetupWizard, SetupField, SetupMode, SetupStep, SetupWizardEvent};
 mod rows;
-pub use editor::{BenchEditor, BenchEditorEvent, BenchEditorServices, BenchPageAction};
+pub use editor::{
+    AddDeviceRefusal, BenchEditor, BenchEditorEvent, BenchEditorServices, BenchPageAction,
+    BenchPageChoice,
+};
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Window, div, prelude::*,

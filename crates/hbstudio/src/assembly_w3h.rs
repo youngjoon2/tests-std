@@ -14,11 +14,16 @@
 //!   placed, allowed, chosen, checked or armed without a person's press.
 use super::Assembly;
 use super::register::Fixed;
-use crate::NoticeLevel;
-use gpui::{App, AppContext, Context, Entity, Subscription};
+use crate::{NextAction, NoticeLevel};
+use gpui::{App, AppContext, Context, Entity, Subscription, WeakEntity};
+use hbs_schema::human_text;
 use hbs_shell::{Availability, OneLine};
 use hbs_ui::UiPhrase;
-use hbs_view_bench::{BenchEditorServices, BenchSetupWizard, SetupMode, SetupWizardEvent};
+use hbs_view_bench::{
+    AddDeviceRefusal, BenchEditor, BenchEditorServices, BenchPageChoice, BenchSetupWizard,
+    SetupMode, SetupWizardEvent,
+};
+use hbs_workspace::DocumentId;
 use std::{path::Path, sync::Arc};
 
 /// `벤치: 장비 더하기…`: the setup wizard's add branch over the chosen bench and DUT profile.
@@ -44,9 +49,11 @@ pub(super) struct SetupDialog {
     _events: [Subscription; 2],
 }
 
-/// Why `벤치: 장비 더하기…` cannot run now (`ux.md` 2.3): no bench file or DUT profile chosen, or
-/// a bench connected or a run in progress.
-fn add_reason(models: &super::Models, cx: &App) -> Option<UiPhrase> {
+/// Why a device cannot be added to a bench now, and the next action that fixes it when a choice
+/// does (`ux.md` 2.3): no bench file or DUT profile chosen, a bench connected or a run in
+/// progress. The target is the bench the status bar chose, so from the page of another bench
+/// file (`page`) nothing is added: the reason names the chosen one (package UXR-T2).
+fn add_refusal(models: &super::Models, page: Option<&Path>, cx: &App) -> Option<AddDeviceRefusal> {
     let context = models.context.read(cx).snapshot();
     let busy = models
         .station
@@ -62,20 +69,49 @@ fn add_reason(models: &super::Models, cx: &App) -> Option<UiPhrase> {
             .current
             .as_ref()
             .is_some_and(|r| r.phase != hbs_runs::Phase::Ended);
-    if context.bench.is_none() || context.dut.is_none() {
-        Some(UiPhrase::new(
+    let unchosen = |next| {
+        let why = human_text!(
             "choose the bench file and the DUT profile first",
-            "벤치 파일과 DUT 프로필을 먼저 고르세요",
-        ))
-    } else if busy {
-        Some(UiPhrase::new(
-            "bench connected or run in progress",
-            "벤치 연결 또는 실행 중",
-        ))
-    } else if models.registries().is_none() {
-        Some(UiPhrase::new("no registry", "레지스트리 없음"))
-    } else {
-        None
+            "벤치 파일과 DUT 프로필을 먼저 고르세요"
+        );
+        (why, Some(next))
+    };
+    let (why, next) = match (&context.bench, page) {
+        (None, _) => unchosen(BenchPageChoice::BenchFile),
+        (Some(chosen), Some(page)) if chosen.as_ref() != page => {
+            // Two benches of one file name are told apart by their folders.
+            let name = if chosen.file_name() == page.file_name() {
+                chosen.display().to_string()
+            } else {
+                crate::next_action::file_name(chosen)
+            };
+            let why = human_text!(
+                "not the chosen bench · chosen bench {name}",
+                "고른 벤치가 아님 · 고른 벤치 {name}"
+            );
+            (why, Some(BenchPageChoice::BenchFile))
+        }
+        (Some(_), _) if context.dut.is_none() => unchosen(BenchPageChoice::DutProfile),
+        (Some(_), _) if busy => (
+            human_text!(
+                "bench connected or run in progress",
+                "벤치 연결 또는 실행 중"
+            ),
+            None,
+        ),
+        (Some(_), _) if models.registries().is_none() => {
+            (human_text!("no registry", "레지스트리 없음"), None)
+        }
+        (Some(_), _) => return None,
+    };
+    Some(AddDeviceRefusal { why, next })
+}
+
+/// The next action of a page's choice.
+fn choice_action(choice: BenchPageChoice) -> NextAction {
+    match choice {
+        BenchPageChoice::BenchFile => NextAction::PickBenchFile,
+        BenchPageChoice::DutProfile => NextAction::PickDutProfile,
     }
 }
 
@@ -89,10 +125,11 @@ pub(super) fn availability(
     if id != ADD_DEVICE {
         return None;
     }
-    Some(match add_reason(models, cx) {
+    Some(match add_refusal(models, None, cx) {
         None => Availability::Available,
-        Some(why) => Availability::Unavailable(
-            OneLine::bilingual(why.english, why.korean).unwrap_or_else(|| fixed.pending.clone()),
+        Some(refusal) => Availability::Unavailable(
+            OneLine::bilingual_shared(refusal.why.english.into(), refusal.why.korean.into())
+                .unwrap_or_else(|| fixed.pending.clone()),
         ),
     })
 }
@@ -103,19 +140,74 @@ impl Assembly {
     pub fn setup_wizard(&self) -> Option<Entity<BenchSetupWizard>> {
         self.setup.as_ref().map(|s| s.view.clone())
     }
+    /// The next action of `벤치: 장비 더하기…` while it is off, for the notice of its key or its
+    /// menu entry (`ux.md` 2.3): the window of the choice that is missing. `None` for another
+    /// command or a reason without one.
+    pub(super) fn add_device_next_action(&self, id: &str, cx: &App) -> Option<NextAction> {
+        let refusal = (id == ADD_DEVICE)
+            .then(|| add_refusal(&self.models, None, cx))
+            .flatten()?;
+        refusal.next.map(choice_action)
+    }
+    /// A device that cannot be added now, with the choice that fixes it.
+    fn add_refused(&mut self, refusal: AddDeviceRefusal, cx: &mut Context<Self>) {
+        let AddDeviceRefusal { why, next } = refusal;
+        self.acting_notice(
+            NoticeLevel::Warning,
+            |lang| {
+                let why = lang.select(&why.english, &why.korean);
+                hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})")
+            },
+            next.map(choice_action),
+            cx,
+        );
+    }
+    /// A bench page was made: it is told whether a device can be added to its file now and
+    /// after every change ([`Self::refresh_bench_pages`]).
+    pub(super) fn bench_page_made(&mut self, page: WeakEntity<BenchEditor>, cx: &mut App) {
+        self.bench_pages.push(page);
+        self.refresh_bench_pages(cx);
+    }
+    /// What each bench page's [Add device…] can do now: the status bar's choices, the bench's
+    /// connection or the run changed.
+    pub(super) fn refresh_bench_pages(&mut self, cx: &mut App) {
+        self.bench_pages.retain(|page| page.upgrade().is_some());
+        for page in &self.bench_pages {
+            let Some(page) = page.upgrade() else { continue };
+            let document = page.read(cx).document();
+            let Some(path) = self.document_path(document, cx) else {
+                continue;
+            };
+            let state = add_refusal(&self.models, Some(path.as_ref()), cx).map_or(Ok(()), Err);
+            page.update(cx, |page, cx| page.set_add_device(state, cx));
+        }
+    }
+    fn document_path(&self, document: DocumentId, cx: &App) -> Option<Arc<Path>> {
+        let documents = self.models.documents.read(cx);
+        documents.snapshot(document).map(|d| d.path.clone())
+    }
+    /// A bench page's [Add device…] (`ux.md` 2.3): the command, only while the page's file is
+    /// the bench the status bar chose. Nothing is chosen for the person.
+    pub(super) fn page_add_device(&mut self, document: DocumentId, cx: &mut Context<Self>) {
+        let Some(path) = self.document_path(document, cx) else {
+            return;
+        };
+        match add_refusal(&self.models, Some(path.as_ref()), cx) {
+            None => self.run_entry(ADD_DEVICE, cx),
+            Some(refusal) => self.add_refused(refusal, cx),
+        }
+    }
+    /// A bench page's next action beside an off [Add device…]: the choice's window.
+    pub(super) fn page_choose(&mut self, choice: BenchPageChoice, cx: &mut Context<Self>) {
+        self.next_action(&choice_action(choice), cx);
+    }
     /// Runs a command of this file; `false` for another id.
     pub(super) fn w3h_command(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if id != ADD_DEVICE {
             return false;
         }
-        if let Some(why) = add_reason(&self.models, cx) {
-            self.translated_notice(
-                NoticeLevel::Warning,
-                move |lang| {
-                    hbs_ui::ui_format!(lang, "Unavailable ({})", "쓸 수 없음({})", why.text(lang))
-                },
-                cx,
-            );
+        if let Some(refusal) = add_refusal(&self.models, None, cx) {
+            self.add_refused(refusal, cx);
             return true;
         }
         let context = self.models.context.read(cx).snapshot();

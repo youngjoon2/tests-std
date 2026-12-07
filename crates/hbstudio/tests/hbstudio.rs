@@ -119,6 +119,8 @@ mod uxr_fin2;
 mod uxr_w3k;
 // Package UXR-T1: the rows of a halt's cause and names.
 mod uxr_t1;
+// Package UXR-T2: the bench page's [Add device…], the permit list's reasons, the review's focus.
+mod uxr_t2;
 // Package UXR-W3N: the review's and the conversation's flow of wave 3 (ADR 0072, group N).
 mod uxr_w3n;
 // Package UXR-W3H: the bench setup wizard through the assembly (ADR 0072 decision 1).

@@ -708,3 +708,94 @@ fn the_this_pc_address_offers_the_last_discovery_of_the_devices_driver(cx: &mut 
         "schema = 1\nbench = \"desk3\"\n\n[device.fan]\naddress = \"serial:usb=FFFF:0001:EXAMPLE0001\"\n"
     );
 }
+
+/// Package UXR-T2 (`ux.md` 2.3 「있는 벤치에 더하기」): the page draws no [장비 더하기…] until it is
+/// told of the status bar's choices. Off, it says its reason when pressed and asks for nothing;
+/// the choice beside it asks for its window alone, and a reason that no choice fixes has none.
+/// On, a press asks for this page's document. What a press said of the old state goes with it,
+/// and it is drawn in the window's language. Catches an off button that asks, an off button
+/// without its choice, a choice offered for a reason it does not fix, and an old reason kept.
+#[gpui::test]
+fn the_page_asks_to_add_a_device_only_while_it_can(cx: &mut TestAppContext) {
+    use crate::{AddDeviceRefusal, BenchEditorEvent, BenchPageChoice};
+    use hbs_schema::language::LocalizedText;
+    let root = hbs_testkit::scratch_dir("uxr-t2-page");
+    let bench = root.join("desk3.bench.toml");
+    let shared = "schema = 2\nname = \"desk3\"\n\n[device.fan]\ndriver = \"demo.fan_ascii\"\n";
+    fs::write(&bench, shared).unwrap_or_else(|e| panic!("{e}"));
+    let (mut visual, editor, _docs, _station) = page(cx, &root, &bench);
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = asked.clone();
+    let _watch = visual.update(|_, cx| {
+        cx.subscribe(&editor, move |_, event: &BenchEditorEvent, _| {
+            sink.borrow_mut().push(format!("{event:?}"))
+        })
+    });
+    const ADD: &str = "bench-page-add-device-label";
+    const CHOOSE: &str = "bench-page-choose-label";
+    let drawn = |visual: &mut VisualTestContext, selector: &'static str| {
+        visual.update(|w, cx| w.draw(cx).clear(cx));
+        visual.debug_bounds(selector)
+    };
+    let press = |visual: &mut VisualTestContext, selector: &'static str| {
+        let place = drawn(visual, selector).unwrap_or_else(|| panic!("missing {selector}"));
+        visual.simulate_click(place.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+    };
+    let tell = |visual: &mut VisualTestContext, state: Result<(), AddDeviceRefusal>| {
+        editor.update(visual, |e, cx| e.set_add_device(state, cx));
+        visual.run_until_parked();
+    };
+    let said = |visual: &mut VisualTestContext| {
+        visual.update(|_, cx| editor.read(cx).message(cx).map(str::to_owned))
+    };
+    let why = LocalizedText {
+        english: "example reason".into(),
+        korean: "예시 이유".into(),
+    };
+    assert_eq!(drawn(&mut visual, ADD), None);
+
+    for (next, words) in [
+        (BenchPageChoice::BenchFile, "벤치 파일 고르기…"),
+        (BenchPageChoice::DutProfile, "DUT 프로필 고르기…"),
+    ] {
+        tell(
+            &mut visual,
+            Err(AddDeviceRefusal {
+                why: why.clone(),
+                next: Some(next),
+            }),
+        );
+        press(&mut visual, ADD);
+        assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
+        assert_eq!(said(&mut visual).as_deref(), Some("쓸 수 없음(예시 이유)"));
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(words).into_boxed_str());
+        assert!(drawn(&mut visual, selector).is_some(), "{words}");
+        press(&mut visual, CHOOSE);
+        assert_eq!(
+            asked.borrow_mut().drain(..).collect::<Vec<_>>(),
+            [format!("{:?}", BenchEditorEvent::Choose(next))]
+        );
+    }
+    visual.update(|_, cx| {
+        let look = editor.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
+    });
+    assert_eq!(
+        said(&mut visual).as_deref(),
+        Some("Unavailable (example reason)")
+    );
+    tell(&mut visual, Err(AddDeviceRefusal { why, next: None }));
+    assert_eq!(said(&mut visual), None);
+    assert!(drawn(&mut visual, ADD).is_some());
+    assert_eq!(drawn(&mut visual, CHOOSE), None);
+
+    tell(&mut visual, Ok(()));
+    press(&mut visual, ADD);
+    let document = visual.update(|_, cx| editor.read(cx).document());
+    assert_eq!(
+        asked.borrow().as_slice(),
+        [format!("{:?}", BenchEditorEvent::AddDevice(document))]
+    );
+    assert_eq!(drawn(&mut visual, CHOOSE), None);
+}

@@ -235,14 +235,6 @@ async fn converse(h: &mut AppHarness, panel: &Entity<ConversationPanel>, model: 
         .await;
 }
 
-/// The focus in the review's list, where its keys are bound.
-fn focus_review(h: &mut AppHarness, review: &Entity<hbs_view_review::ReviewPanel>) {
-    h.main_window().draw();
-    h.main_window()
-        .update(|w, cx| review.read(cx).focus_handle(cx).focus(w, cx));
-    h.settle();
-}
-
 /// The active document's file name and the line of its caret.
 fn where_now(h: &AppHarness) -> (String, usize) {
     let id = h
@@ -405,6 +397,9 @@ async fn the_review_and_the_waiting_card_with_a_stand_in_agent(cx: &mut TestAppC
         review.read_with(&h.cx, |p, cx| p.list().read(cx).selected()),
         Some(0)
     );
+    // The focus is in its list: its keys are heard at once (package UXR-T2).
+    let list = h.cx.read(|cx| review.read(cx).focus_handle(cx));
+    assert!(h.main_window().is_focused(&list));
     run_title(&mut h, "검토: 원문 줄로 가기");
     h.settle();
     assert_eq!(where_now(&h), ("example.hbt".to_owned(), 5));
@@ -414,7 +409,6 @@ async fn the_review_and_the_waiting_card_with_a_stand_in_agent(cx: &mut TestAppC
     // [모두 거절]'s key asks in the shell; `escape` discards nothing.
     run_title(&mut h, "검토: 열기");
     h.settle();
-    focus_review(&mut h, &review);
     editor::press(&mut h, "shift-alt-z");
     h.settle();
     h.main_window().draw();
@@ -438,7 +432,6 @@ async fn the_review_and_the_waiting_card_with_a_stand_in_agent(cx: &mut TestAppC
     assert_eq!(model.read_with(&h.cx, |m, _| m.review().rows.len()), 2);
     run_title(&mut h, "검토: 열기");
     h.settle();
-    focus_review(&mut h, &review);
     editor::press(&mut h, "shift-alt-z");
     h.settle();
     h.main_window().draw();

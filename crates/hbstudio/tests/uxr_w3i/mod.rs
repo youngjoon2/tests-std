@@ -222,8 +222,9 @@ async fn a_person_revokes_a_permit_from_the_list_behind_the_shells_question(
 /// No key can revoke a permit (ADR 0065, ADR 0072): of the registered commands only two name a
 /// permit, the issue (`키 없음`) and the list (`자유`, it opens a window and reads); the revoke is
 /// the list's button behind a person's question and is no command, so neither the key file nor
-/// the key editor has an action to give a key to. Catches a revoke command added to the
-/// catalog, and the issue's or the list's policy changed.
+/// the key editor has an action to give a key to. Catches the issue's or the list's policy
+/// changed, and a revoke command named as one. A revoke under another name is caught by
+/// `uxr_t2::revoke`, which reads where a revoke can start from.
 #[test]
 fn no_command_and_so_no_key_revokes_a_permit() {
     let permits: Vec<_> = hbstudio::COMMAND_KEY_POLICIES

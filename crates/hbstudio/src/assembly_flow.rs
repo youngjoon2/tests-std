@@ -9,7 +9,6 @@ use hbs_schema::language::StatusWord;
 use hbs_workspace::NavTarget;
 
 use super::Assembly;
-use super::finder::FinderKind;
 use crate::NoticeLevel;
 use crate::next_action::NextAction;
 use crate::notice_list::{NOTICE_LIST_DIALOG, NoticeList, NoticeListEvent};
@@ -182,7 +181,9 @@ impl Assembly {
     /// refusal on the way is a notice.
     pub fn next_action(&mut self, action: &NextAction, cx: &mut Context<Self>) {
         match action {
-            NextAction::PickDutProfile => self.show_finder(FinderKind::Dut, cx),
+            // Through their commands: a choice that cannot be made now says why.
+            NextAction::PickDutProfile => self.run_entry(crate::COMMAND_PICK_DUT, cx),
+            NextAction::PickBenchFile => self.run_entry(crate::COMMAND_PICK_BENCH, cx),
             NextAction::PickTarget => self.pick_context(hbs_shell::ContextChoice::Target, cx),
             NextAction::Setting(key) => {
                 self.open_settings_window(cx);

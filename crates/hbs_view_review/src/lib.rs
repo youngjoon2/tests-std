@@ -752,6 +752,18 @@ impl ReviewPanel {
             }
         });
     }
+    /// The focus where the review's keys are heard, for the assembly after it showed the panel
+    /// (package UXR-T2): the list, [Cancel] while the individual confirmation is open, the panel
+    /// itself while nothing is proposed. Answers nothing.
+    pub fn take_focus(&self, window: &mut Window, cx: &mut App) {
+        if self.confirmation.is_some() {
+            self.buttons[5].focus(window, cx);
+        } else if self.frame(cx).entries() == 0 {
+            self.focus.focus(window, cx);
+        } else {
+            self.focus_handle(cx).focus(window, cx);
+        }
+    }
     /// Why [원문 줄로 가기] cannot go now; `None` when it goes (the palette's availability).
     pub fn source_refusal(&self, cx: &App) -> Option<hbs_ui::UiPhrase> {
         source_refusal(&self.frame(cx), self.current(cx))
