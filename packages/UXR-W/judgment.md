@@ -203,3 +203,6 @@
 ## UXR-W3O (2026-12-07)
 
 - 끝 8781c080, 자기 핵심 gate PASS(base 4ee0bcaa). 정책 파일(wire-fields·keys)을 바꿈 → 병합 뒤 새 gate. 요청 1(코드 명령의 실패 칸)·4(새 글) 받아들임, UXR-DOC2가 문서에. 2와 3은 UXR-TAIL·UXR-DOC2. 안전 렌즈의 별도 검토를 띄움.
+
+- main 9e0c6239 전체 gate 둘째 실행 FAIL(`hbs_cli` `fx_start::a_wait_paused_at_real_speed_is_waited_whole_after_it`, `mod.rs:698`, 끝 코드 2 「simulator did not exit within 5000 ms. Termination withheld」). GATE-TEST가 그 파일에서 바꾼 것은 요청의 답을 기다리는 고리뿐이고 실패는 실행 뒤 시뮬레이터의 끝이다. 같은 때 g2가 시험을 돌리고 있었다. 원인은 확인하지 않음(부하로 봄).
+- **바로잡음(주도 세션): 전체 gate는 다른 worktree의 시험이 돌지 않을 때만 돌린다.** ADR 0073의 결정 6(겹쳐 돌리기)은 시험 실행을 496초에서 682~732초로 늘리고 흔들림을 늘렸다. 소유자의 2026-12-02 답(부하로 gate가 흔들리는 동안 새 꾸러미를 띄우지 않는다)과도 어긋난다. ADR과 `lead.md` 10절은 UXR-DOC2가 고친다. 차례: GATE-SPAWN의 보고 → 조용한 전체 gate(main 9e0c6239) → PASS면 push → W3O. 흔들린 시험 둘(`uxr_fin2::engine`, `fx_start`)은 다음 시험 꾸러미의 첫 항목.
