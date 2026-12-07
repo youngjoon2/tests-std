@@ -1,5 +1,5 @@
 # UXR-W3L: wave 3 group L (ADR 0072): output tab with every kept console line and the dropped count, manual results with their read values (readings)
-base PENDING
+base 6c3e99fcd39b1805c2365ad4403dcecdc08c819c
 protected tools/policy/wire-fields.txt
 protected tools/policy/wire-keys.txt
 path crates/hbs_engine/**
