@@ -1,0 +1,22 @@
+# P3-N3R: record version 7 read, written and folded
+base c95c18d7f57afe37798879f5eb17499a05a82644
+protected tools/policy/wire-fields.txt
+protected tools/policy/wire-keys.txt
+path tools/policy/wire-fields.txt
+path tools/policy/wire-keys.txt
+path crates/hbs_record/**
+path crates/hbs_wire/**
+path crates/hbs_run_store/**
+path crates/hbs_engine/**
+path crates/hbs_cli/**
+path crates/hbs_runs/**
+path crates/hbs_view_results/**
+path crates/hbs_engine_client/**
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_wire.md
+path docs/interfaces/hbs_run_store.md
+crate hbs_record
+crate hbs_wire
+crate hbs_run_store
+crate hbs_engine
+crate hbs_cli
