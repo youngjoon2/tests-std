@@ -193,3 +193,5 @@
 - UXR-W3L 수정 회차 1(94069225): 주도 세션이 차이를 읽고 바뀐 경로가 범위 안임을 확인(핵심 gate NOT-RUN). 병합 4ee0bcaa, 전체 gate가 판정. UXR-W3O를 그 커밋에서 띄움(ADR 0073 결정 6).
 
 - GATE-DIAG: 받아들임(보고 `packages/GATE-DIAG/report.md`). 흔들림 다섯은 시험 쪽 원인 둘, 제품 결함 없음. 차례: GATE-TEST(흔들림 + S1, 지금 g2) → S3(첫 스레드 찾기, `hbs_rpc`라 별도 검토)과 S4·S5(W3O 병합 뒤, `pack_commands`가 겹침). S2(혼자 도는 사례를 함께)는 격리를 약하게 하므로 보류. GATE-TEST의 범위는 파일을 하나씩 적었고 W3O의 넓은 glob과 이름만 겹친다(고치는 파일은 다름).
+
+- main 4ee0bcaa(UXR-W3L) 전체 gate PASS, push함.
