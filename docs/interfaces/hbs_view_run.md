@@ -444,7 +444,7 @@ impl RunPanel {
 
 - **줄.** 출력 탭은 그 실행의 모니터가 보관한 콘솔 줄 전부다(`MonitorSnapshot::console_lines`, 앞에는 마지막 여덟 줄). 고정 높이 행의 가상 목록(`console.rs`의 `Console`)이고 보이는 행만 짓는다. 줄은 받은 원문 그대로이고 배치의 관찰 시각과 시계 이름, 벤치면 장비가 툴팁에 있다(앞에는 줄 앞에 시계와 시각이 붙었다).
 - **밀려난 줄.** `console_evicted`가 0이 아니면 첫 행이 `보관 범위 밖 · 앞의 출력 {n}줄` / `Outside the kept range · {n} earlier output lines`(1이면 단수)다. 보관한 줄이 없어도 선다.
-- **따라가기.** 끝을 보고 있었으면 새 줄을 따라간다. 위를 읽고 있었으면 같은 줄이 같은 자리에 남는다: 새 줄이 와도, 한도가 위의 줄을 밀어내도 그렇다. 다른 실행은 끝에서 시작한다.
+- **따라가기.** 끝을 보고 있었으면 새 줄을 따라간다. 위를 읽고 있었으면 같은 줄이 같은 자리에 남는다: 새 줄이 와도, 한도가 위의 줄을 밀어내도 그렇다. 다른 실행은 끝에서 시작한다. 끝인지는 키트의 줄 하나(1 DIP) 안에서 보고, 옮기는 높이는 목록이 마지막으로 그린 행의 높이다: 화면 배율 125·150·175 %에서 gpui가 오프셋의 한도를 반올림하고 행을 장치 픽셀에 맞추기 때문이다(수정 회차 1).
 - **키.** 줄을 누르면 골라지고 Ctrl+C가 그 원문을 복사한다. 위·아래·Page Up·Page Down·Home·End가 고른 줄을 옮긴다. 고른 줄은 받은 차례의 번호로 기억해 밀려난 뒤에도 다른 줄을 가리키지 않는다. Tab 자리는 요약 열의 나눔 막대 뒤다.
 - **표면.** `RunPanel::output_scrollbar(&self, cx: &App)`(콘솔이 제 엔티티가 되어 `cx`를 받는다).
-- 시험: `tests/run/uxr_w3l.rs`의 넷(`every_kept_line_is_in_the_list_and_only_those_in_view_are_drawn`, `new_lines_follow_at_the_end_and_leave_a_reader_in_place`, `the_first_row_says_how_many_lines_are_no_longer_kept`, `a_line_is_chosen_and_copied_as_received`), `src/console.rs`의 `a_lines_tooltip_says_when_its_batch_was_observed_and_on_which_clock`.
+- 시험: `tests/run/uxr_w3l.rs`의 여섯(`every_kept_line_is_in_the_list_and_only_those_in_view_are_drawn`, `new_lines_follow_at_the_end_and_leave_a_reader_in_place`, `the_first_row_says_how_many_lines_are_no_longer_kept`, `a_line_is_chosen_and_copied_as_received`, 화면 배율의 `the_end_is_followed_at_every_display_scale`와 `a_reader_stays_in_place_where_rows_snap_to_device_pixels`), `src/console.rs`의 `a_lines_tooltip_says_when_its_batch_was_observed_and_on_which_clock`.

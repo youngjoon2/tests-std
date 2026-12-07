@@ -12,6 +12,11 @@ use hbs_ui::UiLanguage::{English, Korean};
 /// The monitor of the run `example` of engine session 1, holding the batches `batches`, each of
 /// twenty lines `line <batch>.<n>`, after `evicted` lines it no longer keeps.
 fn station(batches: std::ops::RangeInclusive<u64>, evicted: u64) -> StationSnapshot {
+    station_of(batches, 20, evicted)
+}
+
+/// [`station`] with `lines` lines in each batch.
+fn station_of(batches: std::ops::RangeInclusive<u64>, lines: u64, evicted: u64) -> StationSnapshot {
     let session = MonitorSession::Run("example".into());
     let monitor = MonitorSnapshot {
         session: Some(session.clone()),
@@ -24,7 +29,7 @@ fn station(batches: std::ops::RangeInclusive<u64>, evicted: u64) -> StationSnaps
                     clock: Known::Known(ClockName::Virtual),
                     readings: vec![],
                     device: None,
-                    console: (0..20).map(|n| format!("line {sequence}.{n}")).collect(),
+                    console: (0..lines).map(|n| format!("line {sequence}.{n}")).collect(),
                     issues: vec![],
                     lost: 0,
                 })
@@ -246,4 +251,68 @@ fn a_line_is_chosen_and_copied_as_received(cx: &mut TestAppContext) {
     assert_eq!(copied(&mut s), "line 5.18");
     s.give(station(6..=8, 100));
     assert_eq!(copied(&mut s), "before", "its line left the list");
+}
+
+/// The end is followed at every Windows display scale, whatever height the tab has in device
+/// pixels: scrolled to the end, the next batch's last line is whole in the tab. The slip (the
+/// review's F1): the end judged by gpui's `max_offset`, which is rounded to a hundredth, so at
+/// 150 % and 175 % a tab whose height is no such hundredth is never at its end.
+#[gpui::test]
+fn the_end_is_followed_at_every_display_scale(cx: &mut TestAppContext) {
+    let mut s = Shown::open(cx, station(1..=3, 0));
+    let mut last = 3;
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        s.v.simulate_scale_factor_change(scale);
+        for step in 0..8 {
+            // One device pixel taller each time.
+            let height = px((600. * scale + step as f32).round() / scale);
+            s.v.simulate_resize(gpui::size(px(800.), height));
+            draw(&mut s.v);
+            s.scroll(4000.);
+            last += 1;
+            s.give(station(1..=last, 0));
+            let tab = s.v.debug_bounds("run-output").unwrap();
+            let end = s
+                .at(&format!("line {last}.19"))
+                .unwrap_or_else(|| panic!("{scale} {height:?}: the last line is not drawn"));
+            assert!(
+                end.bottom() <= tab.bottom(),
+                "{scale} {height:?}: {end:?} {tab:?}"
+            );
+        }
+    }
+}
+
+/// A reader's line stays where it is when a batch of 128 lines leaves above it, at UI sizes and
+/// display scales where a row is drawn at another height than its size in DIP (UI 16 at 125 %: 27
+/// DIP asked, 27.2 drawn). The slip (the review's F2): the list moved by the height asked for,
+/// 25.6 DIP short at that size.
+#[gpui::test]
+fn a_reader_stays_in_place_where_rows_snap_to_device_pixels(cx: &mut TestAppContext) {
+    let mut s = Shown::open(cx, station_of(1..=4, 128, 0));
+    let mut first = 1;
+    for (size, scale) in [(14, 1.5), (16, 1.25), (16, 1.75), (18, 1.25)] {
+        s.v.simulate_scale_factor_change(scale);
+        let font = hbs_ui::metrics::FontSize::new(size).unwrap();
+        let look = s.look.clone();
+        s.v.update(|_, cx| look.update(cx, |a, cx| a.set_fonts(font, font, cx)));
+        s.v.simulate_resize(gpui::size(px(800.), px(600.)));
+        draw(&mut s.v);
+        s.scroll(4000.);
+        s.scroll(-100.);
+        let name = (0..128)
+            .map(|n| format!("line {}.{n}", first + 3))
+            .find(|name| s.at(name).is_some())
+            .unwrap_or_else(|| panic!("{size} {scale}: no line in view"));
+        let place = s.at(&name).unwrap();
+        first += 1;
+        s.give(station_of(first..=first + 3, 128, (first - 1) * 128));
+        let now = s
+            .at(&name)
+            .unwrap_or_else(|| panic!("{size} {scale}: {name} left"));
+        assert!(
+            (now.top() - place.top()).abs() < px(0.5),
+            "{size} {scale}: {place:?} {now:?}"
+        );
+    }
 }

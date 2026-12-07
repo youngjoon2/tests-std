@@ -27,8 +27,9 @@ pub(crate) struct Console {
     lines: usize,
     /// The chosen line's number: Ctrl+C copies it.
     chosen: Option<u64>,
-    /// The height of a row as last drawn; `None` before the first.
-    row_height: Option<Pixels>,
+    /// How many rows the list last drawn had; the height of one is that list's
+    /// ([`Console::row_height`]).
+    drawn_rows: usize,
     scroll: UniformListScrollHandle,
     bar: Scrollbar,
 }
@@ -44,7 +45,7 @@ impl Console {
             monitor: None,
             lines: 0,
             chosen: None,
-            row_height: None,
+            drawn_rows: 0,
             bar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
             scroll,
         }
@@ -68,7 +69,7 @@ impl Console {
         if same_run && same {
             return;
         }
-        let follow = !same_run || self.scroll.is_scrolled_to_end() != Some(false);
+        let follow = !same_run || self.at_end(px(self.look.read(cx).snapshot().metrics.line()));
         let (evicted, head) = (self.evicted(), self.head());
         self.run = run;
         self.monitor = monitor.cloned();
@@ -88,10 +89,27 @@ impl Console {
         cx.notify();
     }
 
+    /// Whether the list as last drawn is at its end, or fits. Within `slack`, the kit's line: gpui
+    /// rounds the greatest offset it keeps to a hundredth of a pixel and the offset it draws at
+    /// it does not, so at a display scale of 150 % a list at its very end can be a fraction of a
+    /// pixel short of it (`UniformListScrollHandle::is_scrolled_to_end` then says it is not).
+    fn at_end(&self, slack: Pixels) -> bool {
+        let state = self.scroll.0.borrow();
+        let left = state.base_handle.max_offset().y + state.base_handle.offset().y;
+        left < slack
+    }
+
+    /// The height of a row as the list last drew it: its own, snapped to the device's pixels, not
+    /// the height its rows ask for. `None` before it drew any.
+    fn row_height(&self) -> Option<Pixels> {
+        let contents = self.scroll.0.borrow().last_item_size?.contents.height;
+        (self.drawn_rows != 0).then(|| contents / self.drawn_rows as f32)
+    }
+
     /// Moves the list by `rows_up` rows that left above the rows in view, so those rows stay
     /// where they are drawn.
     fn keep_in_view(&self, rows_up: f32) {
-        let Some(height) = self.row_height else {
+        let Some(height) = self.row_height() else {
             return;
         };
         let state = self.scroll.0.borrow();
@@ -150,7 +168,7 @@ impl Console {
             return;
         }
         let last = self.lines - 1;
-        let page = self.row_height.map_or(1, |height| {
+        let page = self.row_height().map_or(1, |height| {
             let view = self.scroll.0.borrow().base_handle.bounds().size.height;
             ((view / height).floor() as usize).max(1)
         });
@@ -276,7 +294,7 @@ impl Render for Console {
             .metrics
             .height(Height::Control)
             .max(style.metrics.content_font_size() + style.metrics.line()));
-        self.row_height = Some(height);
+        self.drawn_rows = rows;
         let focused = self.focus.is_focused(window) && window.last_input_was_keyboard();
         let root = hbs_ui::focus_scope("run-output", &self.focus, style)
             .debug_selector(|| "run-output".into())
