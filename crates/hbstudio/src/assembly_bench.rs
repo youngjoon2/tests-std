@@ -34,6 +34,8 @@ pub(super) enum PathPurpose {
         hbs_workspace::DocumentId,
         hbs_workspace::scenario_file::Format,
     ),
+    /// The agent path of the setting `key`, [찾아보기…] of the settings window (package UXR-W3N).
+    AgentPath(hbs_workspace::SettingKey),
     /// The file of an image override of the run settings (FX-START, FR-FNB-27).
     Image(
         gpui::Entity<hbs_view_run::RunSettingsView>,
@@ -1450,6 +1452,7 @@ impl Assembly {
                     PathPurpose::OpenFile => self.system_open_file(cx),
                     PathPurpose::Folder => self.system_folder(cx),
                     PathPurpose::Document => self.system_new_document(cx),
+                    PathPurpose::AgentPath(key) => self.agent_path_window(key, cx),
                     // Taken by the arm above.
                     PathPurpose::Image(..) => {}
                 },

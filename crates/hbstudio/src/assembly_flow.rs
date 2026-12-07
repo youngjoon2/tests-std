@@ -336,6 +336,12 @@ impl Assembly {
     /// keeping the arming, holding the pause and answering are the person's presses there.
     pub(super) fn signal_activated(&mut self, line: usize, cx: &mut Context<Self>) {
         if let Some(target) = self.flow.targets.get(line).copied() {
+            // A card of the conversation that waits on its buttons: the focus goes to its
+            // refusing button, as `대화: 기다리는 카드로 가기` (package UXR-W3N). Nothing is
+            // answered.
+            if target == super::assist::CONVERSATION && self.signal_to_waiting_card(cx) {
+                return;
+            }
             self.go_to_panel(target, cx);
         }
     }

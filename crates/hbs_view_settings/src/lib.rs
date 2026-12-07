@@ -58,7 +58,7 @@ pub use text::{
     not_stored_text_in, path_reason_text_in, path_use_line_in, refusal_text_in, refused_text_in,
     too_large_text_in, unavailable_in, unknown_row_text, unreadable_text_in,
 };
-pub use view::{SettingsServices, SettingsView, SettingsViewEvent};
+pub use view::{SETTINGS_BROWSE, SettingsServices, SettingsView, SettingsViewEvent};
 
 #[cfg(test)]
 mod dimension_literals {

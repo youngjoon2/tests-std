@@ -68,6 +68,9 @@ mod test_file;
 // The open record walk's following in the source (package UXR-W3K, `ux.md` 7.2).
 #[path = "assembly_walk.rs"]
 mod walk;
+// The review's and the conversation's flow of wave 3 (package UXR-W3N, `ux.md` 8.2, 11).
+#[path = "assembly_w3n.rs"]
+mod w3n;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]

@@ -49,6 +49,8 @@ pub(super) const UNKNOWN: Caption = StatusWord::ValueUnknownToThisVersion.phrase
 const DIFF: Caption = Caption::new("Agent report · Diff", "에이전트 보고 · 비교");
 const NEW_FILE: Caption = Caption::new("Agent report · New file", "에이전트 보고 · 새 파일");
 const PERMISSION: Caption = Caption::new("Permission", "권한");
+/// The caption of the person's answer to a permission request (ADR 0072).
+pub(super) const PERMISSION_ANSWERED: Caption = Caption::new("Permission answered", "권한 답함");
 const AGENT_STDERR: Caption = Caption::new("Agent stderr", "에이전트 표준 오류");
 const TRANSPORT_ERROR: Caption = Caption::new("Transport error", "통신 오류");
 
@@ -72,6 +74,20 @@ impl ConversationSnapshot {
     /// A row that reports the tool call `tool`.
     fn tool_row(&mut self, tool: &str, caption: Caption, body: impl Into<SharedString>) {
         self.store_row(caption, body.into(), None, Some(tool.to_owned().into()));
+    }
+    /// The person's answer to the permission request of the tool call `tool`: the agent's name
+    /// of the chosen option, or `거부` / `Rejected` for a rejection without one (ADR 0072: the
+    /// history keeps each request and its decision).
+    pub(super) fn answered(&mut self, tool: &str, choice: Option<SharedString>) {
+        let tool = Some(SharedString::from(tool.to_owned()));
+        match choice {
+            Some(name) => self.store_row(PERMISSION_ANSWERED, name, None, tool),
+            None => {
+                let message = super::HostMessage::new(Caption::new("Rejected", "거부"));
+                let body = message.shared(super::Language::English).clone();
+                self.store_row(PERMISSION_ANSWERED, body, Some(message), tool);
+            }
+        }
     }
     pub(super) fn host_row(&mut self, caption: Caption, message: super::HostMessage) {
         let body = message.shared(super::Language::English).clone();

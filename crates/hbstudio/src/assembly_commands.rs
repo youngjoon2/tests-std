@@ -167,6 +167,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         // Package UXR-W3K: the record walk from a row of the results.
         .chain(super::walk::COMMANDS)
         .chain(brk::COMMANDS_BRK)
+        // Package UXR-W3N: the review's source line, the waiting card, the closed conversations.
+        .chain(super::w3n::COMMANDS)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
         .chain(
@@ -250,6 +252,9 @@ impl Assembly {
             return;
         }
         if self.walk_command(id, cx) {
+            return;
+        }
+        if self.w3n_command(id, window, cx) {
             return;
         }
         if self.stage5_command(id, context, window, cx) {

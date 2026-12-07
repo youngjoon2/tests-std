@@ -85,7 +85,14 @@ pub enum SettingsViewEvent {
     /// The category 키보드 was chosen, or the key editor's `다시 읽기` pressed: the key file is read
     /// again (`hbs_keymap.md` 7.1: 키 편집기를 열 때).
     KeysReloadRequested,
+    /// [찾아보기…] beside the path of this key (contract change UXR-C4, `ux.md` 11): the assembly
+    /// opens the system's open window for one file and gives the chosen path back with
+    /// [`SettingsView::browsed`]. A window closed without a choice changes nothing.
+    BrowseRequested(SettingKey),
 }
+
+/// The words of the path items' [찾아보기…] (`ux.md` 11).
+pub const SETTINGS_BROWSE: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("Browse…", "찾아보기…");
 
 /// The name of the search field in notices: its placeholder in both languages.
 const SEARCH_FIELD: hbs_ui::UiPhrase =
@@ -144,6 +151,8 @@ struct Control {
     step_down: Option<FocusHandle>,
     step_up: Option<FocusHandle>,
     reset: FocusHandle,
+    /// The focus of [찾아보기…] of a path item; `None` for the other items.
+    browse: Option<FocusHandle>,
     /// The text the view last placed into the field from a snapshot. A change of the field to
     /// another text is the user's.
     placed: SharedString,
@@ -473,6 +482,7 @@ impl SettingsView {
                 step_down: steps.then(|| focus_handle(tab, cx)),
                 step_up: steps.then(|| focus_handle(tab + 2, cx)),
                 reset: focus_handle(tab + TAB_PER_ITEM - 1, cx),
+                browse: (item.control == SettingsControl::Path).then(|| focus_handle(tab + 1, cx)),
                 placed: SharedString::default(),
                 state: ItemState::default(),
                 own_refusals: 0,
@@ -932,6 +942,41 @@ impl SettingsView {
 
     /// Focus leaves a text field: its text is sent (49.5 "보내기"). The theme mode is sent by
     /// choosing or by `Enter` only.
+    /// The path the system's open window chose for `key` (contract change UXR-C4, `ux.md` 11):
+    /// it goes into the field and is written as a typed path is (`Enter`), so a refusal stays in
+    /// the field with its reason. Nothing while the control is off.
+    pub fn browsed(
+        &mut self,
+        key: SettingKey,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self
+            .controls
+            .iter()
+            .position(|c| c.item.key == key && c.item.control == SettingsControl::Path)
+        else {
+            return;
+        };
+        if file_off(&self.snapshot.file).is_some()
+            || self.controls[index].state.unshowable.is_some()
+        {
+            return;
+        }
+        let Some(input) = self.controls[index].input().cloned() else {
+            return;
+        };
+        // A path of the system's window has no line break; a refusal is the kit's event.
+        if input
+            .update(cx, |field, cx| field.set_value(path, window, cx))
+            .is_err()
+        {
+            return;
+        }
+        self.send(index, SharedString::from(path.to_owned()), window, cx);
+    }
+
     fn on_field_blur(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.controls[index].text(cx);
         self.send(index, text, window, cx);
@@ -1398,6 +1443,27 @@ impl SettingsView {
             // Place the numeric field between its two step buttons; every item ends with Reset.
             if kind != ItemButton::StepDown {
                 actions = actions.children(field.take());
+            }
+            // A path's [찾아보기…] after its field (contract change UXR-C4): off while the control
+            // is, with its reason.
+            if kind == ItemButton::Reset
+                && let Some(browse) = control.browse.as_ref()
+            {
+                let key = control.item.key;
+                actions = actions.child(
+                    Button::new(
+                        ("settings-browse", index),
+                        style
+                            .language
+                            .label(SETTINGS_BROWSE.english, SETTINGS_BROWSE.korean),
+                        browse,
+                        self.appearance.clone(),
+                    )
+                    .disabled_reason(frame.disabled.clone())
+                    .on_activate(Self::on_press(cx, move |_, _, cx| {
+                        cx.emit(SettingsViewEvent::BrowseRequested(key))
+                    })),
+                );
             }
             actions = actions.child(
                 Button::new((id, index), label, focus, self.appearance.clone())

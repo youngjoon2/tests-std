@@ -3,7 +3,9 @@ use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, Window,
     actions, div, prelude::*,
 };
-use hbs_assist::{Assist, AssistEvent, DiffSide, NewFileRow, ReviewSnapshot, RowChanges};
+use hbs_assist::{
+    Assist, AssistEvent, AttachmentId, DiffSide, NewFileRow, ReviewSnapshot, RowChanges,
+};
 use hbs_ui::list::{ListSelection, VirtualList};
 use hbs_ui::scrollbar::{ScrollAxis, Scrollbar};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope};
@@ -299,6 +301,98 @@ fn diff_lines(
         .children(scroll.bars.iter().map(|bar| bar.element(style)))
 }
 
+/// The first mark of a fragment's row in the list (`hbs_view_review.md` 「목록 줄」): the
+/// first note's words, its icon (`Refresh` for the freshness word `낡음`, `Warning` for any
+/// other mark) and how many other marks it has (`외 {n}` / `and {n} more`): marks of one kind
+/// count once. `None` for a row without a mark.
+pub fn first_mark(
+    lang: hbs_ui::UiLanguage,
+    notes: &[(hbs_assist::Caption, [gpui::SharedString; 2])],
+) -> Option<(String, hbs_ui::icons::Icon)> {
+    let (first, _) = notes.first()?;
+    let mut kinds: Vec<hbs_assist::Caption> = Vec::new();
+    for (caption, _) in notes {
+        if !kinds.contains(caption) {
+            kinds.push(*caption);
+        }
+    }
+    let mut words = lang.label(first.english, first.korean).to_owned();
+    let more = kinds.len() - 1;
+    if more > 0 {
+        words.push(' ');
+        words.push_str(&hbs_ui::ui_format!(lang, "and {more} more", "외 {more}"));
+    }
+    let icon = if *first == hbs_assist::StatusWord::Stale.phrase() {
+        hbs_ui::DERIVED_STYLES.2.0
+    } else {
+        hbs_ui::icons::Icon::Warning
+    };
+    Some((words, icon))
+}
+/// Why [원문 줄로 가기] of the entry `selected` cannot go (`hbs_view_review.md` 「원문 줄로
+/// 가기」): no entry chosen, a new file's proposal (it has no source), a row of a file that was
+/// not compared (no fragment to go to). `None` when it goes.
+pub fn source_refusal(
+    review: &ReviewSnapshot,
+    selected: Option<usize>,
+) -> Option<hbs_ui::UiPhrase> {
+    let Some(index) = selected.filter(|&i| i < review.entries()) else {
+        return Some(CHOOSE_FRAGMENT);
+    };
+    if index >= review.rows.len() {
+        return Some(hbs_ui::UiPhrase::new(
+            "a new file's proposal has no source",
+            "새 파일의 제안에는 원문이 없음",
+        ));
+    }
+    review
+        .source_line(index)
+        .is_none()
+        .then_some(hbs_ui::UiPhrase::new(
+            "the file was not compared",
+            "비교하지 못한 파일",
+        ))
+}
+/// `검토 조각을 고르세요` / `choose a review fragment`.
+const CHOOSE_FRAGMENT: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("choose a review fragment", "검토 조각을 고르세요");
+/// The words of [원문 줄로 가기] and of its palette command (`검토: 원문 줄로 가기`).
+pub const GO_TO_SOURCE: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Go to source line", "원문 줄로 가기");
+/// The question of [모두 거절] (`hbs_view_review.md` 「모두 거절의 물음」) for `fragments` rows and
+/// `new_files` new files, `[English, Korean]`: a count of 0 is left out, and English is singular
+/// at 1.
+pub fn reject_all_question(fragments: usize, new_files: usize) -> [gpui::SharedString; 2] {
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+        let rows = hbs_ui::english_noun(fragments, "fragment", "fragments");
+        let files = hbs_ui::english_noun(new_files, "new file", "new files");
+        let verb = if fragments + new_files == 1 {
+            "is"
+        } else {
+            "are"
+        };
+        let (n, m) = (fragments, new_files);
+        match (n > 0, m > 0) {
+            (true, true) => hbs_ui::ui_format!(
+                lang,
+                "{n} {rows} and {m} {files} {verb} discarded. This cannot be undone.",
+                "조각 {n}개와 새 파일 {m}개를 버린다. 되돌릴 수 없다."
+            ),
+            (false, true) => hbs_ui::ui_format!(
+                lang,
+                "{m} {files} {verb} discarded. This cannot be undone.",
+                "새 파일 {m}개를 버린다. 되돌릴 수 없다."
+            ),
+            _ => hbs_ui::ui_format!(
+                lang,
+                "{n} {rows} {verb} discarded. This cannot be undone.",
+                "조각 {n}개를 버린다. 되돌릴 수 없다."
+            ),
+        }
+        .into()
+    })
+}
+
 pub const CONTEXT: &str = "HbsReview";
 actions!(
     hbs_review,
@@ -339,10 +433,12 @@ pub const REVIEW_KEYS: [(&str, &str, &str, bool, hbs_ui::UiPhrase); 5] = [
         false,
         hbs_ui::UiPhrase::new("Review: Accept all", "검토: 모두 수락"),
     ),
+    // The question of the discard comes first (contract change UXR-C4): its policy is
+    // `confirmation-follows`.
     (
         "review.reject_all",
         "shift-alt-z",
-        "free",
+        "confirmation-follows",
         false,
         hbs_ui::UiPhrase::new("Review: Reject all", "검토: 모두 거절"),
     ),
@@ -379,6 +475,47 @@ pub enum ReviewAction {
     AcceptAll {
         basis: Arc<ReviewSnapshot>,
     },
+    /// The person confirmed the question of [모두 거절] and the counts it named are still the
+    /// review's: the assembly discards every proposal of `basis` (`Assist::reject_review`).
+    RejectAll {
+        basis: Arc<ReviewSnapshot>,
+    },
+    /// [원문 줄로 가기]: the document of the attachment `file` at its 1-based line `line`, as a
+    /// jump (`ux.md` 4.9). The review stays open.
+    GoToSource {
+        file: AttachmentId,
+        line: u32,
+    },
+    /// A notice of the panel, in both languages: the question of [모두 거절] was answered after
+    /// the review changed, and nothing was discarded.
+    Notice(hbs_ui::UiPhrase),
+}
+/// The panel asks its host to show the question of [모두 거절] (`hbs_view_review.md` 「모두
+/// 거절의 물음」); the host gives the answer back with [`ReviewPanel::answer_reject_all`]
+/// (`choice` is the index in the spec's choices: 0 cancel, 1 reject all).
+#[derive(Clone, Debug)]
+pub struct ReviewPrompt {
+    pub id: gpui::SharedString,
+    pub spec: hbs_ui::modal::ModalSpec,
+}
+/// The entry to choose in `next` when the review changed from `old` with `chosen` chosen
+/// (`hbs_view_review.md` 「선택」): the same entry when it is still there, else the one that came
+/// into its place, else the one before; the first when nothing was chosen; none for an empty
+/// list.
+fn chosen_after(
+    old: &ReviewSnapshot,
+    chosen: Option<usize>,
+    next: &ReviewSnapshot,
+) -> Option<usize> {
+    let count = next.entries();
+    let last = count.checked_sub(1)?;
+    let Some(index) = chosen else {
+        return Some(0);
+    };
+    let same = old
+        .entry_key(index)
+        .and_then(|key| (0..count).find(|&i| next.entry_key(i) == Some(key)));
+    Some(same.unwrap_or(index.min(last)))
 }
 fn review_headings(review: &ReviewSnapshot) -> [gpui::SharedString; 2] {
     let sources: std::collections::BTreeSet<_> = (!review.rows.is_empty())
@@ -416,9 +553,14 @@ pub struct ReviewPanel {
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
     list: Entity<VirtualList>,
-    buttons: [FocusHandle; 6],
+    buttons: [FocusHandle; 7],
     focus: FocusHandle,
     confirmation: Option<(Arc<ReviewSnapshot>, usize)>,
+    /// The review the list shows: the selection follows from it to the next one.
+    shown: Arc<ReviewSnapshot>,
+    /// The open question of [모두 거절]: its id and the counts it named.
+    asking: Option<(gpui::SharedString, (usize, usize))>,
+    next_prompt: u64,
     changes: Rc<RefCell<Changes>>,
     comparing: Option<gpui::Task<()>>,
     /// The detail's scroll place and its vertical bar: a note, a source line and the lines'
@@ -429,6 +571,7 @@ pub struct ReviewPanel {
     lines: Option<LineScroll>,
 }
 impl EventEmitter<ReviewAction> for ReviewPanel {}
+impl EventEmitter<ReviewPrompt> for ReviewPanel {}
 impl Focusable for ReviewPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.list.read(cx).focus_handle(cx)
@@ -443,6 +586,7 @@ impl ReviewPanel {
         let source = model.clone();
         let list_appearance = appearance.clone();
         let changes = Rc::new(RefCell::new(Changes::default()));
+        let compared = changes.clone();
         let list = cx.new(|cx| {
             let mut list = VirtualList::new(
                 model.read(cx).review().entries(),
@@ -486,9 +630,25 @@ impl ReviewPanel {
                     let Some(row) = current.rows.get(i) else {
                         return div().into_any_element();
                     };
-                    let name = row.name.to_string();
-                    let label = div()
+                    // `{파일} · {줄 범위}` and the first mark (contract change UXR-C4): a
+                    // narrow row shortens the file's name, never the lines or the mark; the
+                    // whole line is the tooltip.
+                    let lang = style.language;
+                    let place = compared
+                        .borrow()
+                        .row(&current, i)
+                        .map(|changes| format!("· {}", place_text(lang, &changes)));
+                    let mark = first_mark(lang, &row.notes);
+                    let mut whole = row.name.to_string();
+                    if let Some(place) = &place {
+                        whole = format!("{whole} {place}");
+                    }
+                    if let Some((words, _)) = &mark {
+                        whole = format!("{whole} · {words}");
+                    }
+                    div()
                         .size_full()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(gpui::px(style.metrics.padding()))
@@ -497,8 +657,38 @@ impl ReviewPanel {
                             hbs_ui::theme::Token::Icon,
                             style.metrics,
                         ))
-                        .child(hbs_ui::painted_text(name));
-                    label.into_any_element()
+                        .child(
+                            div().min_w_0().flex_shrink(1.).child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("review-row-name", i),
+                                    row.name.clone(),
+                                    list_appearance.clone(),
+                                )
+                                .with_tooltip(whole),
+                            ),
+                        )
+                        .children(place.map(|place| {
+                            hbs_ui::painted_text(place)
+                                .flex_shrink_0()
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        }))
+                        .child(div().flex_1())
+                        .children(mark.map(|(words, icon)| {
+                            let selector = format!("review-row-mark:{}:{words}", icon.file_name());
+                            div()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+                                .debug_selector(move || selector.clone())
+                                .child(icon.draw(
+                                    style.theme,
+                                    hbs_ui::theme::Token::Warning,
+                                    style.metrics,
+                                ))
+                                .child(hbs_ui::painted_text(words))
+                        }))
+                        .into_any_element()
                 },
                 cx,
             );
@@ -508,11 +698,7 @@ impl ReviewPanel {
         cx.subscribe(&model, |this: &mut Self, _, event, cx| {
             if matches!(event, AssistEvent::ReviewChanged) {
                 this.confirmation = None;
-                let count = this.frame(cx).entries();
-                this.list.update(cx, |l, cx| {
-                    l.clear_selection(cx);
-                    l.set_count(count, cx);
-                });
+                this.follow_review(cx);
                 this.compare(cx);
                 cx.notify();
             }
@@ -534,14 +720,114 @@ impl ReviewPanel {
             focus: focus_handle(0, cx),
             buttons: std::array::from_fn(|i| focus_handle(2 + i as isize, cx)),
             confirmation: None,
+            shown: Arc::new(ReviewSnapshot::default()),
+            asking: None,
+            next_prompt: 0,
             changes,
             comparing: None,
             detail_bar: Scrollbar::new(ScrollAxis::Vertical, detail_scroll.clone()),
             detail_scroll,
             lines: None,
         };
+        panel.follow_review(cx);
         panel.compare(cx);
         panel
+    }
+    /// The list takes the model's review and its selection follows (`hbs_view_review.md`
+    /// 「선택」): the entry chosen stays chosen while it is there, an answered one gives its place
+    /// to the next entry (the one before at the end), and a review that gets its first entries
+    /// chooses the first. The focus does not move.
+    fn follow_review(&mut self, cx: &mut Context<Self>) {
+        let next = self.frame(cx);
+        let old = std::mem::replace(&mut self.shown, next.clone());
+        let chosen = chosen_after(&old, self.current(cx), &next);
+        self.list.update(cx, |l, cx| {
+            l.set_count(next.entries(), cx);
+            match chosen {
+                // The index is below the count just set.
+                Some(index) => {
+                    let _ = l.select(index, cx);
+                }
+                None => l.clear_selection(cx),
+            }
+        });
+    }
+    /// Why [원문 줄로 가기] cannot go now; `None` when it goes (the palette's availability).
+    pub fn source_refusal(&self, cx: &App) -> Option<hbs_ui::UiPhrase> {
+        source_refusal(&self.frame(cx), self.current(cx))
+    }
+    /// [원문 줄로 가기] of the chosen fragment: its file at the line it first changes, for the
+    /// assembly to go to. Nothing when it cannot go ([`Self::source_refusal`]).
+    pub fn go_to_source(&mut self, cx: &mut Context<Self>) {
+        let frame = self.frame(cx);
+        let Some(index) = self.current(cx) else {
+            return;
+        };
+        if let Some((file, line)) = frame.source_line(index) {
+            cx.emit(ReviewAction::GoToSource { file, line });
+        }
+    }
+    /// [모두 거절] and its key: the question that names what is discarded, before anything is
+    /// (`hbs_view_review.md` 「모두 거절의 물음」). Nothing while the review's own confirmation is
+    /// open or nothing is proposed.
+    pub fn ask_reject_all(&mut self, cx: &mut Context<Self>) {
+        if self.confirmation.is_some() {
+            return;
+        }
+        let counts = self.frame(cx).counts();
+        if counts == (0, 0) {
+            return;
+        }
+        let pair = |p: hbs_ui::UiPhrase| {
+            [
+                gpui::SharedString::from(p.english),
+                gpui::SharedString::from(p.korean),
+            ]
+        };
+        let spec = hbs_ui::modal::ModalSpec::bilingual(
+            pair(hbs_ui::UiPhrase::new(
+                "Discard every proposal",
+                "제안을 모두 버림",
+            )),
+            reject_all_question(counts.0, counts.1),
+            None,
+            vec![
+                pair(hbs_ui::UiPhrase::new("Cancel", "취소")),
+                pair(hbs_ui::UiPhrase::new("Reject all", "모두 거절")),
+            ],
+            0,
+            0,
+        );
+        // A spec of fixed words and two choices is always made.
+        let Ok(spec) = spec else {
+            return;
+        };
+        let id: gpui::SharedString =
+            format!("hbstudio.review.reject_all.{}", self.next_prompt).into();
+        self.next_prompt += 1;
+        self.asking = Some((id.clone(), counts));
+        cx.emit(ReviewPrompt { id, spec });
+    }
+    /// The answer to the question `id` of [모두 거절]; `false` when `id` is not the panel's open
+    /// question. `1` discards when the review still proposes the counts the question named
+    /// (else nothing is discarded and a notice says why); any other answer discards nothing.
+    pub fn answer_reject_all(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
+        let Some((_, asked)) = self.asking.take_if(|(open, _)| open.as_ref() == id) else {
+            return false;
+        };
+        if choice != 1 {
+            return true;
+        }
+        let basis = self.frame(cx);
+        if basis.counts() == asked {
+            cx.emit(ReviewAction::RejectAll { basis });
+        } else {
+            cx.emit(ReviewAction::Notice(hbs_ui::UiPhrase::new(
+                "The review changed after the question; nothing was discarded",
+                "물은 뒤에 검토가 바뀌어 아무것도 버리지 않음",
+            )));
+        }
+        true
     }
     /// Makes the line comparison of every row of the current review in the background; the
     /// list and the detail draw it once it is there (FR-UXB-17).
@@ -644,16 +930,15 @@ impl ReviewPanel {
             cx.emit(ReviewAction::AcceptAll { basis });
         }
     }
-    fn reject(&mut self, all: bool, cx: &mut Context<Self>) {
+    /// [거절] of the chosen fragment: it asks nothing, the person sees what is rejected.
+    fn reject(&mut self, cx: &mut Context<Self>) {
         if self.confirmation.is_some() {
             return;
         }
         let basis = self.frame(cx);
-        let row = self.current(cx);
-        if all || row.is_some() {
-            self.model.update(cx, |m, cx| {
-                m.reject_review(&basis, if all { None } else { row }, cx)
-            });
+        if let Some(row) = self.current(cx) {
+            self.model
+                .update(cx, |m, cx| m.reject_review(&basis, Some(row), cx));
         }
     }
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -675,9 +960,9 @@ impl Render for ReviewPanel {
             .flex_col()
             .size_full()
             .on_action(cx.listener(|v, _: &AcceptCurrent, w, cx| v.accept(w, cx)))
-            .on_action(cx.listener(|v, _: &RejectCurrent, _, cx| v.reject(false, cx)))
+            .on_action(cx.listener(|v, _: &RejectCurrent, _, cx| v.reject(cx)))
             .on_action(cx.listener(|v, _: &AcceptAll, _, cx| v.bulk(cx)))
-            .on_action(cx.listener(|v, _: &RejectAll, _, cx| v.reject(true, cx)))
+            .on_action(cx.listener(|v, _: &RejectAll, _, cx| v.ask_reject_all(cx)))
             .on_action(cx.listener(|v, _: &CancelConfirmation, w, cx| v.cancel(w, cx)));
         if frame.entries() == 0 {
             self.detail_bar.clear();
@@ -696,7 +981,8 @@ impl Render for ReviewPanel {
             .child(self.list.clone());
         let mut content = div().flex_1().min_h_0().flex().flex_col();
         let selected = self.current(cx);
-        let preview = selected.or(Some(0));
+        // The detail is the chosen entry's, never another's (contract change UXR-C4).
+        let preview = selected;
         let active = preview.and_then(|i| frame.rows.get(i));
         let new_file = preview
             .and_then(|i| i.checked_sub(frame.rows.len()))
@@ -826,6 +1112,11 @@ impl Render for ReviewPanel {
                     lang.label("Accept all", "모두 수락"),
                     frame.bulk_available,
                 ),
+                (
+                    6,
+                    lang.label(GO_TO_SOURCE.english, GO_TO_SOURCE.korean),
+                    source_refusal(&frame, selected).is_none(),
+                ),
             ]
         };
         for (index, label, enabled) in choices {
@@ -837,7 +1128,9 @@ impl Render for ReviewPanel {
                         "no individually unconfirmed, eligible fragments",
                         "개별 확인 없이 수락할 조각이 없음",
                     ),
-                    _ => lang.label("choose a review fragment", "검토 조각을 고르세요"),
+                    6 => source_refusal(&frame, selected)
+                        .map_or("", |why| lang.label(why.english, why.korean)),
+                    _ => lang.label(CHOOSE_FRAGMENT.english, CHOOSE_FRAGMENT.korean),
                 };
                 hbs_assist::unavailable(
                     lang.select(hbs_assist::Language::English, hbs_assist::Language::Korean),
@@ -861,10 +1154,11 @@ impl Render for ReviewPanel {
             .on_activate(move |window, cx| {
                 let _ = weak.update(cx, |v, cx| match index {
                     0 => v.accept(window, cx),
-                    1 => v.reject(false, cx),
+                    1 => v.reject(cx),
                     2 => v.bulk(cx),
-                    3 => v.reject(true, cx),
+                    3 => v.ask_reject_all(cx),
                     4 => v.confirm(window, cx),
+                    6 => v.go_to_source(cx),
                     _ => v.cancel(window, cx),
                 });
             });

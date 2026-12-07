@@ -740,6 +740,8 @@ impl Assembly {
                     .models
                     .keymap
                     .update(cx, |keymap, cx| keymap.reload(cx)),
+                // [찾아보기…] of an agent path (package UXR-W3N).
+                SettingsViewEvent::BrowseRequested(key) => this.browse_agent_path(*key, cx),
             }
         }));
         self.settings_window = Some(handle.into());

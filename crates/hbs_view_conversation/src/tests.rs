@@ -1238,3 +1238,5 @@ fn a_permission_cards_lines_and_buttons_keep_the_mocks_spacing() {
         "{choices:?} under {targets:?}"
     );
 }
+
+mod uxr_w3n;

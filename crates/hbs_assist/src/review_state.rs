@@ -351,10 +351,76 @@ impl NewFileRow {
     }
 }
 
+/// Who an entry of the review's list is (`hbs_view_review.md` 「계약 변경 UXR-C4」, the
+/// selection): a row by its file and its fragment's place in that file's base, a new file by the
+/// card that proposed it. A review that changes for another reason keeps the chosen entry when an
+/// entry of the same key is still there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKey {
+    Row {
+        file: AttachmentId,
+        unit: Option<usize>,
+        /// The bytes of the base its first change replaces; `None` for a row without a
+        /// fragment (a refused file).
+        place: Option<(usize, usize)>,
+    },
+    NewFile {
+        card: u64,
+    },
+}
+
 impl ReviewSnapshot {
     /// The review's rows and then its new files: the count of its list.
     pub fn entries(&self) -> usize {
         self.rows.len() + self.new_files.len()
+    }
+    /// The key of the entry `index` of the list (its rows, then its new files).
+    pub fn entry_key(&self, index: usize) -> Option<EntryKey> {
+        match self.rows.get(index) {
+            Some(row) => {
+                let file = self.files.get(row.file)?;
+                let place = file.comparison.as_ref().ok().and_then(|doc| {
+                    let first = doc.units.get(row.unit?)?.fragment.changes.first()?;
+                    Some((first.before.start, first.before.end))
+                });
+                Some(EntryKey::Row {
+                    file: file.id,
+                    unit: row.unit,
+                    place,
+                })
+            }
+            None => self
+                .new_files
+                .get(index.checked_sub(self.rows.len())?)
+                .map(|f| EntryKey::NewFile { card: f.card }),
+        }
+    }
+    /// Where [원문 줄로 가기] of the row `index` goes (`hbs_view_review.md` 「원문 줄로 가기」): the
+    /// attachment of its file and the 1-based line of that file's base its fragment first
+    /// changes; for a fragment that only inserts, the line before the place it inserts at (the
+    /// first line when it inserts at the start). `None` for a new file's entry and a row without
+    /// a fragment.
+    pub fn source_line(&self, index: usize) -> Option<(AttachmentId, u32)> {
+        let row = self.rows.get(index)?;
+        let file = self.files.get(row.file)?;
+        let doc = file.comparison.as_ref().ok()?;
+        let first = doc.units.get(row.unit?)?.fragment.changes.first()?;
+        let lines = doc.base().base.lines();
+        let at = first.before.start;
+        // The line that holds the byte `at` (the end of the text is past the last line).
+        let holding = lines.partition_point(|l| l.range.end <= at);
+        let number = if first.before.start == first.before.end {
+            // The line before the insertion: the holding line's number less one.
+            holding.max(1)
+        } else {
+            lines.get(holding).map_or(holding.max(1), |l| l.number)
+        };
+        Some((file.id, u32::try_from(number).unwrap_or(u32::MAX)))
+    }
+    /// The fragments and the new files the review proposes: what "모두 거절" discards and the new
+    /// conversation's launch says it discards (ADR 0072).
+    pub fn counts(&self) -> (usize, usize) {
+        (self.rows.len(), self.new_files.len())
     }
     /// Whether "모두 수락" has something to take: a row or a new file that is selectable and
     /// needs no confirmation of its own.

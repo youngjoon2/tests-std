@@ -565,3 +565,11 @@ pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Optio
 ## 꾸러미 UXR-FIN: 시스템의 글의 표지
 
 - 설정 파일과 키 파일을 읽지 못함, 경로를 확인하지 못함, 쓰지 못한 키의 원인(걸음과 남은 임시 파일)의 시스템의 글은 모두 운영체제의 표지 뒤에 선다(`운영체제 원문: …`, `hbs_workspace::document_words::system_text_in`). 코드가 없는 실패는 `시스템의 글 없음`이다(판정 J85).
+
+## 꾸러미 UXR-W3N: 경로 항목의 [찾아보기…] (계약 변경 UXR-C4, ADR 0072의 결정 3)
+
+화면의 규칙은 `ux.md` 11절의 [출발점] 「경로의 글 칸 곁에는 [찾아보기…]」다. 요구는 ACC-7.49다.
+
+- 경로 항목 다섯(Claude, Codex의 셋, Copilot)의 글 칸 뒤, [기본값으로] 앞에 단추 [찾아보기…] / [Browse…](`SETTINGS_BROWSE`, 포커스 차례는 그 항목의 둘째)가 있다. 컨트롤이 꺼진 동안(설정 파일 오류, 칸에 담을 수 없는 값) 같은 이유로 꺼진다.
+- 누르면 `SettingsViewEvent::BrowseRequested(SettingKey)`를 낸다. 시스템 경로 창은 조립이 연다(`hbstudio.md`의 「꾸러미 UXR-W3N」). 조립이 고른 경로를 `SettingsView::browsed(key, path, window, cx)`로 주면 그 칸에 넣고 `Enter`를 친 것과 같이 쓴다: 다듬지 않고, 거부는 칸에 남아 그 이유를 보인다. 컨트롤이 꺼져 있으면 아무것도 하지 않는다. 뷰는 PATH를 찾지 않고 아무것도 띄우지 않는다.
+- 시험: 조립의 `tests/uxr_w3n`(창 없는 앱 시험)이 본다.

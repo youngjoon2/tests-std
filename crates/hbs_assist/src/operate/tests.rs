@@ -557,10 +557,12 @@ fn a_cancelled_turn_refuses_its_cards_that_have_not_performed(cx: &mut TestAppCo
 /// answered before the channel closes, the assembly hears `Ended`, the channel is `Ended(Closed)`,
 /// the allowed list is forgotten and the link to the channel's task is dropped (its close comes
 /// after the answer). The answer is the channel's last line: it goes with the close
-/// (`Command::Close`, AIC-CLOSE), not as an answer the task would wait to write. Clearing the
-/// conversation clears its cards; a new one starts from card 1 with its own allowed list.
-/// Catches a card left open at the close, an answer after the close, the close's answer handed
-/// as one that may wait, and an allowed kind that outlives its conversation.
+/// (`Command::Close`, AIC-CLOSE), not as an answer the task would wait to write. The closed
+/// conversation keeps its cards and the channel's end for its history (ADR 0072, package
+/// UXR-W3N); the next launch clears them, and a new conversation starts from card 1 with its own
+/// allowed list. Catches a card left open at the close, an answer after the close, the close's
+/// answer handed as one that may wait, an allowed kind that outlives its conversation, and a
+/// closed history emptied before the next conversation.
 #[gpui::test]
 fn the_conversations_end_refuses_its_open_card_and_closes_the_channel(cx: &mut TestAppContext) {
     let mut play = Play::new(cx);
@@ -612,6 +614,22 @@ fn the_conversations_end_refuses_its_open_card_and_closes_the_channel(cx: &mut T
         Err(mpsc::TryRecvError::Closed)
     ));
     play.model.update(cx, |m, cx| m.close(cx));
+    let kept = play.snapshot(cx);
+    assert_eq!(kept.cards.len(), 1);
+    assert!(same(
+        &kept.cards[0].state,
+        &refused(1, Refusal::ConversationClosed)
+    ));
+    assert!(matches!(
+        kept.channel,
+        ChannelState::Ended(ChannelEnd::Closed)
+    ));
+    play.model.update(cx, |m, cx| {
+        let ticket = m
+            .ask_to_launch(crate::tests::preview(Agent::Claude), cx)
+            .unwrap();
+        m.accept_launch(&ticket, cx).unwrap();
+    });
     let cleared = play.snapshot(cx);
     assert!(cleared.cards.is_empty());
     assert!(matches!(cleared.channel, ChannelState::NotOpened));
@@ -1524,4 +1542,71 @@ fn a_new_file_row_is_stale_until_its_next_analysis_and_shows_only_its_own(cx: &m
         .update(cx, |m, cx| m.assess_new_file(card, there.clone(), cx));
     let (file, _) = row(&play, cx);
     assert!(!file.stale && !file.selectable && file.shows(&there));
+}
+
+/// Package UXR-W3N (ADR 0072, `hbs_view_conversation.md` 「끊긴 세션의 기록」, 「닫은 대화」): a
+/// conversation whose session closed keeps its rows and its cards until the next launch, which
+/// keeps it as a closed conversation of this run: its agent, its requests, its rows and its cards
+/// as drawn. A performed card keeps its approval and not the facts the operation answered with,
+/// so the copy cannot show them. Catches a close that empties the history, a launch that keeps no
+/// closed copy, and a closed copy that carries the operation's facts.
+#[gpui::test]
+fn a_closed_conversation_keeps_what_was_drawn_and_not_the_facts(cx: &mut TestAppContext) {
+    let mut play = Play::new(cx);
+    play.begin(cx);
+    play.request(cx, 2, save());
+    play.model
+        .update(cx, |m, cx| {
+            m.card_available(1, cx)?;
+            m.answer_card(1, CardAnswer::Allow, cx)?;
+            m.finish_operation(
+                1,
+                Outcome::Performed {
+                    card: 1,
+                    approval: Approval::Asked,
+                    facts: facts(),
+                },
+                cx,
+            )
+        })
+        .unwrap();
+    play.model.update(cx, |m, cx| m.close(cx));
+    let rows = play
+        .model
+        .read_with(cx, |m, _| m.conversation().rows.clone());
+    assert_eq!(rows.len(), 1, "the person's request stays after the close");
+    assert_eq!(play.snapshot(cx).cards.len(), 1);
+    assert!(
+        play.model
+            .read_with(cx, |m, _| m.closed_conversations())
+            .conversations
+            .is_empty()
+    );
+    play.model.update(cx, |m, cx| {
+        let ticket = m
+            .ask_to_launch(crate::tests::preview(Agent::Claude), cx)
+            .unwrap();
+        m.accept_launch(&ticket, cx).unwrap();
+    });
+    let list = play.model.read_with(cx, |m, _| m.closed_conversations());
+    assert_eq!(list.conversations.len(), 1);
+    let closed = &list.conversations[0];
+    assert_eq!((closed.agent, closed.turns), ("Claude", 1));
+    assert!(Arc::ptr_eq(&closed.rows, &rows));
+    assert!(matches!(
+        closed.cards[..],
+        [crate::ClosedCard {
+            number: 1,
+            state: crate::ClosedCardState::Performed(Approval::Asked),
+            ..
+        }]
+    ));
+    let held = format!("{closed:?}");
+    assert!(!held.contains(facts().get()), "{held}");
+    // The new conversation starts empty.
+    assert!(
+        play.model
+            .read_with(cx, |m, _| m.conversation().rows.is_empty())
+    );
+    assert!(play.snapshot(cx).cards.is_empty());
 }

@@ -88,12 +88,17 @@ impl Assist {
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
         self.phase(Phase::Closing, cx);
     }
+    /// The session is over. Its rows and operation cards stay readable until a new conversation
+    /// is launched (ADR 0072, `ux.md` 8.2 「끊긴 세션」): what waited ended as the conversation's
+    /// close ends it, its permission requests can no longer be answered, and its new files go.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.close_operations(cx);
-        self.clear_operations(cx);
+        self.forget_proposals(cx);
         self.session = None;
         self.turn = None;
-        self.conversation = Arc::new(ConversationSnapshot::closed());
+        let snapshot = Arc::make_mut(&mut self.conversation);
+        snapshot.permissions = Arc::default();
+        snapshot.config = None;
         self.phase(Phase::Closed, cx);
     }
     pub fn begin_prompt(&mut self, text: SharedString, cx: &mut Context<Self>) -> Option<Turn> {
@@ -272,10 +277,22 @@ impl Assist {
         if !self.has_turn(turn) || !matches!(self.conversation.phase, Phase::Prompt(_)) {
             return None;
         }
-        let cards = Arc::make_mut(&mut Arc::make_mut(&mut self.conversation).permissions);
+        let snapshot = Arc::make_mut(&mut self.conversation);
+        let cards = Arc::make_mut(&mut snapshot.permissions);
         let pos = cards.iter().position(|card| card.token == token)?;
         let decision = choice(&cards[pos])?;
-        cards.remove(pos);
+        let card = cards.remove(pos);
+        // The person's answer stays in the history under the request (ADR 0072: a closed
+        // conversation shows each request and its decision).
+        let answer = match &decision {
+            acp::Decision::Select(id) => card
+                .choices
+                .iter()
+                .find(|choice| &choice.id == id)
+                .map(|choice| choice.name.clone()),
+            acp::Decision::Reject => None,
+        };
+        snapshot.answered(&card.tool, answer);
         cx.emit(AssistEvent::ConversationChanged);
         cx.notify();
         Some(decision)
@@ -482,6 +499,52 @@ mod tests {
                     ("Permission", Some("example"))
                 ]
             );
+        });
+    }
+
+    /// Package UXR-W3N (ADR 0072: a closed conversation shows each permission request and its
+    /// decision): the person's answer is a row of the history under the request, with the
+    /// agent's name of the chosen option, or `거부` for a rejection; it names the request's tool
+    /// call. Catches a decision that leaves no trace in the history and a rejection told as a
+    /// choice.
+    #[gpui::test]
+    fn the_answer_to_a_permission_request_stays_in_the_history(cx: &mut TestAppContext) {
+        let assist = cx.new(Assist::new);
+        let mut decoder = acp::ReplayDecoder::new("example".into());
+        let first = decoder
+            .event(include_str!(
+                "../../../fixtures/s6/acp/permission-model.json"
+            ))
+            .unwrap();
+        let second = decoder
+            .event(include_str!(
+                "../../../fixtures/s6/acp/no-reject-model.json"
+            ))
+            .unwrap();
+        assist.update(cx, |model, cx| {
+            let ticket = model
+                .ask_to_launch(crate::tests::preview(Agent::Claude), cx)
+                .unwrap();
+            model.accept_launch(&ticket, cx).unwrap();
+            assert!(model.opened(&ticket, cx));
+            let t = model.begin_prompt("첫 글".into(), cx).unwrap();
+            model.observe_turn(&t, &acp::DisplayEvent::decode(Arc::new(first)), cx);
+            let card = model.conversation().permissions[0].clone();
+            let chosen = card.choices[0].clone();
+            assert!(model.decide(&t, card.token, &chosen.id, cx).is_some());
+            let rows = model.conversation().rows.clone();
+            let answer = rows.back().unwrap();
+            assert_eq!(answer.caption, crate::display::PERMISSION_ANSWERED);
+            assert_eq!(answer.body, chosen.name);
+            assert_eq!(answer.tool_call(), Some(card.tool.as_ref()));
+            model.observe_turn(&t, &acp::DisplayEvent::decode(Arc::new(second)), cx);
+            let next = model.conversation().permissions[0].clone();
+            assert!(model.reject(&t, next.token, cx).is_some());
+            let rows = model.conversation().rows.clone();
+            let answer = rows.back().unwrap();
+            assert_eq!(answer.caption, crate::display::PERMISSION_ANSWERED);
+            assert_eq!(answer.body_in(Language::Korean).as_ref(), "거부");
+            assert_eq!(answer.body_in(Language::English).as_ref(), "Rejected");
         });
     }
 

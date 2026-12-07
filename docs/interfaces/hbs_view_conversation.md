@@ -135,7 +135,7 @@ impl ConversationPanel {
 
 ## 계약 변경 UXR-C4: 기다리는 카드로 가기, 끊긴 세션의 기록, 닫은 대화, 새 대화의 알림 (ADR 0072의 결정 3)
 
-- **상태.** 계약만이다. 구현은 [ADR 0072](../adr/0072-ui-review-wave-3.md)의 묶음 N이다. 화면의 규칙은 `ux.md` 8.2절이다. 닫은 대화를 지니는 것과 끊긴 세션의 기록을 스냅샷에 남기는 것은 모델(`hbs_assist`)의 계약 변경이고 이 꾸러미의 범위 밖이다(그 문서는 다른 꾸러미가 고치는 중이다).
+- **상태.** 꾸러미 UXR-W3N이 구현했다(아래 「꾸러미 UXR-W3N」). 화면의 규칙은 `ux.md` 8.2절이다. 닫은 대화를 지니는 것과 끊긴 세션의 기록을 남기는 것은 `hbs_assist.md`의 「꾸러미 UXR-W3N」이다.
 - **그대로인 것.** 카드의 답은 사람의 누름과 키뿐이다. 처음 포커스가 [거부]인 것, 기다림 넷(무장 확인, 벤치 실행 확인, 실행 전 확인, 마법사)의 카드에 단추가 없는 것, 승인의 단위(동작 하나), 늘 허용 목록의 줄과 [거두기].
 
 ### 기다리는 카드로 가기
@@ -174,3 +174,13 @@ impl ConversationPanel {
 
 - `src/tests.rs`, `src/operations/tests.rs`: 기다리는 카드 둘 가운데 오래된 것의 [거부]가 포커스를 받고 답이 나가지 않음, 카드가 없을 때의 이유, 닫힌 세션에서 행과 카드가 남고 입력과 단추가 이유와 함께 꺼짐, 닫은 대화의 읽기 전용 보기에 입력과 단추가 없고 머리 줄이 있음, 고르기 목록의 차례와 버린 수, 띄우기 전 확인의 버릴 수의 줄.
 - 잡을 변이: 가는 동작이 [허용]에 포커스를 둠, 닫힌 세션에서 기록을 비움, 읽기 전용 보기에 답 단추를 그림, 버릴 제안이 있는데 줄이 없음.
+
+## 꾸러미 UXR-W3N: 구현 (계약 변경 UXR-C4, ADR 0072의 묶음 N)
+
+위 「계약 변경 UXR-C4」를 구현했다. 요구는 ACC-7.48(새 대화의 알림), ACC-7.49다. 코드는 `src/closed.rs`와 `src/lib.rs`다.
+
+- **기다리는 카드로 가기.** 패널이 답 단추가 있는 기다리는 카드(`허용 기다림`의 조작 카드, 권한 카드)를 기다리기 시작한 차례로 센다(`track_waits`: 모델이 바뀔 때와 `show_operations`마다). `ConversationPanel::focus_waiting_card(window, cx) -> bool`이 닫은 대화를 읽는 중이면 지금 대화로 돌아온 뒤, 가장 먼저 기다린 카드의 행을 보이게 스크롤하고 조작 카드는 [거부], 권한 카드는 에이전트가 준 `reject_once` 선택지(꺼지지 않은 것)에 포커스를 둔다. 그런 선택지가 없는 권한 카드는 그 카드의 기록 행을 고르고 기록에 포커스를 둔다: 허용 쪽 단추에는 두지 않는다. 답을 내지 않는다. `waiting_cards()`가 수이고 조립의 가용성이 읽는다. 없을 때의 이유는 `NO_WAITING_CARD`(`기다리는 카드 없음`)다. 제목은 `GO_TO_WAITING_CARD`다.
+- **끊긴 세션의 기록.** `Phase::Closed`와 `Phase::Unavailable`에서도 기록이 있으면 상태 줄과 에이전트 단추 아래에 생략된 행의 줄, 기록(`history_list`, 앞의 그리기를 메서드로 옮겼다), 꺼진 입력란과 `쓸 수 없음(에이전트 세션 닫힘)`의 [보내기]를 그린다(`closed_input`). 더 보기의 `첨부`도 같은 이유로 꺼진다. 기다리던 카드는 모델이 끝낸 상태로 보인다.
+- **닫은 대화.** `open_closed_list(window, cx) -> bool`이 모델의 `closed_conversations()`를 고르기 목록(`Picker`)으로 연다: 행은 `closed_row_text`, 버린 것이 있으면 끝에 고를 수 없는 행 `dropped_closed_text`. 더 보기의 넷째 항목 `닫은 대화 열기`(`OPEN_CLOSED_ITEM`, 없으면 `쓸 수 없음(닫은 대화 없음)`으로 꺼짐)와 조립의 `대화: 닫은 대화 열기`(`OPEN_CLOSED_CONVERSATION`)가 부른다. 고르면 `show_closed(closed, window, cx)`가 읽기 전용으로 보인다: 머리 아래 `reading_text`의 줄과 [지금 대화로](`BACK_TO_CURRENT`, 포커스를 받음), 지금 대화에 기다리는 카드가 있으면 `지금 대화 · 사람의 답을 기다림 · {n}건` 줄, 생략된 행의 줄, 닫은 대화의 기록(`closed_history_lines`: 그 행과 조작 카드의 줄. `operations::closed_card_lines`). 입력란, 보내기, 첨부 줄, 변경 요약 막대, 카드의 단추, 머리 아래 늘 허용의 줄과 [거두기]가 없다. 읽는 동안 `Shift+Alt+A`/`Shift+Alt+X`는 아무 일도 하지 않는다. `show_current`가 돌아온다. Ctrl+C는 닫은 카드의 줄을 복사한다.
+- **새 대화의 알림.** 띄우기 전 확인이 검토가 지닌 항목의 수(`ReviewSnapshot::entries`)를 `discard_text`의 줄(`Warning`)로 말한다. 없으면 줄이 없다.
+- 시험: `src/tests/uxr_w3n.rs`. `the_way_to_the_waiting_card_focuses_the_oldest_refusal_and_answers_nothing`(권한 카드와 뒤에 온 조작 카드 가운데 권한 카드의 `reject_once`, 그 뒤 조작 카드의 [거부], [허용]에는 두지 않음, 낸 동작 없음, 없을 때 `false`), `an_ended_session_keeps_its_rows_and_turns_off_the_input`, `a_closed_conversation_is_read_only_from_the_list`(목록의 행, 머리 줄과 [지금 대화로], 입력과 보내기와 권한 카드가 없음, 키가 답하지 않음, 아홉째의 버린 수), `the_launch_says_how_many_unreviewed_proposals_it_discards`.

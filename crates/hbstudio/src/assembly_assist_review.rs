@@ -602,7 +602,8 @@ fn selection(
                 }
             }
             ReviewAction::AcceptAll { .. } if !indices.is_empty() => Selection::Remaining(&indices),
-            ReviewAction::AcceptAll { .. } => continue,
+            // Only an accept selects (package UXR-W3N's actions select nothing).
+            _ => continue,
         };
         let doc = file.comparison.as_ref().map_err(Clone::clone)?;
         let a = attached
@@ -1064,11 +1065,36 @@ impl Assembly {
         .detach();
     }
     pub(super) fn review_action(&mut self, action: &ReviewAction, cx: &mut Context<Self>) {
+        // Package UXR-W3N: the move to the source line, the discard the person confirmed in the
+        // question of [모두 거절], and the panel's notice.
+        match action {
+            ReviewAction::GoToSource { file, line } => {
+                self.review_source(*file, *line, cx);
+                return;
+            }
+            ReviewAction::Notice(phrase) => {
+                let phrase = *phrase;
+                self.translated_notice(NoticeLevel::Warning, move |lang| phrase.text(lang), cx);
+                return;
+            }
+            ReviewAction::RejectAll { basis } => {
+                if self.assist.editing {
+                    return;
+                }
+                let basis = basis.clone();
+                self.models
+                    .assist
+                    .update(cx, |m, cx| m.reject_review(&basis, None, cx));
+                return;
+            }
+            ReviewAction::Accept { .. } | ReviewAction::AcceptAll { .. } => {}
+        }
         if self.assist.editing {
             return;
         }
         let basis = match action {
             ReviewAction::Accept { basis, .. } | ReviewAction::AcceptAll { basis } => basis.clone(),
+            _ => return,
         };
         if !Arc::ptr_eq(&basis, &self.models.assist.read(cx).review()) {
             return;
@@ -1101,6 +1127,8 @@ impl Assembly {
                 }
             }
             ReviewAction::Accept { .. } => {}
+            // Taken above.
+            _ => return,
         }
         self.accept_rows(action, cx);
     }
@@ -1108,6 +1136,8 @@ impl Assembly {
     fn accept_rows(&mut self, action: &ReviewAction, cx: &mut Context<Self>) {
         let basis = match action {
             ReviewAction::Accept { basis, .. } | ReviewAction::AcceptAll { basis } => basis.clone(),
+            // Only an accept comes here.
+            _ => return,
         };
         let context = match self.review_context(cx) {
             Ok(v) => v,

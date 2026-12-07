@@ -74,7 +74,7 @@ AI의 가져오기(`import_test`)는 파일을 쓰지 않고, 변환한 `.hbt`�
 
 ## 계약 변경 UXR-C4: 선택, 목록 줄, 원문 줄로 가기, 모두 거절의 물음 (ADR 0072의 결정 3)
 
-- **상태.** 계약만이다. 구현은 [ADR 0072](../adr/0072-ui-review-wave-3.md)의 묶음 N이다. 화면의 규칙은 `ux.md` 8.2절이다. 모델(`hbs_assist`)의 표면이 바뀌는 것은 그 문서의 몫이고 이 꾸러미의 범위 밖이다.
+- **상태.** 꾸러미 UXR-W3N이 구현했다(아래 「꾸러미 UXR-W3N」). 화면의 규칙은 `ux.md` 8.2절이다. 모델(`hbs_assist`)의 표면은 `hbs_assist.md`의 「꾸러미 UXR-W3N」이다.
 - **그대로인 것.** 조각별 수락과 거절, 위험 조각의 [이 변경 확인], 「모두 수락」이 위험과 수락할 수 없는 조각을 빼는 것, 낡은 새 파일, 수락이 사람의 누름과 키뿐인 것.
 
 ### 선택
@@ -106,3 +106,13 @@ AI의 가져오기(`import_test`)는 파일을 쓰지 않고, 변환한 `.hbt`�
 
 - `src/tests.rs`: 열면 첫 행이 골라지고 [수락]이 켜짐, 가운데 행에 답하면 다음 행이, 마지막 행에 답하면 앞 행이 골라짐, 다음 턴의 제안이 더해져도 선택이 그대로, 한 파일의 조각 셋이 줄 범위로 갈리는 목록 행과 표시의 낱말·`외 <n>`, [원문 줄로 가기]의 동작과 꺼진 이유, [모두 거절]이 물음 전에는 아무것도 버리지 않고 수를 말함, 수가 바뀐 뒤의 확인이 버리지 않음.
 - 잡을 변이: 답한 뒤 선택을 지움, 목록 행에서 줄 범위를 뺌, 물음 없이 모두 거절, 선택이 옮겨 갈 때 포커스를 가져감.
+
+## 꾸러미 UXR-W3N: 구현 (계약 변경 UXR-C4, ADR 0072의 묶음 N)
+
+위 「계약 변경 UXR-C4」를 구현했다. 요구는 ACC-7.48이다.
+
+- **선택**(`ReviewPanel::follow_review`, `chosen_after`). 패널이 보이는 검토(`shown`)를 쥐고, 모델의 `ReviewChanged`마다 다음 검토에서 고를 행을 정한다: 고른 행의 정체(`ReviewSnapshot::entry_key`: 조각 행은 첨부 id, 조각 번호, 그 조각의 첫 바꿈이 기준에서 차지하는 바이트. 새 파일은 카드 번호)가 새 목록에 있으면 그 행, 없으면 같은 자리(그 자리에 온 다음 행), 끝이었으면 앞 행이다. 고른 행이 없었으면 첫 행이고 목록이 비면 선택이 없다. 목록의 `select`는 포커스를 옮기지 않는다. 상세는 고른 행의 것뿐이다(앞의 `selected.or(Some(0))`를 없앴다).
+- **목록 줄.** 조각 행은 파일 아이콘, 줄어드는 파일 이름(`TruncatedLabel`, 툴팁은 줄 전체), 줄어들지 않는 `· <줄 범위>`(비교가 배경에서 지어진 뒤. 꼴은 `place_text`, 조각 머리와 같다), 오른쪽 끝의 첫 표시(`first_mark`: 첫 표시의 아이콘과 낱말, 다른 종류의 표시가 더 있으면 `외 <n>` / `and <n> more`. `낡음`은 `Refresh`, 그 밖은 `Warning`)다. 같은 종류의 표시는 한 번 센다. 창 없는 시험의 선택자는 `review-row-mark:<아이콘 파일>:<낱말>`과 줄 범위의 `text:· <줄 범위>`다. 새 파일의 행은 그대로다.
+- **원문 줄로 가기.** 조각 머리의 단추 [원문 줄로 가기](`GO_TO_SOURCE`, 포커스 차례는 단추의 일곱째)와 팔레트의 `검토: 원문 줄로 가기`(`hbstudio.review.go_to_source`, 조립)가 `ReviewPanel::go_to_source`를 부르고 `ReviewAction::GoToSource { file, line }`(`ReviewSnapshot::source_line`)을 낸다. 꺼진 이유(`source_refusal`): 고른 조각 없음 `검토 조각을 고르세요`, 새 파일 `새 파일의 제안에는 원문이 없음`, 비교하지 못한 파일의 행 `비교하지 못한 파일`(계약이 적지 않은 셋째 이유. 그 행에는 조각이 없다).
+- **모두 거절의 물음.** [모두 거절]과 `review.reject_all`(이제 `확인이 뒤따름`, `REVIEW_KEYS`)이 `ReviewPanel::ask_reject_all`로 `ReviewPrompt { id, spec }`를 낸다(id는 `hbstudio.review.reject_all.<n>`, 선택지 0 [취소], 1 [모두 거절], 처음 포커스와 취소는 0. 글은 `reject_all_question`). 조립이 셸의 물음으로 보이고 답을 `ReviewPanel::answer_reject_all(id, choice)`로 돌려준다. 1이고 지금 검토의 수(`ReviewSnapshot::counts`)가 물은 수와 같으면 `ReviewAction::RejectAll { basis }`를, 다르면 `ReviewAction::Notice(물은 뒤에 검토가 바뀌어 아무것도 버리지 않음)`을 낸다. 조각 하나의 [거절]은 묻지 않고 패널이 모델에 바로 준다(앞과 같다).
+- 시험: `src/tests/uxr_w3n.rs`. `the_first_fragment_is_chosen_and_an_answer_chooses_the_next`(열면 첫 행과 [수락], 가운데에 답하면 다음 행, 끝이면 앞 행, 포커스가 [거절]에 그대로, 다른 파일의 제안이 앞에 더해져도 같은 조각), `the_list_lines_name_their_lines_and_their_first_mark`(한 파일의 조각 셋의 줄 범위, `관측 약화 외 1`), `go_to_source_names_the_documents_first_changed_line`(바꾸는 첫 줄, 넣기만 하는 조각은 앞 줄, 새 파일과 고른 것 없음의 이유), `reject_all_asks_with_the_counts_before_anything_is_discarded`(키가 물음을 열고 그 전에는 버리지 않음, [취소], 물은 뒤 바뀐 검토, 확인, 정책), `the_question_counts_fragments_and_new_files_in_each_language`. 첫 시험 `risk_needs_…`의 끝은 키가 곧바로 버리지 않음을 본다.
