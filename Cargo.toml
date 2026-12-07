@@ -140,11 +140,13 @@ todo = "deny"
 # Artifact policy (design chapter 12, "disk budget"; reasons in tools/README.md).
 # Line tables keep panic locations and backtraces readable for workspace crates; dependencies
 # carry no debug info. Incremental compilation is off so that ad-hoc and gate builds share one
-# set of artifacts and the incremental caches do not grow target/. Optimization levels are
-# unchanged, so tests behave as before. The test profile inherits all of this from dev.
+# set of artifacts and the incremental caches do not grow target/. Dependencies are built at
+# opt-level 1 (package GATE-TEST): the drawing and layout of the gpui tests run in them. Workspace
+# crates keep opt-level 0. The test profile inherits all of this from dev.
 [profile.dev]
 debug = "line-tables-only"
 incremental = false
 
 [profile.dev.package."*"]
 debug = false
+opt-level = 1

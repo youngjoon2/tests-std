@@ -29,6 +29,7 @@ use hbs_wire::device::{
 use hbs_wire::{Known, RawJson};
 use std::ffi::OsString;
 use std::fs;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -162,6 +163,17 @@ pub fn supervised(name: &str) -> bool {
 /// The simulator host under test.
 pub fn program() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_hbs-sim"))
+}
+
+/// Runs `action`, which must panic, and returns its panic message.
+pub fn panic_message(action: impl FnOnce()) -> String {
+    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(action)) else {
+        panic!("the action was expected to panic");
+    };
+    match payload.downcast::<String>() {
+        Ok(text) => *text,
+        Err(_) => panic!("the panic's payload is not a String"),
+    }
 }
 
 /// The worker's working folder: its case folder, removed by the supervisor when the case

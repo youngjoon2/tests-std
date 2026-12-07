@@ -524,17 +524,18 @@ impl Unread {
 ```
 
 1. 띄우기와 소유는 `run_bounded`(4절)와 같다: 장벽을 지난 작업자 안에서만, `.exe`로 끝나는 절대 경로만, 멈춘 채 짓고 프로그램만의 Job에 넣은 뒤 깨운다. 감독 바깥의 부름, 프로그램의 꼴, 띄우기 실패의 panic도 같다(문구의 함수 이름은 `start_unread_stdout`).
-2. stdout은 프로그램이 끝날 때까지 읽지 않는다. 파이프가 차면 프로그램의 stdout 쓰기가 기다린다(읽기를 멈춘 제어 쪽). stdin은 `finish`까지 열려 있고 EOF를 짓지 않는다.
+2. stdout은 프로그램의 트리가 끝날 때까지 읽지 않는다. 파이프가 차면 프로그램의 stdout 쓰기가 기다린다(읽기를 멈춘 제어 쪽). stdin은 `finish`까지 열려 있고 EOF를 짓지 않는다.
 3. `write(bytes)`: 입력 조각을 줄에 세운다. 따로 된 스레드가 차례대로 쓴다. 조각 1 MiB, 대기 16개이며 넘으면 실패다(`Started::write`, 15절과 같다). 시험의 쓰기가 막히지 않는다.
 4. `stderr_line()`: 프로그램의 다음 stderr 줄(LF로 끝난 원시 바이트, LF 포함)을 기다린다(사건). stderr가 끝나면(그것을 쥔 프로세스가 모두 닫으면) `None`이다. 마지막 LF 뒤의 바이트는 줄로 돌려주지 않고 `finish`의 stderr에만 있다. 1 MiB를 넘는 줄, 읽지 못한 stderr, 사례 한도가 먼저 온 것은 트리를 거둔 뒤의 panic이다(`the case limit passed before the next stderr line`).
-5. `finish()`: 입력을 연 채 프로그램(뿌리)이 사례 한도 안에 끝나기를 기다린다. 그때부터 stdout을 읽기 시작하고, 입력을 닫고, 남은 트리를 거두기 한도 안에 거둔다(남겨 둔 프로세스는 실패가 아니다). 그다음 출력이 닫히고 입력 쓰기가 끝나야 한다(4절의 7, 프로그램이 입력을 닫은 것은 실패가 아니다). 돌려주는 `Bounded`는 뿌리의 종료 코드, stdout의 바이트 전부, stderr의 바이트 전부(이미 돌려준 줄 포함)다. 어긋나면 `the case limit passed before the program exited`나 4절의 문구로 panic한다.
+5. `finish()`: 입력을 연 채 프로그램(뿌리)이 사례 한도 안에 끝나기를 기다린다. 그다음 남은 트리를 거두기 한도 안에 거둔다(남겨 둔 프로세스는 실패가 아니다). 입력을 닫고 stdout을 읽기 시작하는 것은 트리를 거둔 뒤다: 사례 한도에 닿은 프로그램은 막혀 있던 곳(찬 stdout에 쓰기, stdin 읽기)에서 그대로 끝나고 더 말하지 않는다(꾸러미 GATE-TEST. 앞에는 stdout을 읽기 시작한 다음에 거두어, 그 틈에 막힌 쓰기가 풀린 프로그램이 더 말할 수 있었다). 트리를 거둔 뒤에 panic하는 3과 4의 실패도 같은 차례다. 그다음 출력이 닫히고 입력 쓰기가 끝나야 한다(4절의 7, 프로그램이 입력을 닫은 것은 실패가 아니다). 돌려주는 `Bounded`는 뿌리의 종료 코드, stdout의 바이트 전부, stderr의 바이트 전부(이미 돌려준 줄 포함)다. 어긋나면 `the case limit passed before the program exited`나 4절의 문구로 panic한다.
 6. 핸들을 `finish` 없이 놓으면 Job이 트리를 끝낸다(kill-on-close).
 
 쓰는 곳: `hbs_cli`의 `tests/control`(`an_unread_control_pipe_cannot_block_the_run_safety_worker`). 시험(`tests/cases/unread.rs`):
 - `stderr_lines_pace_the_input_and_finish_returns_every_byte_and_the_code`: 입력 조각과 stderr 줄의 차례, stderr의 끝의 `None`, 마지막 LF 뒤의 바이트, `finish`의 stderr 전부, 끝난 뒤에 읽은 stdout, 종료 코드.
 - `a_program_whose_stdout_is_full_does_not_end_its_write_while_it_runs`: 파이프보다 큰 stdout 쓰기 한 번 뒤에 스스로 끝나는 프로그램은 끝나지 않고, 사례 한도(5 s)가 그 기다림을 끝낸다. stdout을 도중에 읽으면 쓰기가 끝나 프로그램이 스스로 끝나므로 실패한다. stdout이 막힌 동안에도 stderr 줄은 온다.
+- `src/unread.rs`의 `a_program_past_its_case_limit_is_still_held_when_it_is_reaped`(꾸러미 GATE-TEST): 찬 stdout과 stdin을 기다리는 프로그램에게 사례 한도 뒤, 거두기 바로 앞에서 더 말할 틈(1 s)을 준다. 거두기 전에 stdout을 읽거나 입력을 닫으면 프로그램이 그 틈에 말해 실패한다. 틈의 길이로 단언하지 않는다: 붙잡힌 프로그램은 틈이 길어도 말하지 않는다.
 - `the_case_limit_ends_a_stderr_wait_and_an_exit_wait_after_reaping_the_tree`, `outside_a_worker_it_refuses_to_start_anything`.
-- 문 닫힌 시험: `talking_program`, `filling_program`. 바깥 프로그램이나 실제 포트를 쓰는 표면이 아니다. 생성물은 작업자의 target 사례 폴더뿐이다.
+- 문 닫힌 시험: `talking_program`, `filling_program`, `src/unread.rs`의 `held_program`. 바깥 프로그램이나 실제 포트를 쓰는 표면이 아니다. 생성물은 작업자의 target 사례 폴더뿐이다.
 
 run_closed_stdout(program, argv, cwd, stdin, Limits)(꾸러미 BB3-FIX-FN)는 run_bounded와 같은 감독·배타 Job·사례/거두기 상한을 사용하고, 프로그램에 입력을 한 바이트도 쓰기 전에 stdout 파이프의 읽는 쪽을 닫는다. 그 뒤에 프로그램이 stdout에 쓰는 것은 모두 실패한다(읽는 쪽이 사라진 제어 쪽). 입력에 답해서만 쓰는 프로그램(엔진 모드)은 모든 쓰기가 실패하고, 읽기 전에 쓰는 프로그램은 닫기와 경합할 수 있다. stdin은 run_bounded처럼 쓰고 닫고, stderr는 수집하며, 돌려주는 stdout은 비어 있다. 쓰는 곳: hbs_cli의 tests/bb3_fn(엔진의 마지막 답을 쓰지 못함). 시험: tests/cases/run_bounded.rs의 a_closed_stdout_fails_the_programs_first_write(대역 hbs-peer가 받은 줄을 일지에 남기고 답을 쓰지 못해 EXIT_IO로 끝난다).
 
