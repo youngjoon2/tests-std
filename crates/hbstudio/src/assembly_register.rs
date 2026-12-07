@@ -483,25 +483,14 @@ pub(super) fn registry(
             move |window, cx| {
                 let appearance = explorer_parts.appearance(window, cx);
                 let view = create_explorer(explorer_services, appearance, 0, window, cx);
-                // The rows' actions and their judgment (package UXR-TEST, `ux.md` 2.1.3 「행의
-                // 동작과 문맥 메뉴」): the reasons of every direct start that are not a row's scope.
-                let judge_parts = Rc::clone(&explorer_parts);
-                let judge_context = explorer_context.clone();
-                let judge: hbs_view_explorer::StartJudge = Rc::new(move |cx| {
-                    super::direct::judge_given(&judge_context, &judge_parts, cx)
-                        .err()
-                        .map(|refusal| {
-                            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-                                .map(|lang| refusal.reason_in(lang).into())
-                        })
-                });
+                // The rows' actions (package UXR-TEST, `ux.md` 2.1.3 「행의 동작과 문맥 메뉴」);
+                // their judgment is a value the assembly gives (`give_row_judgments`).
                 view.update(cx, |view, cx| {
                     view.bind_context(&explorer_context, cx);
                     if let Some(analysis) = explorer_analysis {
                         view.bind_documents(explorer_documents, analysis, cx);
                     }
                     view.enable_row_actions(cx);
-                    view.set_start_judge(judge, cx);
                 });
                 *explorer_parts.explorer.borrow_mut() = Some(view.clone());
                 view
@@ -1220,6 +1209,9 @@ pub(super) fn availability(
     if let Some(available) = super::rerun_failed::availability(id, models, fixed, parts, cx) {
         return available;
     }
+    if let Some(available) = super::walk::availability(id, fixed, parts, cx) {
+        return available;
+    }
     if let Some(available) = super::nav::availability(id, context, models, fixed, parts, cx) {
         return available;
     }
@@ -1236,6 +1228,11 @@ pub(super) fn availability(
         .iter()
         .any(|(command, _)| *command == id)
     {
+        // `Shift+F5` with no run in progress closes the open record walk (contract change
+        // UXR-C4, `ux.md` 7.2): it reads the record only, so it needs no engine.
+        if id == hbs_shell::RUN_STOP && super::stage5::closes_walk(models, parts, cx) {
+            return Availability::Available;
+        }
         let st = models.station.read(cx).snapshot();
         if !models.station.read(cx).can_attempt_launch()
             && let Err(reason) = &st.engine

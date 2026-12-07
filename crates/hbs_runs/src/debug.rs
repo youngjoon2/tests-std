@@ -66,6 +66,24 @@ impl RecordedWalk {
     pub fn points(&self) -> &[RecordedPoint] {
         &self.points
     }
+    /// The index among [`Self::points`] of the point of the record's event `number` (package
+    /// UXR-W3K: a verdict row's verdict event is where `여기서 기록 걷기` opens the walk); `None`
+    /// when no point is that event's (an event the walk does not stop at, or none of this record).
+    /// The points are in the record's order, so the search halves.
+    pub fn index_of_event(&self, number: u64) -> Option<usize> {
+        self.points
+            .binary_search_by_key(&number, |point| point.number)
+            .ok()
+    }
+    /// The index of the first point at the line `step` that is no boundary (package UXR-W3K: a
+    /// row without its verdict event, such as a test's row, opens the walk where its line
+    /// begins); `None` when no point is at that line. The step is compared whole, with its
+    /// iterations: a line of a loop is that iteration's.
+    pub fn index_at_step(&self, step: &StepRef) -> Option<usize> {
+        self.points.iter().position(|point| {
+            point.place != RecordedPlace::Boundary && point.step.as_ref() == Some(step)
+        })
+    }
 }
 
 /// Built while the background reader folds the record once. Consecutive points

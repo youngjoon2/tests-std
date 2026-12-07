@@ -31,7 +31,7 @@ use hbs_workspace::{
     ProjectState, TestKey,
 };
 
-use crate::marks::{RowAction, RowTarget, StartJudge, StartReason, TestMarks, pick};
+use crate::marks::{RowAction, RowTarget, StartReason, TestMarks, pick};
 
 use crate::rows::{
     ExpandedSet, ExplorerRow, ExplorerRowKind, TagFilter, issue_row, last_segment, visible_rows,
@@ -181,14 +181,13 @@ pub struct ExplorerView {
     tree_drawn: bool,
     /// The last verdicts of the test rows the assembly gave (package UXR-TEST).
     marks: Option<Arc<TestMarks>>,
-    /// Why the rows' direct start cannot start now; `None` while it can (package UXR-TEST).
+    /// Why the rows' direct start cannot start now; `None` while it can (package UXR-TEST). The
+    /// assembly's judgment as it last gave it ([`ExplorerView::set_start_reason`]): the view asks
+    /// nobody for it, not while it draws nor when a row's action is used (package UXR-W3K).
     start_reason: StartReason,
     /// Whether the assembly runs the rows' actions: then the test rows carry the buttons and
     /// the rows have a context menu ([`ExplorerView::enable_row_actions`]).
     actions: bool,
-    /// The assembly's judgment of the rows' direct start, asked when a row's action or menu is
-    /// used and at each frame for the buttons ([`ExplorerView::set_start_judge`]).
-    start_judge: Option<StartJudge>,
     _subscriptions: [Subscription; 4],
     _row_subscriptions: [Subscription; 2],
 }
@@ -337,7 +336,6 @@ impl ExplorerView {
             marks: None,
             start_reason: None,
             actions: false,
-            start_judge: None,
             _subscriptions: subscriptions,
             _row_subscriptions: row_subscriptions,
         };
@@ -477,25 +475,12 @@ impl ExplorerView {
         self.give_row_buttons(cx);
     }
 
-    /// Gives the judgment of the rows' direct start (`ux.md` 7 「직행 시작」: the reasons that are
-    /// not of a row's scope, the same as every entry's): the view asks it when a row's action or
-    /// menu is used, and at each frame for the rows' buttons. It must be cheap.
-    pub fn set_start_judge(&mut self, judge: StartJudge, cx: &mut Context<Self>) {
-        self.start_judge = Some(judge);
-        self.refresh_start_reason(cx);
-    }
-
-    /// Asks the judgment given, when there is one, and gives the buttons its answer.
-    fn refresh_start_reason(&mut self, cx: &mut Context<Self>) {
-        if let Some(judge) = self.start_judge.clone() {
-            let reason = judge(cx);
-            self.set_start_reason(reason, cx);
-        }
-    }
-
     /// Why the rows' direct start cannot start now, both languages, or `None` while it can
     /// (`ux.md` 7 「직행 시작」: every entry is off with the same reason). The buttons and the menu
-    /// items say it.
+    /// items say it. The assembly gives it again each time something its judgment reads changed,
+    /// outside any drawing (package UXR-W3K, as the run panel's head since UXR-FIN2): the view
+    /// never asks for it, so a frame drawn while the run panel or the workspace is in its own
+    /// update reads nothing of them.
     pub fn set_start_reason(&mut self, reason: StartReason, cx: &mut Context<Self>) {
         if self.start_reason != reason {
             self.start_reason = reason;
@@ -594,7 +579,6 @@ impl ExplorerView {
     /// Runs `action` of the row whose tree id is `id` as its button or its menu item does: off
     /// with its reason does nothing (the button and the item cannot be pressed then).
     pub fn row_action(&mut self, id: &str, action: RowAction, cx: &mut Context<Self>) {
-        self.refresh_start_reason(cx);
         let Some(target) = self.row_target(id) else {
             return;
         };
@@ -691,7 +675,6 @@ impl ExplorerView {
         if !self.actions {
             return;
         }
-        self.refresh_start_reason(cx);
         let Some(row) = self.shown.source.explorer_row(id).cloned() else {
             return;
         };
@@ -706,7 +689,6 @@ impl ExplorerView {
 
     /// Runs the entry `index` of the context menu of the row whose tree id is `id`.
     fn menu_chosen(&mut self, id: &str, index: usize, cx: &mut Context<Self>) {
-        self.refresh_start_reason(cx);
         let Some(row) = self.shown.source.explorer_row(id).cloned() else {
             return;
         };
@@ -726,12 +708,7 @@ impl ExplorerView {
 
     /// The labels of the context menu of the row whose tree id is `id`, with the reason of each
     /// item that is off, in the window's language: what the menu opened there lists.
-    pub fn menu_labels(
-        &mut self,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) -> Vec<(SharedString, Option<SharedString>)> {
-        self.refresh_start_reason(cx);
+    pub fn menu_labels(&self, id: &str) -> Vec<(SharedString, Option<SharedString>)> {
         let Some(row) = self.shown.source.explorer_row(id) else {
             return Vec::new();
         };
@@ -750,7 +727,7 @@ impl ExplorerView {
     /// row whose tree id is `id`, as a press on it does: an item that is off does nothing.
     pub fn choose_menu_item(&mut self, id: &str, label: &str, cx: &mut Context<Self>) -> bool {
         let Some(index) = self
-            .menu_labels(id, cx)
+            .menu_labels(id)
             .iter()
             .position(|(item, _)| item.as_ref() == label)
         else {
@@ -1344,19 +1321,10 @@ impl ExplorerView {
 impl Render for ExplorerView {
     /// The filter field on top, the state line under it when there is one, and the tree in
     /// the rest of the height (49.7 item 3). Reads what the view holds; builds nothing.
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
-        // The rows' buttons say the direct start's reason of the moment (package UXR-TEST): a
-        // change is given to the tree after this frame.
-        if let Some(judge) = self.start_judge.clone() {
-            let reason = judge(cx);
-            if reason != self.start_reason {
-                self.start_reason = reason;
-                cx.defer_in(window, |view, _, cx| view.give_row_buttons(cx));
-            }
-        }
         self.tree_drawn =
             draws_tree(&self.state) && (!self.folders || self.root_open || !self.tags.is_empty());
         let project = shown_snapshot(&self.state)

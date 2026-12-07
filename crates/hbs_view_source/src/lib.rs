@@ -29,7 +29,7 @@ pub mod fixtures;
 
 use hbs_ui::editor::LineBreak;
 
-pub use marker::{MarkerAction, MarkerJudge, MarkerJudgment, RunMarkerAction};
+pub use marker::{MarkerAction, MarkerJudgment, MarkerJudgments, RunMarkerAction};
 pub use notice::{
     CompletionUnavailable, ConvertAgainFailure, ERROR_UNKNOWN_DOCUMENT, NOTICE_TARGET_GONE,
     SourceNotice, SourceViewError, SourceViewEvent,

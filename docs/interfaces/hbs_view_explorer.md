@@ -425,7 +425,7 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 
 - **마지막 판정.** 탐색은 기록을 읽지 않는다. 조립이 판정을 배경에서 짓고 `ExplorerView::set_test_marks(Option<Arc<TestMarks>>)`로 준다. `TestMarks`는 (프로젝트 뿌리에서의 파일 경로, 테스트 제목)마다의 `TestMark`(아이콘, 색 토큰, 두 언어의 글과 툴팁, 결과로 가기의 기록 폴더), 이름이 없는 테스트의 `otherwise`(`기록 없음`, `찾는 중`, `쓸 수 없음(이유)`), 테스트 파일마다의 가장 새 기록 `files`, `결과로 가기`가 꺼지는 이유 `no_record`(고정 어휘 `기록 없음`)를 싣는다. 행을 지을 때(배경) `ExplorerSource::with_marks`가 테스트 행마다 `TreeRowStatus`(키트 트리의 행 끝 상태)를 만들고, 원천은 그것을 찾아 답한다(render는 짓지 않는다). 표지가 바뀌면 행을 다시 짓는다(`Inputs`에 든다).
 - **행의 동작.** `ExplorerView::enable_row_actions`가 켜면(조립이 한 번 부른다) 테스트 행과 테스트 파일 행은 포인터가 올라갔거나 고른 행의 끝에 [실행]과 [디버그] 아이콘 단추(`Icon::Run`, `Icon::StepInto`)를 보이고(`TreeSource::row_buttons`, `Tree::set_row_buttons`), 모든 행에 문맥 메뉴가 있다(`Tree::allow_menu`: 오른쪽 단추, `Shift+F10`, 메뉴 키). 동작은 사건 `ExplorerEvent::RowAction { action: RowAction, target: RowTarget }`이다(`Run`, `Debug`, `GoToResults`). 탐색은 아무것도 시작하지 않는다.
-- **꺼진 이유.** 조립이 `set_start_judge(StartJudge)`로 직행 시작의 판단(범위와 상관없는 이유: 진행 중인 실행, DUT 프로필, 대상)을 준다. 탐색은 행의 동작과 메뉴를 쓸 때와 프레임마다 묻고, 단추와 메뉴 항목을 같은 이유로 끈다(`쓸 수 없음(이유)`). `결과로 가기`는 그 행의 표지에 기록이 없으면 `쓸 수 없음(기록 없음)`이다. 꺼진 것은 눌러도 사건을 내지 않는다.
+- **꺼진 이유.** 조립이 직행 시작의 판단(범위와 상관없는 이유: 진행 중인 실행, DUT 프로필, 대상)을 준다. 단추와 메뉴 항목을 같은 이유로 끈다(`쓸 수 없음(이유)`). 뒤에 바뀜(꾸러미 UXR-W3K, 끝의 절): 판단은 조립이 `set_start_reason`으로 주는 값이고 탐색은 묻지 않는다(전에는 `set_start_judge(StartJudge)`의 클로저를 행의 동작·메뉴를 쓸 때와 프레임마다 불렀다). `결과로 가기`는 그 행의 표지에 기록이 없으면 `쓸 수 없음(기록 없음)`이다. 꺼진 것은 눌러도 사건을 내지 않는다.
 - **문맥 메뉴의 항목**(`ux.md` 2.1.3 [출발점]): 폴더·구역 `펼치기`/`접기`, 파일 `열기`, 테스트 파일 `열기`·`실행`·`디버그`·`결과로 가기`, 테스트 `테스트로 가기`·`실행`·`디버그`·`결과로 가기`, 그룹 `선언으로 가기`, DUT 프로필·링크 `열기`. `열기`·`테스트로 가기`·`선언으로 가기`·`펼치기`는 행의 활성과 같은 길이다(메뉴에만 있는 동작이 없다).
 - **고른 행.** `ExplorerView::selected_target(cx) -> Option<RowTarget>`: 고른 행이 테스트 행이나 테스트 파일 행이면 그 파일(뿌리와 이은 경로), 테스트의 `TestKey`와 제목. 조립의 직행 시작이 포커스가 탐색에 있을 때 범위로 쓴다(`ux.md` 7 「직행 시작」의 범위).
 - 시험을 위한 표면: `row_id(index)`, `select_row(id)`, `row_extras(cx)`(행 끝의 상태 글과 단추), `row_menu(cx)`, `menu_labels(id, cx)`, `choose_menu_item(id, label, cx)`, `row_action(id, action, cx)`.
@@ -460,3 +460,10 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - **글**(계약 정리 UXR-C3이 남긴 넷, `ux.md` 4.9 「패널의 글」). 줄 행의 줄 번호 영어는 `Line {n}`(13.3절의 꼴, 전에는 `Ln {n}`), 한국어는 `{n}줄` 그대로. 머리와 파일 행의 일치한 줄의 수는 한국어 `줄 {n}개`(전에는 `{n}줄`: 줄 번호와 같은 꼴이었다), 영어 `Lines: {n}` 그대로. 머리 아래의 `찾지 않은 테스트 파일 {n}개: 상한을 넘음`의 영어는 `Test files not searched: {n}, past the limit`(전에는 `{n} test files not searched…`, 1에서 복수). 빈 상태의 안내는 해요체 `찾은 것 없음 · 칸에 적고 Enter를 누르거나, 편집기의 이름에서 쓰는 곳을 찾으세요`.
 - **고른 행.** 트리의 고름(`TreeEvent::Selected`)은 지금처럼 아무것도 열지 않고 보기의 관찰자에게 알린다(`cx.notify`): 포커스가 탐색에 있는 동안 고른 행이 직행 시작의 범위라서, 조립이 실행 패널 머리의 판단을 다시 짓는다(`hbstudio.md`의 「꾸러미 UXR-FIN2」).
 - 시험: `hbs_cli`의 `tests/language_sources/grammar.rs`(수 앞의 명사, `1 test files`를 이제 잡는다), 조립의 `tests/uxr_fin2`.
+
+## 꾸러미 UXR-W3K: 행의 판단은 값이다 (UXR-FIN2의 요청 3)
+
+- **재진입 패닉.** 앞의 `StartJudge`(조립의 클로저)와 `set_start_judge`는 없다. 탐색은 그릴 때(프레임마다)와 행의 동작·메뉴를 쓸 때 그 클로저를 불렀고, 그 클로저는 실행 패널(`RunPanel::start_reason`)과 작업공간 문맥을 읽었다. 그 모델이 고쳐지는 동안 탐색이 그려지면 UXR-FIN2가 실행 패널 머리에서 고친 것과 같은 「cannot read … while it is already being updated」 패닉이 난다.
+- **값.** 행의 직행 시작이 꺼진 까닭은 조립이 준 값 `StartReason`(`Option<[SharedString; 2]>`, 영어와 한국어)이다. 조립이 그 판단이 읽는 것이 바뀔 때마다 그리기 밖에서 `set_start_reason(reason, cx)`로 다시 준다(`hbstudio.md`의 「꾸러미 UXR-W3K」). 같은 값이면 아무것도 바뀌지 않는다. 탐색은 그릴 때도, 행의 단추·메뉴를 쓸 때도 아무에게 묻지 않는다. 조립은 시작하기 전에 다시 판단한다(지금 그대로).
+- `menu_labels(&self, id)`는 읽기다(전에는 판단을 다시 묻느라 `&mut self`와 `cx`를 받았다).
+- 시험: 조립의 `tests/uxr_w3k`(실행 패널과 작업공간 문맥이 고쳐지는 동안 연 창에서 탐색이 그려지고, DUT 프로필을 고르면 행의 메뉴가 다음 판단을 말한다).

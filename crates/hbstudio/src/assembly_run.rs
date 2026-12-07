@@ -35,6 +35,8 @@ pub(super) struct Runtime {
     pub(super) monitor_roles: Option<super::stage5::KnownRoles>,
     /// What the explorer's last verdicts were judged from (package UXR-TEST).
     pub(super) marks: super::marks::MarksState,
+    /// The open record walk's following in the source (package UXR-W3K).
+    pub(super) walk: super::walk::WalkFollow,
 }
 impl Assembly {
     pub(super) fn register_run_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
@@ -100,7 +102,9 @@ impl Assembly {
         }
         // The plan replay of the run panel (FX-REPLAY): its place is revealed and marked in the
         // document's views. A move of the results view's record walk ends the replay: the
-        // position is the record's then, as it is a run's once a run starts.
+        // position is the record's then, as it is a run's once a run starts. Since contract
+        // change UXR-C4 an open walk ends it (the two are never open together) and the walk's
+        // line follows in the source (package UXR-W3K).
         if let Some(panel) = self.run_panel() {
             subs.push(
                 cx.subscribe(&panel, |this, _, _: &hbs_view_run::ReplayChanged, cx| {
@@ -119,9 +123,14 @@ impl Assembly {
                     _ => false,
                 };
                 this.runtime.walked = now;
-                if moved && let Some(panel) = this.run_panel() {
+                let open = results.read(cx).walk_open();
+                if (moved || open)
+                    && let Some(panel) = this.run_panel()
+                    && panel.read(cx).replay().is_some()
+                {
                     panel.update(cx, |panel, cx| panel.end_replay(cx));
                 }
+                this.follow_walk(cx);
             }));
         }
         // [결과 보기] of a finished run brings the results panel forward (FX-RES, FR-UXB-33);
@@ -338,6 +347,15 @@ impl Assembly {
             self.open_run_settings(context.active_tab.as_ref(), window, cx);
             return;
         }
+        // With no run in progress, `Shift+F5` closes the open record walk (contract change
+        // UXR-C4, `ux.md` 7.2). The walk and a plan replay are never open together.
+        if id == hbs_shell::RUN_STOP
+            && super::stage5::closes_walk(&self.models, &self.parts, cx)
+            && let Some(results) = self.results_view()
+        {
+            results.update(cx, |view, cx| view.close_walk(cx));
+            return;
+        }
         let Some(panel) = self.run_panel() else {
             return;
         };
@@ -504,6 +522,14 @@ impl Assembly {
         }
         let previous = self.runtime.last_phase.replace(observed);
         self.refresh_choices(cx);
+        // The start of a run closes the open record walk (contract change UXR-C4, `ux.md` 7.2):
+        // the keys walk the run.
+        if previous.is_none_or(|(id, _)| id != current.id)
+            && current.phase != Phase::Ended
+            && let Some(results) = self.results_view()
+        {
+            results.update(cx, |view, cx| view.close_walk(cx));
+        }
         if previous.is_none_or(|(id, _)| id != current.id) {
             if self.runtime.dialog.is_some() {
                 self.runtime.reveal_after_close = true;

@@ -995,11 +995,11 @@ impl Models {
 
 - **키의 차례**(`assembly_stage5.rs`의 `walker`, 지시의 판단 3). 디버그 명령 다섯(F5 계속, F6 일시 정지, F10, F11, Shift+F11)이 걷는 것은 이 차례로 정한다. 팔레트의 가용성과 키·명령의 동작이 같은 차례다.
   1. 진행 중인 실행(현재 실행이 끝나지 않음): 그 실행의 디버그 조작(전과 같다, 계약 54의 실행 중 표). 결과 패널에 포커스가 있어도 실행이 먼저다.
-  2. 결과 패널에 포커스가 있으면 그 기록 걷기(전과 같다: 위치가 없거나 기록 끝이면 `쓸 수 없음(진행할 기록 위치 없음)`).
+  2. 결과 패널에 포커스가 있으면 그 기록 걷기(전과 같다: 위치가 없거나 기록 끝이면 `쓸 수 없음(진행할 기록 위치 없음)`). 뒤에 바뀜(꾸러미 UXR-W3K): 열린 기록 걷기도 포커스와 상관없이 여기다. 결과 패널의 조작이 걷기를 연다(끝의 「꾸러미 UXR-W3K」).
   3. 패널이 계획 재생을 지니면 그 재생(재생 표의 칸: 켜짐, 또는 재생의 이유 `계획 끝`, `낡음`, `진행 중인 실행 없음` 따위).
   4. 활성 탭이 `.hbt` 문서이면 그 문서의 새 계획 재생. 첫 키는 재생을 열고 첫 자리에 세운다(그 키의 조작은 하지 않는다). 일시 정지는 재생에 할 일이 없어 이 경우 켜지지 않는다.
   5. 그 밖은 지금처럼 `쓸 수 없음(현재 디버그 위치에서 할 수 없는 동작)`이다.
-  - 정지(Shift+F5, `shell.run.stop`)는 실행 패널의 정지다: 진행 중인 실행이 없고 재생이 있으면 재생의 Stop이다(계약 58).
+  - 정지(Shift+F5, `shell.run.stop`)는 실행 패널의 정지다: 진행 중인 실행이 없고 재생이 있으면 재생의 Stop이다(계약 58). 뒤에 바뀜(꾸러미 UXR-W3K): 진행 중인 실행이 없고 기록 걷기가 열려 있으면 걷기를 닫는다.
 - **재생 열기**(`open_plan_replay`). 엔진을 띄우지 않는다. 계획은 작업공간이 그 문서에 이미 지은 분석의 계획이다(문제 패널과 다이어그램이 쓰는 것). 열지 못하면 `계획 재생: 쓸 수 없음(<이유>)` / `Plan replay: Unavailable (<reason>)` 알림이다.
   - 분석이 아직 없으면 `찾는 중`, 실행 입력이 없으면 실행 설정과 같은 이유(`run_inputs_reason`: 저장 안 된 파일, DUT 프로필 없음 따위), 분석이 지금 것이 아니면 `문서 또는 분석 판이 바뀜`, 계획이 없거나 실행할 수 없으면 `실행 가능한 계획 없음`, 앞의 열기가 아직 진행 중이면 `계획 재생을 여는 중`이다.
   - 고르는 테스트는 그 문서의 디버그 범위다(`Documents::debug_scope`, 실행 설정이 마지막에 고른 것. 없으면 파일 전체). gutter와 중단점 목록이 같은 범위로 중단점을 푼다.
@@ -1464,7 +1464,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **준비 중의 이유.** 직행 시작, 실행 설정, 다시 실행, AI 조작의 시작이 준비되는 동안(진행 중인 실행 없음) 시작 입구, 팔레트의 시작 명령(`디버그: 디버그 시작`, `실행: 디버그 없이 실행`, `shell.run.start` 같은 것), AI 조작의 시작 응답은 `실행 시작을 준비하는 중` / `Preparing to start the run`이다(`hbs_view_run.md`의 「꾸러미 UXR-RUN2」). 손 기준 `fixtures/s10/control/unavailable.operate`의 장면은 사람의 실행이 도는 동안이라 `다른 실행이 진행 중임`이 그대로 맞다: 그 파일은 바꾸지 않았다. 준비 중의 응답은 `tests/aic_p/lines.txt`의 손 줄 `c-start-preparing`·`r-start-preparing`이고 시험은 `aic_p::runs::a_start_being_prepared_says_so_on_the_panel_the_palette_and_to_the_agent`다.
 - **벤치 다시 실행 확인의 줄.** `실행: 실패한 것만 다시 실행`이 말한 줄을 실행 패널에 넘기고(`rerun_failed(names, line)`), 벤치 다시 실행 확인 창(`confirm_bench_rerun`)이 그 줄과 다시 돌릴 테스트의 이름을 한 줄씩 보인다(`BenchRunSelection::Tests`, `BenchRunRequest::rerun_line`. 전에는 이름을 쉼표로 이은 `테스트 a, b`였다). 창의 [시작]과 무장·연결의 요건, 처음 포커스 [취소]는 그대로다.
 - **판정의 아이콘과 검증 수준**(`assembly_marks.rs`, `ux.md` 3 「탐색의 테스트 행의 마지막 판정」). `낡음`인 판정은 아이콘 `Refresh`(색은 판정의 것), 저장된 바이트와 견주지 못한 판정은 `Warning`과 경고 토큰이다. 벤치 실행의 판정 툴팁 끝에 벤치 역할마다 `{역할} · {능력} · {검증 수준}`(`선언됨`, `자기 시뮬레이션과 일치`), 능력을 보고하지 않은 벤치 역할은 `{역할} · 검증 수준 알 수 없음`이 붙는다(`LastRecord::roles`). 시뮬레이션의 판정에는 없다.
-- **표지의 툴팁.** 원문 뷰가 위젯에 준다(`hbs_view_source.md`의 「꾸러미 UXR-RUN2」): 조립의 표지 판단(`set_marker_judge`)의 이유가 그대로 툴팁의 이유다.
+- **표지의 툴팁.** 원문 뷰가 위젯에 준다(`hbs_view_source.md`의 「꾸러미 UXR-RUN2」): 조립의 표지 판단(`set_marker_judge`. 꾸러미 UXR-W3K부터 값 `set_marker_judgments`)의 이유가 그대로 툴팁의 이유다.
 
 ## 꾸러미 UXR-NAV: 탐색 (계약 변경 UXR-C2, ADR 0071의 결정 3·묶음 C, `ux.md` 4.9)
 
@@ -1494,15 +1494,31 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 ## 꾸러미 UXR-FIN: 언어의 후속과 물결 2의 경미 후속
 
 - **빠른 수정 `선언된 이름에서 고르기…`.** 원문 뷰의 `ChooseDeclaredName`을 받아 그 이름의 첫 바이트에서 `Analysis::declaration`을 묻고, 답이 후보 있는 `Unknown`이면 선언으로 가기의 후보 목록과 같은 줄(선언의 차례, 검색 칸 빔, 머리 `알 수 없음 · {이름}`)을 고르기 목록 `hbstudio.finder.declared_fix`로 띄운다. 사람이 고른 이름으로 `SourceView::replace_declared_name`을 부른다. 후보가 없으면 알림 `선언된 이름에서 고르기…: 쓸 수 없음(고를 선언된 이름 없음)`이다.
-- **실행 표지의 툴팁.** 원문 탭마다 작업공간의 고름(`WorkspaceContext`)과 실행 패널을 지켜보다 바뀌면 `SourceView::refresh_marker_tooltip`을 부른다(검토 UXR-RUN2 F2).
+- **실행 표지의 툴팁.** 원문 탭마다 작업공간의 고름(`WorkspaceContext`)과 실행 패널을 지켜보다 바뀌면 `SourceView::refresh_marker_tooltip`을 부른다(검토 UXR-RUN2 F2). 뒤에 바뀜(꾸러미 UXR-W3K): 판단이 값이 되어 그 관찰은 없어졌다. 바뀐 판단을 주는 `set_marker_judgments`가 열린 툴팁을 다시 묻는다.
 - **탐색 판정의 `찾는 중`.** 저장된 바이트를 아직 견주지 못한 판정의 아이콘은 `Search`, 색은 흐린 글이다(`ux.md` 3절 표). 읽지 못한 바이트는 그대로 `Warning`이다.
 - **표지 붙은 시스템의 글.** 디스크와 견주지 못한 알림(`파일을 견주지 못함: {경로}: 운영체제 원문: …`)도 표지 붙은 꼴이다.
 - **시험.** `uxr_nav::the_quick_fix_of_an_unresolved_call_lets_the_person_choose_a_declared_name`, `uxr_nav::a_press_on_the_caret_item_goes_to_a_line`, `key_g1::rerun::a_bench_rerun_of_the_failed_tests_shows_its_line_and_names`(검토 UXR-RUN2 F1: 조립을 거친 벤치 다시 실행 확인 창의 줄과 이름), `assembly_marks`의 `a_verdict_is_current_stale_or_not_compared_with_its_phase_word`(`찾는 중`의 `Search`).
 
 ## 꾸러미 UXR-FIN2: 물결 2의 남은 코드
 
-- **실행 패널 머리의 판단(재진입 패닉).** 조립은 머리의 [실행]·[디버그]의 판단을 값으로 준다(`Assembly::give_start_reasons`, `assembly_direct.rs`): `실행: 디버그 없이 실행`과 `디버그: 디버그 시작`의 `Shell::command_refusals`를 두 언어의 `쓸 수 없음(이유)`로 지어 `RunPanel::set_start_reasons`에 준다. 그 판단이 읽는 것이 바뀔 때마다 다시 준다: 셸(활성 탭, 포커스가 있는 패널. 포커스가 영역에 들어오면 셸이 알린다), 작업공간 문맥, 문서, 실행 패널, 실행 모델, 스테이션, 탐색(고른 행이 바뀌면 탐색이 알린다). 전에는 머리가 그릴 때 조립의 클로저가 셸을 읽었고, 셸이 고쳐지는 동안 그려지면 패닉했다. 같은 꼴(그릴 때 조립의 클로저로 셸을 읽음)은 다른 패널에 없다: 탐색 행의 판단(`StartJudge`)과 실행 표지의 판단(`marker_judge`)은 셸이 아니라 실행 패널과 모델을 읽는다.
+- **실행 패널 머리의 판단(재진입 패닉).** 조립은 머리의 [실행]·[디버그]의 판단을 값으로 준다(`Assembly::give_start_reasons`, `assembly_direct.rs`): `실행: 디버그 없이 실행`과 `디버그: 디버그 시작`의 `Shell::command_refusals`를 두 언어의 `쓸 수 없음(이유)`로 지어 `RunPanel::set_start_reasons`에 준다. 그 판단이 읽는 것이 바뀔 때마다 다시 준다: 셸(활성 탭, 포커스가 있는 패널. 포커스가 영역에 들어오면 셸이 알린다), 작업공간 문맥, 문서, 실행 패널, 실행 모델, 스테이션, 탐색(고른 행이 바뀌면 탐색이 알린다). 전에는 머리가 그릴 때 조립의 클로저가 셸을 읽었고, 셸이 고쳐지는 동안 그려지면 패닉했다. 같은 꼴(그릴 때 조립의 클로저로 셸을 읽음)은 다른 패널에 없다: 탐색 행의 판단(`StartJudge`)과 실행 표지의 판단(`marker_judge`)은 셸이 아니라 실행 패널과 모델을 읽는다. 뒤에 바뀜(꾸러미 UXR-W3K): 그 둘도 값이 되었다(아래 「꾸러미 UXR-W3K」).
 - **탭 명령.** `hbs_shell::TAB_COMMANDS` 셋을 작업대 명령 뒤에 등록한다(`assembly_work.rs`의 `TAB_COMMANDS`, 가용성 `hbs_shell::tab_availability`, 실행 `Shell::run_tab_command`, 그 뒤의 거부는 `{제목}: {셸의 글}` 알림). `DECLARED_LATER`, `NOT_YET`과 fixture `NOT_YET_REGISTERED`는 없어졌다: Help 키 목록에 `아직 없음`이 없다. 다른 탭 닫기의 `모두 저장`은 셸의 `SaveRequested { then_close: false }`를 지금의 저장 길로 받고 보고한다(`hbs_shell.md`의 「꾸러미 UXR-FIN2」).
 - **실패한 것만 다시 실행의 프로필 여럿**(계약 변경 UXR-C2의 [요구], `ux.md` 7). 마지막 실행이 DUT 프로필 여럿의 묶음이면 판단(`judge`)이 묶음의 끝난 실행마다 그 기록에서 다시 돌릴 것을 찾는다(`Rerun::Profiles`): 다시 돌릴 것이 없는 프로필은 빠지고 돌지 않는다. 어느 프로필의 기록이 없거나 끝나지 않았거나 이름이 다른 테스트도 고르면 그 이유로 꺼진다. 모두 없으면 `다시 돌릴 테스트 없음`. 프로필은 그 실행의 것이라 [마지막 실행 다시]의 프로필 비교를 하지 않고, 대상은 본다: 벤치면 `쓸 수 없음(벤치 실행은 DUT 프로필 하나로 돈다)`, 없으면 `쓸 수 없음(대상을 고르지 않음)`. 돌 때 프로필마다 알림 `{프로필 파일 이름} · 다시 돌릴 테스트 {n}개 · …`을 내고 `RunPanel::rerun_failed_series`로 한 묶음을 시작한다. 이름 붙은 한계 「프로필 여럿의 실행」의 꺼진 이유(`여러 DUT 프로필의 실행은 여기서 다시 돌리지 않음`)는 없어졌다. 프로필 하나의 실행은 지금과 같다(벤치는 벤치 다시 실행 확인). `실행 묶음의 항목이 테스트를 고름`의 영어는 다른 이유처럼 소문자로 시작한다(`a run suite's entries select its tests`).
 - **글.** 줄로 가기의 자리 문구 영어 `Line {n}, column {c} · Lines: {m}`(전에는 `Ln {n}, Col {c} · …`), 빈 문구의 요청은 해요체 `줄 번호, 또는 줄:칸을 적으세요`. 테스트로 가기에서 태그를 읽지 못한 테스트는 탐색과 같은 `태그를 읽지 못함` / `Could not read tags`(전에는 `태그 알 수 없음` / `tags unknown`). 알림 목록과 알림 항목의 `버린 알림 {d}건`의 영어는 1에서 단수다(`1 discarded notice`).
 - 시험: `tests/uxr_fin2`(`the_run_head_draws_while_the_shell_is_in_its_update`: 셸의 고침 안에서 연 창이 머리를 그림. 고치기 전 코드로는 그 패닉이 났다, `the_tab_keys_run_and_save_all_writes_before_it_closes`, `engine::the_failed_tests_of_several_profiles_run_again_each_with_its_profile`, `engine::a_direct_start_whose_bench_or_inputs_moved_ends_with_no_request`), `tests/key_g1/catalog.rs`(모든 정책 행이 등록된 명령).
+
+## 꾸러미 UXR-W3K: 열고 닫는 기록 걷기, 행과 표지의 판단은 값 (계약 변경 UXR-C4, ADR 0072의 묶음 K)
+
+화면의 규칙은 `ux.md` 7.2절 「기록 걷기」, 요구는 ACC-7.45다. 결과 보기 쪽은 `hbs_view_results.md`의 「꾸러미 UXR-W3K」다.
+
+- **걸을 것의 차례**(`assembly_stage5.rs`의 `walker`). 진행 중인 실행 → 열린 기록 걷기(포커스가 어디에 있든) 또는 결과 패널에 포커스가 있을 때의 기록(그 조작이 걷기를 연다) → 실행·디버그 패널의 계획 재생 → 없음(`쓸 수 없음(현재 디버그 위치에서 할 수 없는 동작)`). 앞에는 둘째가 "결과 패널에 포커스가 있을 때"뿐이어서, 원문으로 포커스를 옮기면 다음 키가 다른 것을 걸었다(리뷰 U7). F5의 동작(`start_or_continue`)도 같은 차례로 계속과 디버그 시작을 가른다.
+- **닫기.** `Shift+F5`(`shell.run.stop`)는 진행 중인 실행이 없고 걷기가 열려 있으면 걷기를 닫는다(`stage5::closes_walk`): 가용성은 엔진과 상관없이 켜지고 명령은 `ResultsView::close_walk`다. 실행이 있으면 지금처럼 실행의 정지다. 새 실행이 보이면(`runs_event`, 다른 실행 id, 끝나지 않은 단계) 걷기를 닫는다. 계획 재생이 열리면(`plan_replay_changed`의 자리가 있음) 걷기를 닫는다. 다른 기록을 고르거나 그 기록을 지우면 결과 보기가 스스로 닫는다.
+- **재생을 끝냄.** 결과 보기의 관찰(`register_run_events`)이 걷기가 열려 있거나 같은 기록에서 움직이면 패널의 재생을 끝낸다(`end_replay`). 걷기와 재생은 함께 열려 있지 않다.
+- **원문이 따라온다**(`assembly_walk.rs`). 결과 보기가 바뀔 때마다 `follow_walk`가 `walk_target`을 읽는다. 새 자리(`moves`가 다름)면 그 기록 줄의 파일을 연다(`Documents::open`. 열린 문서면 그 문서). 문서가 오면 실행이 읽은 바이트와 지금 문서의 글을 배경에서 줄 비교한다(`hbs_text::compare_lines`, 결과 행의 연결과 같은 비교). 비교하는 동안 문서가 바뀌었으면 다시 비교한다.
+  - `같음`이나 `옮겨짐`: 그 탭을 원문 보기로 앞으로 내고(`try_show_document(…, Start, true)`) 그 전의 포커스를 되돌려 둔다(포커스는 옮기지 않는다). 그 줄이 공유 선택이 된다(걷기 자신의 태그. 원문은 포커스 없이 캐럿을 옮겨 따라온다). 원문 뷰에 자리 `기록 · {n}줄`(옮겨졌으면 `기록 · {n}줄 · 옮겨짐`, `n`은 지금 문서의 줄 번호)과 그 줄을 준다(`set_plan_position`: gutter의 실행 중 위치 표식, 상태 표시줄의 문서 묶음의 글). 결과 보기의 위치 줄에 `옮겨짐`을 준다.
+  - `사라짐`, 기록에 그 줄이 없음, 비교 한도, 파일을 열지 못함, 기록이 파일을 정하지 못함: 원문은 움직이지 않고 표식과 글이 없으며 결과 보기의 위치 줄이 그 낱말이나 `쓸 수 없음(이유)`를 말한다. 닮은 줄로 가지 않는다.
+  - 표식이 선 문서가 고쳐지거나 다시 읽히면 같은 비교를 그 자리에서 다시 한다(앞으로 내거나 캐럿을 옮기지 않음): 글의 줄 번호와 `옮겨짐`이 지금 문서를 따르고, 그 줄이 없어지면 표식이 없어지고 `사라짐`이 된다.
+  - 자리는 원문 뷰만 받는다. 단계 카드와 다이어그램은 계획 재생의 자리만 받는다(계약이 원문을 적는다). 원문 뷰의 자리 칸은 하나이고 재생의 자리가 먼저다(`give_source_places`): 둘이 함께 서지 않는다.
+- **`결과: 여기서 기록 걷기`**(`hbstudio.results.walk_from_here`, 자유, `hbs_keymap.md` 12.6). 결과 보기의 고른 행의 줄에서 걷기를 연다(`ResultsView::walk_from_selected`). 가용성은 `walk_from_reason`의 이유다. 거절은 `<명령 제목>: 쓸 수 없음(<이유>)` 알림이다. 포커스는 그대로다. 기록 행의 문맥 메뉴에도 같은 항목이 있다(결과 보기의 것). 등록 차례는 UXR-FIN2의 탭 명령 다음이다. 팔레트의 명령 수는 하나 늘었다.
+- **행과 표지의 판단은 값이다**(UXR-FIN2의 요청 3, `assembly_direct.rs`의 `give_row_judgments`). 탐색 행의 직행 시작 판단과 원문 뷰마다의 실행 표지 판단(`MarkerJudgments`: 시작의 이유, `기록 없음`, 탐색의 표지가 기록을 지닌 테스트)을 그리기 밖에서 짓고 `ExplorerView::set_start_reason`, `SourceView::set_marker_judgments`로 준다. `give_start_reasons`(실행 패널 머리의 판단)를 부르는 모든 관찰(셸, 작업공간 문맥, 문서, 실행 패널, 실행 모델, 스테이션, 탐색)에서, 탐색의 표지를 새로 준 뒤에, 원문 뷰를 만들 때 준다. 전에는 탐색이 그릴 때와 표지 툴팁을 물을 때 조립의 클로저(`StartJudge`, `marker_judge`)가 실행 패널과 작업공간 문맥을 읽었다: 그 모델이 고쳐지는 동안 그려지면 UXR-FIN2와 같은 재진입 패닉이 난다.
+- 시험: `tests/uxr_w3k/mod.rs`. `the_open_walk_keeps_the_keys_and_the_row_and_the_source_follow`(ACC-7.45: 결과의 F11이 걷기를 열고 열지 않았던 파일을 열며 포커스가 그대로, 편집기로 옮긴 뒤 F10이 재생을 열지 않고 그 기록을 걷고, 걸음마다 행과 `기록 · {n}줄`, `사라짐`의 걸음은 원문과 캐럿이 그대로이고 위치 줄이 말하며, 옮겨진 줄은 `기록 · 13줄 · 옮겨짐`, `Shift+F5`가 닫고 그 뒤 F10의 알림, 팔레트의 `여기서 기록 걷기`, 재생이 걷기를 닫고 걷기가 재생을 끝냄, 진행 중인 실행이 걷기를 닫고 키를 가져감), `the_explorer_and_the_markers_draw_while_the_run_panel_is_in_its_update`(실행 패널과 작업공간 문맥을 고치는 중에 연 창에서 탐색이 그려지고 표지의 툴팁이 답하며, DUT 프로필을 고르면 둘이 다음 판단을 말함). 손 기록은 `hbs_runs::fixtures::MIXED_RECORD`에 손으로 셈한 다이제스트의 입력 사본을 붙인 것이다.

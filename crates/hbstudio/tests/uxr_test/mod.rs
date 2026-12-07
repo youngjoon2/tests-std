@@ -268,13 +268,13 @@ fn the_rows_markers_and_cursor_open_the_settings_with_their_test_on_the_bench(
     // The context menu: the row's items; on the bench the row has no record, so `결과로 가기` is
     // off with `기록 없음` (the simulation's record is not the bench's). Shift+F10 opens it on
     // the selected row.
-    let labels: Vec<(String, Option<String>)> = h.cx.update(|cx| {
-        explorer.update(cx, |e, cx| {
-            e.menu_labels(&passes, cx)
-                .into_iter()
-                .map(|(label, off)| (label.to_string(), off.map(|o| o.to_string())))
-                .collect()
-        })
+    let labels: Vec<(String, Option<String>)> = h.cx.read(|cx| {
+        explorer
+            .read(cx)
+            .menu_labels(&passes)
+            .into_iter()
+            .map(|(label, off)| (label.to_string(), off.map(|o| o.to_string())))
+            .collect()
     });
     assert_eq!(
         labels,

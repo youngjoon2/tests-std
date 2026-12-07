@@ -114,3 +114,6 @@ mod uxr_nav;
 // Package UXR-FIN2: the run head drawn during the shell's update, the tab switcher, the rest of
 // wave 2.
 mod uxr_fin2;
+// Package UXR-W3K: the open record walk (ADR 0072 group K) and the explorer's and the run
+// markers' judgment as a value.
+mod uxr_w3k;

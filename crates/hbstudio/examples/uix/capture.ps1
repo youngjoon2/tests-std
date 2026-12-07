@@ -124,6 +124,15 @@ try {
         Write-SceneRecord $resultRuns '20260101T173100Z-00000002' 'fan.jsonl' 'fixtures\s2\demo\runs\demo_fan.run.jsonl' $fanInputs
         Write-SceneRecord $resultRuns '20260102T160500Z-00000003' 'stop.jsonl' 'crates\hbs_runs\src\fixtures\first-stop.run.jsonl' (@('fixtures\s7\stop\two.hbt') + $boardInputs)
     }
+    if ($Scene -contains 'uc08-results-walk') {
+        # The record walk's scene (package UXR-W3K): the rails record with its test file in the
+        # project, so that the walk's line follows in the source.
+        $walkParent = Join-Path $workspace 'results-walk'
+        [IO.Directory]::CreateDirectory($walkParent) | Out-Null
+        $walkProject = Join-Path $walkParent 'bench-demo'
+        Copy-Item -LiteralPath $project -Destination $walkProject -Recurse
+        Copy-Item -LiteralPath (Join-Path $root 'fixtures\s9\measurements\rails.hbt') -Destination (Join-Path $walkProject 'tests\rails.hbt')
+    }
     $count = 0
     foreach ($shot in $selected) {
         & $exe $id $shot.Scene $shot.Language $shot.Theme $shot.Zoom

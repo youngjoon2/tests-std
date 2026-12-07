@@ -182,7 +182,7 @@ pub struct SourceView {
     /// The run marker menu shown: its generation and the test of its line (package UXR-TEST).
     pub(crate) marker_menu: Option<(u64, hbs_workspace::TestKey)>,
     /// The assembly's judgment of the run markers' actions (package UXR-TEST).
-    pub(crate) marker_judge: Option<crate::marker::MarkerJudge>,
+    pub(crate) marker_judgments: Option<crate::marker::MarkerJudgments>,
     /// The status bar's view of the document's facts, made once ([`SourceView::status_facts`]).
     facts_view: Option<gpui::AnyView>,
     _events: Vec<Subscription>,
@@ -781,7 +781,7 @@ impl SourceView {
             language,
             context: None,
             marker_menu: None,
-            marker_judge: None,
+            marker_judgments: None,
             facts_view: None,
             _events: events,
         };

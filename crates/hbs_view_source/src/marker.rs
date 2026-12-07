@@ -7,7 +7,7 @@
 //! starts nothing: it tells the assembly ([`RunMarkerAction`]), which judges and starts as every
 //! direct start does. The items that cannot be used now are off with the assembly's reason.
 
-use std::rc::Rc;
+use std::{collections::HashSet, sync::Arc};
 
 use gpui::{App, Context, SharedString};
 use hbs_ui::editor::{ContextItem, RunMarkerPressed};
@@ -43,8 +43,32 @@ pub struct MarkerJudgment {
     pub results: Option<[SharedString; 2]>,
 }
 
-/// The judgment of the markers' actions for a test ([`SourceView::set_marker_judge`]).
-pub type MarkerJudge = Rc<dyn Fn(&TestKey, &App) -> MarkerJudgment>;
+/// The assembly's judgment of the markers' actions of the document's tests
+/// ([`SourceView::set_marker_judgments`]): a value judged outside any drawing and given again
+/// each time something it reads changed (package UXR-W3K, as the run panel's head since
+/// UXR-FIN2). The view asks nobody while it draws or while its tooltip's words are asked, so a
+/// frame drawn while the run panel or the workspace is in its own update reads nothing of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MarkerJudgments {
+    /// Why the direct start of any test of the document cannot start now (the reasons that are
+    /// not of its scope), English then Korean; `None` while it can.
+    pub start: Option<[SharedString; 2]>,
+    /// The words `결과로 가기` is off with for a test the explorer's marks hold no record of,
+    /// English then Korean (`기록 없음`).
+    pub no_record: [SharedString; 2],
+    /// The tests of the document whose last record the explorer's marks hold.
+    pub recorded: Arc<HashSet<TestKey>>,
+}
+
+impl MarkerJudgments {
+    /// The judgment of `test`'s actions.
+    pub fn of(&self, test: &TestKey) -> MarkerJudgment {
+        MarkerJudgment {
+            start: self.start.clone(),
+            results: (!self.recorded.contains(test)).then(|| self.no_record.clone()),
+        }
+    }
+}
 
 /// The items of a marker's menu, in their order.
 const ITEMS: [(MarkerAction, &str, &str); 3] = [
@@ -56,9 +80,19 @@ const ITEMS: [(MarkerAction, &str, &str); 3] = [
 impl SourceView {
     /// Gives the judgment of the run markers' actions (`ux.md` 4.8: off with the same reason as
     /// every entry of the direct start). Without one every action of the markers is available
-    /// to ask for; the assembly judges again before it starts anything.
-    pub fn set_marker_judge(&mut self, judge: MarkerJudge) {
-        self.marker_judge = Some(judge);
+    /// to ask for; the assembly judges again before it starts anything. A judgment that differs
+    /// from the one held asks the words of an open marker tooltip again (review UXR-RUN2 F2,
+    /// package UXR-FIN), after this update: the widget asks this view for them, which it cannot
+    /// read while it is updated (package UXR-W3K).
+    pub fn set_marker_judgments(&mut self, judgments: MarkerJudgments, cx: &mut Context<Self>) {
+        if self.marker_judgments.as_ref() == Some(&judgments) {
+            return;
+        }
+        self.marker_judgments = Some(judgments);
+        let editor = self.editor.downgrade();
+        cx.defer(move |cx| {
+            let _ = editor.update(cx, |editor, cx| editor.refresh_run_mark_tooltip(cx));
+        });
     }
 
     /// The test of the run marker at `row` in the text the widget holds now; `None` for a row
@@ -74,11 +108,11 @@ impl SourceView {
         self.editor.read(cx).run_marks().iter().copied().collect()
     }
 
-    /// The judgment of `test`'s actions now.
-    fn judged(&self, test: &TestKey, cx: &App) -> MarkerJudgment {
-        self.marker_judge
+    /// The judgment of `test`'s actions, as the assembly last gave it.
+    fn judged(&self, test: &TestKey) -> MarkerJudgment {
+        self.marker_judgments
             .as_ref()
-            .map(|judge| judge(test, cx))
+            .map(|judgments| judgments.of(test))
             .unwrap_or_default()
     }
 
@@ -95,20 +129,12 @@ impl SourceView {
             self.marker_menu(pressed.generation, pressed.row, test, cx);
             return;
         }
-        if self.judged(&test, cx).start.is_none() {
+        if self.judged(&test).start.is_none() {
             cx.emit(RunMarkerAction {
                 test,
                 action: MarkerAction::Run,
             });
         }
-    }
-
-    /// Asks the words of the open run marker tooltip again (review UXR-RUN2 F2, package
-    /// UXR-FIN): the host calls it when what the marker judgment reads changed, so that the
-    /// tooltip says the judgment of now.
-    pub fn refresh_marker_tooltip(&mut self, cx: &mut Context<Self>) {
-        self.editor
-            .update(cx, |editor, cx| editor.refresh_run_mark_tooltip(cx));
     }
 
     /// The words of the tooltip of the run marker of `row` in the window's language (package
@@ -119,7 +145,7 @@ impl SourceView {
         let language = self.appearance.read(cx).snapshot().language;
         let (english, korean) = (ITEMS[0].1, ITEMS[0].2);
         let name = language.label(english, korean);
-        Some(match self.judged(&test, cx).start {
+        Some(match self.judged(&test).start {
             None => name.into(),
             Some(reason) => {
                 let reason = &reason[usize::from(language == hbs_ui::UiLanguage::Korean)];
@@ -141,7 +167,7 @@ impl SourceView {
         cx: &App,
     ) -> Vec<(SharedString, Option<SharedString>)> {
         let language = self.appearance.read(cx).snapshot().language;
-        let judged = self.judged(test, cx);
+        let judged = self.judged(test);
         ITEMS
             .iter()
             .map(|(action, english, korean)| {
@@ -217,7 +243,7 @@ impl SourceView {
         let Some((action, _, _)) = ITEMS.get(index) else {
             return;
         };
-        let judged = self.judged(&test, cx);
+        let judged = self.judged(&test);
         let off = match action {
             MarkerAction::Run | MarkerAction::Debug => judged.start.is_some(),
             MarkerAction::GoToResults => judged.results.is_some(),

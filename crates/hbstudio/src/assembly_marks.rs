@@ -69,6 +69,8 @@ impl Assembly {
         let generation = state.generation;
         let Some(snapshot) = snapshot else {
             explorer.update(cx, |view, cx| view.set_test_marks(None, cx));
+            // The run markers' `결과로 가기` reads the marks (package UXR-W3K).
+            self.give_row_judgments(cx);
             return;
         };
         let history = runs.history.clone();
@@ -89,6 +91,7 @@ impl Assembly {
                     explorer.update(cx, |view, cx| {
                         view.set_test_marks(Some(Arc::new(marks)), cx)
                     });
+                    this.give_row_judgments(cx);
                 }
             })
             .ok();

@@ -22,7 +22,7 @@ mod source;
 mod strings;
 mod view;
 
-pub use marks::{RowAction, RowTarget, StartJudge, StartReason, TestMark, TestMarks};
+pub use marks::{RowAction, RowTarget, StartReason, TestMark, TestMarks};
 pub use rows::{
     ExpandedSet, ExplorerRow, ExplorerRowKind, Section, TagFilter, script_rows, visible_rows,
 };

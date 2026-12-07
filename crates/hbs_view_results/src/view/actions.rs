@@ -9,9 +9,11 @@ use hbs_ui::UiPhrase;
 /// No record is selected: there is nothing to delete or walk.
 pub(super) const NO_RECORD: UiPhrase = UiPhrase::new("no record selected", "고른 기록 없음");
 /// The selected record has no position to walk from (no record walk was read).
-const NO_POSITION: UiPhrase = UiPhrase::new("no record position selected", "고른 기록 위치 없음");
+pub(super) const NO_POSITION: UiPhrase =
+    UiPhrase::new("no record position selected", "고른 기록 위치 없음");
 /// A walk step is being worked out off the foreground.
-const MOVING: UiPhrase = UiPhrase::new("locating record position", "기록 위치를 찾는 중");
+pub(super) const MOVING: UiPhrase =
+    UiPhrase::new("locating record position", "기록 위치를 찾는 중");
 /// The walk stands at the record's end.
 const AT_END: UiPhrase = UiPhrase::new("end of record", "기록 끝");
 /// The walk stands at the record's start (FX-RES).
@@ -24,7 +26,7 @@ const NO_SOURCE_LINE: UiPhrase = UiPhrase::new(
 /// A deletion's confirmation is being made or is open.
 const CONFIRMING: UiPhrase = UiPhrase::new("awaiting deletion confirmation", "삭제 확인 중");
 /// The chosen record's rows are still being made (a message, ux 3).
-const SEARCHING: UiPhrase = UiPhrase::new("searching", "찾는 중");
+pub(super) const SEARCHING: UiPhrase = UiPhrase::new("searching", "찾는 중");
 /// An export of a record is under way (FX-RES).
 const EXPORTING: UiPhrase = UiPhrase::new("exporting a record", "기록을 내보내는 중");
 
@@ -249,6 +251,51 @@ impl ResultsView {
             return;
         };
         if let Err(error) = self.perform(action, cx) {
+            self.notice(|lang| error.text_in(lang), cx);
+        }
+    }
+}
+
+/// The words of `여기서 기록 걷기` (contract change UXR-C4, `ux.md` 7.2, glossary 9).
+pub(crate) const WALK_FROM_HERE: UiPhrase =
+    UiPhrase::new("Walk the record from here", "여기서 기록 걷기");
+
+impl ResultsView {
+    /// The labels of a record row's context menu in the window's language, with the reason of
+    /// each item that is off now (package UXR-W3K, `ux.md` 7.2 「판정 행에서 연다」): `여기서 기록
+    /// 걷기`, off with why the selected row cannot open the walk.
+    pub fn row_menu_labels(&self) -> Vec<(gpui::SharedString, Option<gpui::SharedString>)> {
+        let lang = self.language;
+        let off = self.walk_from_reason().map(|reason| {
+            let reason = reason.text(lang);
+            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into()
+        });
+        vec![(WALK_FROM_HERE.text(lang).into(), off)]
+    }
+
+    /// Opens the context menu of the record row a person asked it for (the tree selected it).
+    pub(super) fn open_row_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entries = self
+            .row_menu_labels()
+            .into_iter()
+            .map(|(label, off)| {
+                let entry = hbs_ui::menu::MenuEntry::new(label);
+                match off {
+                    Some(reason) => entry.clone().disabled(reason).unwrap_or(entry),
+                    None => entry,
+                }
+            })
+            .collect();
+        self.rows
+            .update(cx, |tree, cx| tree.open_menu(entries, window, cx));
+    }
+
+    /// The item `index` of a record row's menu: `여기서 기록 걷기` when it can now.
+    pub fn row_menu_chosen(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index != 0 {
+            return;
+        }
+        if let Err(error) = self.walk_from_selected(cx) {
             self.notice(|lang| error.text_in(lang), cx);
         }
     }

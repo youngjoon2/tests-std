@@ -95,6 +95,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 2
         // UXR-FIN2: the shell's tab switcher both ways and the close of the other tabs.
         + hbs_shell::TAB_COMMANDS.len()
+        // UXR-W3K: `결과: 여기서 기록 걷기` (`assembly_walk.rs`, not exported).
+        + 1
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

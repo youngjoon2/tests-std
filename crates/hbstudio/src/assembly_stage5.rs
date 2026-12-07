@@ -157,10 +157,11 @@ impl crate::notices::NoticeError for StageFailure {
     }
 }
 
-/// What the debug keys walk now (FX-REPLAY; judgment 3 of its brief): a run in progress, else
-/// the record the results panel walks while it has the focus, else the run panel's plan replay.
-/// A debug key opens no new plan replay (contract change UXR-C2, `ux.md` 7.1): only
-/// `디버그: 계획 재생` does.
+/// What the debug keys walk now (FX-REPLAY; judgment 3 of its brief; contract change UXR-C4,
+/// `ux.md` 7.1 and 7.2): a run in progress, else the open record walk wherever the focus is,
+/// else the run panel's plan replay. With the focus in the results panel a debug key walks its
+/// record too, which opens the walk (and ends a replay). A debug key opens no new plan replay
+/// (contract change UXR-C2, `ux.md` 7.1): only `디버그: 계획 재생` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Walker {
     Run,
@@ -170,8 +171,8 @@ enum Walker {
 }
 
 /// The command F5's action runs now (contract change UXR-C2, `ux.md` 7.1 「F5」): `디버그: 계속`
-/// while there is something to walk (a run in progress, the focused results panel's record, the
-/// run panel's plan replay), else `디버그: 디버그 시작`. A run in progress that is not halted is
+/// while there is something to walk (a run in progress, the open record walk or the focused
+/// results panel's record, the run panel's plan replay), else `디버그: 디버그 시작`. A run in progress that is not halted is
 /// walked: F5 then says Continue's reason and starts nothing.
 pub(super) fn start_or_continue(
     context: &CommandContext,
@@ -185,18 +186,37 @@ pub(super) fn start_or_continue(
     }
 }
 
-fn walker(context: &CommandContext, models: &Models, parts: &WindowParts, cx: &App) -> Walker {
-    let running = models
+/// Whether the results view's record walk is open (contract change UXR-C4).
+fn walk_is_open(parts: &WindowParts, cx: &App) -> bool {
+    parts
+        .results
+        .borrow()
+        .as_ref()
+        .is_some_and(|view| view.read(cx).walk_open())
+}
+
+/// Whether a run is in progress: its phase is not `Ended`.
+fn run_in_progress(models: &Models, cx: &App) -> bool {
+    models
         .runs
         .read(cx)
         .snapshot()
         .current
         .as_ref()
-        .is_some_and(|run| run.phase != hbs_runs::Phase::Ended);
-    if running {
+        .is_some_and(|run| run.phase != hbs_runs::Phase::Ended)
+}
+
+/// Whether `Shift+F5` closes the open record walk now (contract change UXR-C4, `ux.md` 7.2):
+/// the walk is open and no run is in progress, whose stop the key is then.
+pub(super) fn closes_walk(models: &Models, parts: &WindowParts, cx: &App) -> bool {
+    !run_in_progress(models, cx) && walk_is_open(parts, cx)
+}
+
+fn walker(context: &CommandContext, models: &Models, parts: &WindowParts, cx: &App) -> Walker {
+    if run_in_progress(models, cx) {
         return Walker::Run;
     }
-    if context.focused_panel.as_deref() == Some(crate::PANEL_RESULTS) {
+    if walk_is_open(parts, cx) || context.focused_panel.as_deref() == Some(crate::PANEL_RESULTS) {
         return Walker::Record;
     }
     if parts

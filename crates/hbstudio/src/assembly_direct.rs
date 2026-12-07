@@ -15,7 +15,6 @@
 //! Nothing is picked for the person: a single DUT profile is not chosen (PRD-6).
 
 use std::path::Path;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Focusable, Window};
@@ -333,6 +332,7 @@ impl Assembly {
     /// drawing (package UXR-FIN2: the head never asks the shell while it draws). Without the
     /// shell nothing is given: the head says `찾는 중`.
     pub(super) fn give_start_reasons(&mut self, cx: &mut Context<Self>) {
+        self.give_row_judgments(cx);
         let (Some(shell), Some(panel)) = (self.shell.clone(), self.run_panel()) else {
             return;
         };
@@ -619,15 +619,12 @@ impl Assembly {
     }
 }
 
-/// The record of the last verdict of the test `test` of the file `path` that the explorer's
-/// marks hold, with the test's title: what `결과로 가기` of a run marker selects.
-fn marked_record(
-    explorer: Option<&Entity<hbs_view_explorer::ExplorerView>>,
-    project: &hbs_workspace::ProjectState,
-    path: &Path,
-    test: &TestKey,
-    cx: &App,
-) -> Option<(Arc<Path>, Arc<str>)> {
+/// The tests of the test file `path` as the project's index holds them, with the file's path
+/// from the project root; `None` for a file the index holds no tests of.
+fn file_tests<'a>(
+    project: &'a hbs_workspace::ProjectState,
+    path: &'a Path,
+) -> Option<(&'a Path, &'a [hbs_workspace::TestEntry])> {
     let hbs_workspace::ProjectState::Ready(snapshot) = project else {
         return None;
     };
@@ -640,45 +637,91 @@ fn marked_record(
     else {
         return None;
     };
+    Some((relative, &tests[..]))
+}
+
+/// The record of the last verdict of the test `test` of the file `path` that the explorer's
+/// marks hold, with the test's title: what `결과로 가기` of a run marker selects.
+fn marked_record(
+    explorer: Option<&Entity<hbs_view_explorer::ExplorerView>>,
+    project: &hbs_workspace::ProjectState,
+    path: &Path,
+    test: &TestKey,
+    cx: &App,
+) -> Option<(Arc<Path>, Arc<str>)> {
+    let (relative, tests) = file_tests(project, path)?;
     let title = tests.iter().find(|t| t.key == *test)?.title.clone();
     let marks = explorer?.read(cx).test_marks()?.clone();
     let record = marks.mark(relative, &title).record.clone()?;
     Some((record, title))
 }
 
+/// The tests of the file `path` whose last verdict the explorer's marks hold a record of: the
+/// run markers whose `결과로 가기` is on.
+fn recorded_tests(
+    explorer: Option<&Entity<hbs_view_explorer::ExplorerView>>,
+    project: &hbs_workspace::ProjectState,
+    path: &Path,
+    cx: &App,
+) -> std::collections::HashSet<TestKey> {
+    let (Some((relative, tests)), Some(marks)) = (
+        file_tests(project, path),
+        explorer.and_then(|explorer| explorer.read(cx).test_marks().cloned()),
+    ) else {
+        return std::collections::HashSet::new();
+    };
+    tests
+        .iter()
+        .filter(|test| marks.mark(relative, &test.title).record.is_some())
+        .map(|test| test.key.clone())
+        .collect()
+}
+
 impl Assembly {
-    /// The judgment of the run markers' actions of the document `document` (package UXR-TEST,
-    /// `ux.md` 4.8): the direct start's reasons that are not its scope's, and `기록 없음` for a
-    /// test the explorer's marks hold no record of.
-    pub(super) fn marker_judge(&self, document: DocumentId) -> hbs_view_source::MarkerJudge {
-        let parts = Rc::clone(&self.parts);
-        let context = self.models.context.clone();
-        let documents = self.models.documents.clone();
-        let project = self.models.project.clone();
-        Rc::new(move |test, cx| {
-            let both = |refusal: Refusal| {
-                [UiLanguage::English, UiLanguage::Korean].map(|lang| refusal.reason_in(lang).into())
+    /// Gives the explorer's rows and every open source view's run markers the judgment of
+    /// their direct start (package UXR-TEST, `ux.md` 2.1.3 and 4.8): the reasons of every direct
+    /// start that are not a row's or a marker's scope, and for each marker's test whether the
+    /// explorer's marks hold a record for `결과로 가기` (else `기록 없음`). Called whenever
+    /// something the judgment reads changed and when a source view is made, outside any drawing
+    /// (package UXR-W3K): neither view asks for it while it draws, so a frame drawn while the run
+    /// panel or the workspace is in its own update reads nothing of them.
+    pub(super) fn give_row_judgments(&mut self, cx: &mut Context<Self>) {
+        let both = |refusal: Refusal| {
+            [UiLanguage::English, UiLanguage::Korean].map(|lang| refusal.reason_in(lang).into())
+        };
+        let start = judge_given(&self.models.context, &self.parts, cx)
+            .err()
+            .map(both);
+        let explorer = self.explorer();
+        if let Some(explorer) = &explorer {
+            explorer.update(cx, |view, cx| view.set_start_reason(start.clone(), cx));
+        }
+        let no_record = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+            hbs_schema::language::StatusWord::NoRecord
+                .text(crate::text::model_language(lang))
+                .into()
+        });
+        let project = self.models.project.read(cx).state();
+        let views: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|(id, open)| (*id, open.view.clone()))
+            .collect();
+        for (document, view) in views {
+            let recorded = self
+                .models
+                .documents
+                .read(cx)
+                .snapshot(document)
+                .map(|doc| recorded_tests(explorer.as_ref(), &project, &doc.path, cx))
+                .unwrap_or_default();
+            let judgments = hbs_view_source::MarkerJudgments {
+                start: start.clone(),
+                no_record: no_record.clone(),
+                recorded: Arc::new(recorded),
             };
-            let start = judge_given(&context, &parts, cx).err().map(both);
-            let record = documents.read(cx).snapshot(document).and_then(|doc| {
-                let explorer = parts.explorer.borrow().clone();
-                marked_record(
-                    explorer.as_ref(),
-                    &project.read(cx).state(),
-                    &doc.path,
-                    test,
-                    cx,
-                )
-            });
-            let results = record.is_none().then(|| {
-                [UiLanguage::English, UiLanguage::Korean].map(|lang| {
-                    hbs_schema::language::StatusWord::NoRecord
-                        .text(crate::text::model_language(lang))
-                        .into()
-                })
-            });
-            hbs_view_source::MarkerJudgment { start, results }
-        })
+            view.update(cx, |view, cx| view.set_marker_judgments(judgments, cx));
+        }
     }
 
     /// A run marker's action (package UXR-TEST, `ux.md` 4.8): the direct start of its test, or

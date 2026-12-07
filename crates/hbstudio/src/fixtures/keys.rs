@@ -1,7 +1,8 @@
 //! The hand copy of the key tables of contract change KEY-C (package KEY-G1; judgment J144 F5),
 //! written from `docs/interfaces/hbs_keymap.md` 12.2 (the command key policies), 12.3 (the
-//! default table outside the editor's tables) and 12.5 (contract change UXR-C2, package
-//! UXR-RUN), never from the code under test. The tests compare the assembly's catalog with it.
+//! default table outside the editor's tables), 12.5 (contract change UXR-C2, package UXR-RUN)
+//! and 12.6 (package UXR-W3K), never from the code under test. The tests compare the assembly's
+//! catalog with it.
 
 /// The commands of 12.2 and 12.5 by policy, in the order of their tables.
 pub const CONFIRMATION_FOLLOWS: [&str; 12] = [
@@ -29,8 +30,8 @@ pub const NO_KEY: [&str; 3] = [
 
 /// The commands of 12.2 whose policy is `free`, group by group (views and moves 32, zoom 3,
 /// record walks 11, files 18, scenario 1, conversation 2, breakpoint 1, editor 12, choosing 3,
-/// run 1, stop 1, debugger 6, bench 5, keys 3), then the eighteen of 12.5.
-pub const FREE: [&str; 118] = [
+/// run 1, stop 1, debugger 6, bench 5, keys 3), then the eighteen of 12.5 and the one of 12.6.
+pub const FREE: [&str; 119] = [
     "hbstudio.show.explorer",
     "hbstudio.show.outline",
     "hbstudio.show.command",
@@ -151,6 +152,8 @@ pub const FREE: [&str; 118] = [
     "hbstudio.tab.reopen_closed",
     "shell.tab.close_others",
     "hbstudio.file.reload",
+    // 12.6
+    "hbstudio.results.walk_from_here",
 ];
 
 /// The commands of 12.2 that show another action's key, with that action ("보이는 키").

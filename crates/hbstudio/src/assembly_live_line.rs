@@ -31,6 +31,12 @@ pub(super) struct LiveLine {
     plan_tag: Option<ViewTag>,
     /// The document whose views show the plan replay's place now.
     marked: Option<DocumentId>,
+    /// The plan replay's place as the source views hold it: its document, line and words.
+    plan_mark: Option<(DocumentId, Option<LineId>, LocalizedText)>,
+    /// The open record walk's place in the source (package UXR-W3K, `ux.md` 7.2): its document,
+    /// line and words `기록 · {n}줄`. The walk and a replay are never open together; the source
+    /// shows the replay's place before the walk's.
+    record_mark: Option<(DocumentId, LineId, LocalizedText)>,
 }
 impl LiveLine {
     pub(super) fn supersede(&mut self) {
@@ -45,6 +51,10 @@ impl LiveLine {
     }
     pub(super) fn current(&self, place: &Halt) -> bool {
         self.desired == Some(place.origin)
+    }
+    /// The document whose source shows the record walk's place now.
+    pub(super) fn record_marked(&self) -> Option<DocumentId> {
+        self.record_mark.as_ref().map(|(document, _, _)| *document)
     }
 }
 /// The words of the plan replay's place in a document's views: the position word `계획` with
@@ -218,6 +228,13 @@ impl Assembly {
             self.mark_plan(None, None, None, cx);
             return;
         };
+        // An open plan replay closes the record walk (contract change UXR-C4, `ux.md` 7.2): one
+        // key walks one thing.
+        if let Some(results) = self.results_view()
+            && results.read(cx).walk_open()
+        {
+            results.update(cx, |view, cx| view.close_walk(cx));
+        }
         let place = frame.step.clone().zip(frame.file.clone());
         match place.filter(|_| !frame.stale) {
             Some((step, path)) => {
@@ -273,7 +290,8 @@ impl Assembly {
     }
 
     /// Gives the plan replay's place to the views of every open document: `line` and `words` to
-    /// those of `document`, nothing to the others.
+    /// those of `document`, nothing to the others. A source without the replay's place shows the
+    /// record walk's when it has it ([`Assembly::give_source_places`]).
     fn mark_plan(
         &mut self,
         document: Option<DocumentId>,
@@ -282,31 +300,63 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         self.live_line.marked = document.filter(|_| words.is_some());
+        self.live_line.plan_mark = document.zip(words.clone()).map(|(d, w)| (d, line, w));
+        self.give_source_places(cx);
         let tabs: Vec<_> = self
             .tabs
             .iter()
-            .map(|(id, open)| {
-                (
-                    *id,
-                    open.view.clone(),
-                    open.steps.clone(),
-                    open.diagram.clone(),
-                )
-            })
+            .map(|(id, open)| (*id, open.steps.clone(), open.diagram.clone()))
             .collect();
-        for (id, source, steps, diagram) in tabs {
+        for (id, steps, diagram) in tabs {
             let (line, words) = if Some(id) == document {
                 (line, words.clone())
             } else {
                 (None, None)
             };
-            source.update(cx, |v, cx| v.set_plan_position(line, words.clone(), cx));
             if let Some(steps) = steps {
                 steps.update(cx, |v, cx| v.set_plan_position(line, words.clone(), cx));
             }
             if let Some(diagram) = diagram {
                 diagram.update(cx, |v, cx| v.set_plan_position(line, words, cx));
             }
+        }
+    }
+
+    /// Gives the record walk's place to the source views (package UXR-W3K, `ux.md` 7.2): `mark`
+    /// is its document, line and words, `None` when the walk shows no line. The step cards and
+    /// the diagram are not marked: the contract names the source.
+    pub(super) fn mark_record(
+        &mut self,
+        mark: Option<(DocumentId, LineId, LocalizedText)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.live_line.record_mark == mark {
+            return;
+        }
+        self.live_line.record_mark = mark;
+        self.give_source_places(cx);
+    }
+
+    /// The place each source view shows in its gutter and its words: the plan replay's in its
+    /// document, else the record walk's in its document, else none. The two are never open
+    /// together (contract change UXR-C4); a closing one gives its place up here.
+    fn give_source_places(&mut self, cx: &mut Context<Self>) {
+        let views: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|(id, open)| (*id, open.view.clone()))
+            .collect();
+        for (id, source) in views {
+            let (line, words) = match (&self.live_line.plan_mark, &self.live_line.record_mark) {
+                (Some((document, line, words)), _) if *document == id => {
+                    (*line, Some(words.clone()))
+                }
+                (_, Some((document, line, words))) if *document == id => {
+                    (Some(*line), Some(words.clone()))
+                }
+                _ => (None, None),
+            };
+            source.update(cx, |v, cx| v.set_plan_position(line, words, cx));
         }
     }
 }

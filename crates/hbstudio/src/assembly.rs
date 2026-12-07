@@ -62,6 +62,9 @@ mod stage5;
 mod tabs;
 #[path = "assembly_test_file.rs"]
 mod test_file;
+// The open record walk's following in the source (package UXR-W3K, `ux.md` 7.2).
+#[path = "assembly_walk.rs"]
+mod walk;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]
