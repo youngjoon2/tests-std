@@ -50,6 +50,10 @@ impl c::ManualRequest {
             return Err(bad("missing manual execution position"));
         }
         check_target(&self.target)?;
+        // UXR-C4: only a read has values to ask for.
+        if self.values.is_some() && self.kind == Known::Known(c::ManualKind::Invoke) {
+            return Err(WireError::WrongType { field: "values" });
+        }
         bounded(self.args.len())
     }
 }
@@ -80,7 +84,11 @@ impl Shape for c::ManualRequest {
             )?,
         );
         o.string("member", &self.member);
-        write_named(o, "args", &self.args)
+        write_named(o, "args", &self.args)?;
+        if let Some(values) = self.values {
+            o.bool("values", values);
+        }
+        Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         let at = match (f.opt("idle"), f.opt("halted")) {
@@ -110,13 +118,24 @@ impl Shape for c::ManualRequest {
             kind: known(f, "kind", c::ManualKind::parse)?,
             member: f.string("member")?,
             args: read_named(f, "args")?,
+            values: f.opt("values").map(|v| v.bool("values")).transpose()?,
         };
         result.check()?;
         Ok(result)
     }
 }
+impl c::ManualResult {
+    /// UXR-C4: values read are a completed read's. An answer of any other outcome has none.
+    fn check(&self) -> Result<(), WireError> {
+        if self.readings.is_some() && self.outcome != Known::Known(c::ManualCompletion::Done) {
+            return Err(WireError::WrongType { field: "readings" });
+        }
+        Ok(())
+    }
+}
 impl Shape for c::ManualResult {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        self.check()?;
         o.number("session", self.session);
         o.string("directory", &self.directory);
         o.number("number", self.number);
@@ -132,16 +151,27 @@ impl Shape for c::ManualResult {
         if let Some(detail) = &self.detail {
             o.object("detail", |o| detail.write(o))?;
         }
+        if let Some(readings) = &self.readings {
+            o.array("readings", |a| {
+                readings.iter().try_for_each(|r| a.object(|o| r.write(o)))
+            })?;
+        }
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
+        let result = Self {
             session: f.u64("session")?,
             directory: f.string("directory")?,
             number: f.u64("number")?,
             outcome: known(f, "outcome", c::ManualCompletion::parse)?,
             detail: optional(f, "detail")?,
-        })
+            readings: f
+                .opt("readings")
+                .map(|_| f.objects("readings", c::MonitorReading::read))
+                .transpose()?,
+        };
+        result.check()?;
+        Ok(result)
     }
 }
 impl Shape for hbs_schema::Detail {

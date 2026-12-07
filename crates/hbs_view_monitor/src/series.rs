@@ -50,7 +50,7 @@ impl Series {
         }
     }
 }
-fn known<T>(
+pub(crate) fn known<T>(
     lang: hbs_ui::UiLanguage,
     value: &Known<T>,
     word: impl FnOnce(&T) -> &'static str,
@@ -108,14 +108,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 entry.gap();
             }
             entry.last_batch = batch.sequence;
-            // The value, origin and source as the run panel's role readings say them (FU-RUN).
-            let words = hbs_station::monitor::reading_text_parts_in(
-                crate::schema_language(lang),
-                r,
-                levels
-                    .get(&group)
-                    .and_then(|info| info.verification.as_ref()),
-            );
+            let (place, words, value, label) = reading_parts(lang, r, levels.get(&group));
             let age = match &latest.clock {
                 Known::Known(clock) => r.age(*clock, latest.at),
                 _ => None,
@@ -128,46 +121,13 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 },
                 |n| format!("{} ns", n.0),
             );
-            let interval = r.interval.map_or_else(
-                || lang.label("Interval unknown", "구간 알 수 없음").into(),
-                |t| {
-                    format!(
-                        "{}..{} ns",
-                        t.earliest.map_or_else(
-                            || hbs_schema::language::StatusWord::Unknown
-                                .label_with(lang.labels())
-                                .into(),
-                            |n| n.0.to_string()
-                        ),
-                        t.latest.0
-                    )
-                },
-            );
             entry.label = hbs_ui::ui_format!(
                 lang,
-                "{}.{}.{} · {} · {} clock {} · Age {} (from {} clock {} ns)",
-                "{}.{}.{} · {} · {} 시계 {} · 나이 {} ({} 시계 {} ns 기준)",
-                r.role,
-                r.reading,
-                r.field,
-                words,
-                known(lang, &r.clock, |v| clock(lang, v)),
-                interval,
+                "{label} · Age {} (from {} clock {} ns)",
+                "{label} · 나이 {} ({} 시계 {} ns 기준)",
                 age,
                 known(lang, &latest.clock, |v| clock(lang, v)),
                 latest.at.0
-            );
-            let compact_interval = r.interval.map_or_else(
-                || lang.label("Interval unknown", "구간 알 수 없음").to_owned(),
-                |t| {
-                    format!(
-                        "{}..{}",
-                        t.earliest
-                            .map(|n| duration(n.0))
-                            .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into()),
-                        duration(t.latest.0)
-                    )
-                },
             );
             let compact_age = match latest.clock {
                 Known::Known(clock) => r.age(clock, latest.at).map(|n| duration(n.0)),
@@ -175,18 +135,11 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             }
             .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into());
             entry.cells = Some([
-                format!("{}.{}.{}", r.role, r.reading, r.field).into(),
-                match r.value.as_ref() {
-                    Some(V::Text(raw)) => format!("{raw:?}").into(),
-                    _ => words.value.into(),
-                },
+                place.into(),
+                value,
                 words.origin.into(),
                 words.source.into(),
-                format!(
-                    "{} · {compact_interval}",
-                    known(lang, &r.clock, |v| clock(lang, v))
-                )
-                .into(),
+                clock_interval(lang, r).into(),
                 compact_age.into(),
             ]);
             let provenance = (r.origin.clone(), r.source.clone(), r.clock.clone());
@@ -331,6 +284,71 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
     }
     out.extend(console);
     out
+}
+
+/// What every row of a value says, the monitor's and a manual read's (UXR-C4): the place
+/// `role.reading.field`, its words (value, origin, source: those of the run panel's role readings,
+/// FU-RUN), the value's cell (a text in quotes), and the whole line up to the exact clock and
+/// interval.
+pub(crate) fn reading_parts(
+    lang: hbs_ui::UiLanguage,
+    r: &MonitorReading,
+    info: Option<&ReadingInfo>,
+) -> (
+    String,
+    hbs_station::monitor::ReadingText,
+    gpui::SharedString,
+    String,
+) {
+    let words = hbs_station::monitor::reading_text_parts_in(
+        crate::schema_language(lang),
+        r,
+        info.and_then(|info| info.verification.as_ref()),
+    );
+    let place = format!("{}.{}.{}", r.role, r.reading, r.field);
+    let interval = r.interval.map_or_else(
+        || lang.label("Interval unknown", "구간 알 수 없음").into(),
+        |t| {
+            format!(
+                "{}..{} ns",
+                t.earliest.map_or_else(
+                    || hbs_schema::language::StatusWord::Unknown
+                        .label_with(lang.labels())
+                        .into(),
+                    |n| n.0.to_string()
+                ),
+                t.latest.0
+            )
+        },
+    );
+    let label = hbs_ui::ui_format!(
+        lang,
+        "{place} · {words} · {} clock {interval}",
+        "{place} · {words} · {} 시계 {interval}",
+        known(lang, &r.clock, |v| clock(lang, v))
+    );
+    let value = match r.value.as_ref() {
+        Some(V::Text(raw)) => format!("{raw:?}").into(),
+        _ => words.value.clone().into(),
+    };
+    (place, words, value, label)
+}
+
+/// The cell of a value's clock and interval.
+pub(crate) fn clock_interval(lang: hbs_ui::UiLanguage, r: &MonitorReading) -> String {
+    let interval = r.interval.map_or_else(
+        || lang.label("Interval unknown", "구간 알 수 없음").to_owned(),
+        |t| {
+            format!(
+                "{}..{}",
+                t.earliest
+                    .map(|n| duration(n.0))
+                    .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into()),
+                duration(t.latest.0)
+            )
+        },
+    );
+    format!("{} · {interval}", known(lang, &r.clock, |v| clock(lang, v)))
 }
 
 /// Largest exact displayed unit, keeping the full nanoseconds in the row's details.

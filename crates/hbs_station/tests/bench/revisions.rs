@@ -179,7 +179,9 @@ fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_evicti
             readings: vec![],
             device: None,
             issues: vec![],
-            console: vec![format!("example {sequence}")],
+            console: (0..sequence % 3)
+                .map(|n| format!("example {sequence}.{n}"))
+                .collect(),
         })))
     };
     assert!(!push(&mut state, 4, 40, 90));
@@ -199,8 +201,33 @@ fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_evicti
     );
     assert_eq!(state.monitor.batches.len(), 128);
     assert_eq!(state.monitor.batches.front().unwrap().sequence, 4);
+    // UXR-C4: the two lines of the batch evicted (number 2), not the batches missing or the loss
+    // reported; the lines kept in the batches' and the lines' order with their batch's facts.
+    assert_eq!(state.monitor.console_evicted, 2);
+    let kept: Vec<_> = state.monitor.console_lines().collect();
+    assert_eq!(
+        kept[..3]
+            .iter()
+            .map(|l| (l.sequence, l.at, l.text))
+            .collect::<Vec<_>>(),
+        [
+            (4, Nanos(4), "example 4.0"),
+            (5, Nanos(5), "example 5.0"),
+            (5, Nanos(5), "example 5.1"),
+        ]
+    );
+    assert_eq!(
+        (
+            kept[0].clock,
+            kept[0].device,
+            kept.len(),
+            kept[kept.len() - 1].text
+        ),
+        (&Known::Known(ClockName::Engine), None, 129, "example 131.1")
+    );
     assert_eq!(old.batches.len(), 1);
-    assert_eq!(old.batches[0].console, ["example 2"]);
+    assert_eq!(old.batches[0].console, ["example 2.0", "example 2.1"]);
+    assert_eq!(old.console_evicted, 0);
     state.answered(BenchOperation::Connect, None, report(6, Some(1), false));
     assert!(!push(&mut state, 5, 140, 2));
     assert_eq!(

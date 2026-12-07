@@ -284,12 +284,16 @@ impl Client {
         self.child.write(hand.as_bytes());
     }
     fn send(&mut self, method: c::Method, body: &impl Body) -> u32 {
+        self.send_raw(method, body.encode().unwrap().get())
+    }
+    /// [`Client::send`] of hand-written params: a body this program's codec does not write.
+    fn send_raw(&mut self, method: c::Method, params: &str) -> u32 {
         self.sequence += 1;
         let id = self.sequence;
         let request = include_str!("../../../../fixtures/s4/control/interactive.request")
             .replace("REQUEST_ID", &id.to_string())
             .replace("REQUEST_METHOD", method.as_str())
-            .replace("REQUEST_PARAMS", body.encode().unwrap().get());
+            .replace("REQUEST_PARAMS", params);
         self.child.write(request.as_bytes());
         id
     }

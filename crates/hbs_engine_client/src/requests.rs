@@ -355,15 +355,32 @@ impl EngineControl {
         body: &impl Body,
         lane: Lane,
     ) -> Reply<T> {
+        self.simple_if(method, body, lane, |_| true)
+    }
+
+    /// [`EngineControl::simple`] that takes only an answer `taken` takes: any other is an answer
+    /// this request cannot have, a protocol end with its raw line.
+    pub(super) fn simple_if<T: Body + Send + 'static>(
+        &self,
+        method: c::Method,
+        body: &impl Body,
+        lane: Lane,
+        taken: impl FnOnce(&T) -> bool + Send + 'static,
+    ) -> Reply<T> {
         let pending = match request(&self.session, method, body, lane) {
             Ok(pending) => pending,
             Err(error) => return done(Err(error)),
         };
         let session = self.session.clone();
         Box::pin(async move {
-            let result = response(&session, pending)
-                .await
-                .and_then(|message| codec::reply(&message));
+            let result = response(&session, pending).await.and_then(|message| {
+                let answer = codec::reply(&message)?;
+                if taken(&answer) {
+                    Ok(answer)
+                } else {
+                    Err(codec::unexpected(&message))
+                }
+            });
             result.map_err(|error| failed(&session, error))
         })
     }

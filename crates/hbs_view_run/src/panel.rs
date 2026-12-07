@@ -143,7 +143,8 @@ pub struct RunPanel {
     series_lines: Arc<[(SharedString, SharedString, Icon)]>,
     series_basis: Option<SeriesBasis>,
     /// The focus of [결과 보기] (FX-RES).
-    output: Arc<[SharedString]>,
+    /// The Output tab: the console lines the run's monitor keeps (UXR-C4).
+    console: Entity<crate::console::Console>,
     tab: PanelTab,
     tab_focus: [FocusHandle; 3],
     docked_tools: bool,
@@ -155,11 +156,6 @@ pub struct RunPanel {
     inspect_vertical_bar: hbs_ui::scrollbar::Scrollbar,
     inspection_scroll: gpui::ScrollHandle,
     inspection_bar: hbs_ui::scrollbar::Scrollbar,
-    /// The Output tab's scroll place and its vertical bar: the record's facts and the console
-    /// lines taller than the tab scroll, and the kit's bar shows it (`ux.md` 4, J57;
-    /// BB3-FIX-REST after BB3-UI F1).
-    output_scroll: gpui::ScrollHandle,
-    output_bar: hbs_ui::scrollbar::Scrollbar,
     /// The breakpoint list (FX-BRK).
     breakpoints: Entity<crate::BreakpointList>,
     /// The plan replay the debug keys walk while there is no run (FX-REPLAY), and what the
@@ -320,7 +316,9 @@ pub fn create_run_panel(
         let summary_scroll = gpui::ScrollHandle::new();
         let inspect_vertical_scroll = gpui::ScrollHandle::new();
         let inspection_scroll = gpui::ScrollHandle::new();
-        let output_scroll = gpui::ScrollHandle::new();
+        // After the splitter (FX-ASK3 F2: a place of its own).
+        let console =
+            cx.new(|cx| crate::console::Console::new(a.clone(), tab_index + PERSON_TAB + 8, cx));
         let summary_split = cx.new(|cx| {
             hbs_ui::split::Splitter::new(
                 hbs_ui::split::SplitAxis::Horizontal,
@@ -353,7 +351,7 @@ pub fn create_run_panel(
             end_basis: None,
             series_lines: Arc::from([]),
             series_basis: None,
-            output: Arc::from([]),
+            console,
             tab: PanelTab::Inspect,
             tab_focus: std::array::from_fn(|i| {
                 focus_handle(tab_index + PERSON_TAB + 2 + i as isize, cx)
@@ -375,11 +373,6 @@ pub fn create_run_panel(
                 inspect_vertical_scroll.clone(),
             ),
             inspect_vertical_scroll,
-            output_bar: hbs_ui::scrollbar::Scrollbar::new(
-                hbs_ui::scrollbar::ScrollAxis::Vertical,
-                output_scroll.clone(),
-            ),
-            output_scroll,
             breakpoints,
             replaying: None,
             replay_frame: None,
@@ -476,8 +469,8 @@ impl RunPanel {
     }
     /// The Output tab's vertical bar as last painted (BB3-FIX-REST): `None` while the tab is
     /// not shown or its lines fit it.
-    pub fn output_scrollbar(&self) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
-        self.output_bar.frame()
+    pub fn output_scrollbar(&self, cx: &App) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.console.read(cx).scrollbar()
     }
     /// The summary column's vertical bar as last painted (package UXR-RUN: the end facts stand
     /// there): `None` while its lines fit it.
@@ -801,38 +794,9 @@ impl RunPanel {
             .zip(self.started_by_words.as_ref())
             .and_then(|(run, words)| words(run, lang));
         // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
-        self.output = current
-            .and_then(|r| crate::inspection::monitor_of(r, &st))
-            .map_or_else(
-                || Arc::from([]),
-                |monitor| {
-                    let mut rows: Vec<SharedString> = monitor
-                        .batches
-                        .iter()
-                        .rev()
-                        .flat_map(|batch| {
-                            batch.console.iter().rev().map(move |line| {
-                                format!(
-                                    "{} · {} · {line}",
-                                    crate::debug_controls::clock_text(lang, &batch.clock),
-                                    hbs_runs::time_text::nanos_text(batch.at.0)
-                                )
-                                .into()
-                            })
-                        })
-                        .take(crate::inspection::INSPECTION_ROWS_MAX + 1)
-                        .collect();
-                    if rows.len() > crate::inspection::INSPECTION_ROWS_MAX {
-                        rows.truncate(crate::inspection::INSPECTION_ROWS_MAX);
-                        rows.push(
-                            lang.label("Earlier output omitted", "앞의 출력 생략")
-                                .into(),
-                        );
-                    }
-                    rows.reverse();
-                    rows.into()
-                },
-            );
+        let monitor = current.and_then(|r| crate::inspection::monitor_of(r, &st));
+        self.console
+            .update(cx, |c, cx| c.show(current.map(|r| r.id), monitor, cx));
         let inspection = current.map_or_else(Default::default, |r| {
             crate::inspection::lines(lang, r, &st, self.registry.as_deref())
         });
@@ -1473,7 +1437,7 @@ impl Render for RunPanel {
         // The Output tab behind another tab or under the confirmation is not drawn: its bar
         // holds no frame of an earlier paint.
         if self.tab != PanelTab::Output {
-            self.output_bar.clear();
+            self.console.read(cx).hidden();
         }
         if let Some(surface) = crate::review::surface(
             true,
@@ -1483,7 +1447,7 @@ impl Render for RunPanel {
             &self.focus[1],
             cx,
         ) {
-            self.output_bar.clear();
+            self.console.read(cx).hidden();
             return surface;
         }
         let status = self
@@ -1789,35 +1753,10 @@ impl Render for RunPanel {
                     .min_h_0()
                     .child(self.breakpoints.clone())
                     .into_any_element(),
-                // Lines taller than the tab scroll with the kit's bar over the tab (`ux.md` 4,
-                // J57).
                 PanelTab::Output => div()
-                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(
-                        div()
-                            .id("run-output")
-                            .debug_selector(|| "run-output".into())
-                            .size_full()
-                            .track_scroll(&self.output_scroll)
-                            .overflow_y_scroll()
-                            .children(self.output.iter().cloned().enumerate().map(|(i, line)| {
-                                hbs_ui::TruncatedLabel::new(
-                                    ("run-output-line", i),
-                                    line,
-                                    self.appearance.clone(),
-                                )
-                                .code()
-                            }))
-                            .when(self.output.is_empty(), |d| {
-                                // The kit's one empty state (review L4).
-                                d.child(style.empty_state(
-                                    lang.label("No recorded output", "기록된 출력 없음"),
-                                ))
-                            }),
-                    )
-                    .child(self.output_bar.element(style))
+                    .child(self.console.clone())
                     .into_any_element(),
                 PanelTab::Inspect => div()
                     .relative()

@@ -35,6 +35,18 @@ impl EngineControl {
         data: &impl Body,
         lane: Lane,
     ) -> Reply<T> {
+        self.bench_reply_if(method, data, lane, |_| true)
+    }
+
+    /// [`EngineControl::bench_reply`] that takes only an answer `taken` takes; any other is a
+    /// protocol end with its raw line.
+    fn bench_reply_if<T: Body + Send + 'static>(
+        &self,
+        method: c::Method,
+        data: &impl Body,
+        lane: Lane,
+        taken: impl FnOnce(&T) -> bool + Send + 'static,
+    ) -> Reply<T> {
         if let Err(error) = self.session.lock().available() {
             return done(Err(error));
         }
@@ -46,7 +58,7 @@ impl EngineControl {
         {
             return done(Err(crate::ClientError::NotReady));
         }
-        self.simple(method, data, lane)
+        self.simple_if(method, data, lane, taken)
     }
 }
 
@@ -55,7 +67,15 @@ impl BenchControl for EngineControl {
         self.bench_reply(c::Method::Observe, connection, Lane::Normal)
     }
     fn manual(&mut self, data: &c::ManualRequest) -> Reply<c::ManualResult> {
-        self.bench_reply(c::Method::Manual, data, Lane::Normal)
+        // UXR-C4: the values a read read come only to a request that asked for them (a verb's
+        // cannot: the codec refuses `values` there).
+        let asked = data.values == Some(true);
+        self.bench_reply_if(
+            c::Method::Manual,
+            data,
+            Lane::Normal,
+            move |answer: &c::ManualResult| asked || answer.readings.is_none(),
+        )
     }
     fn discover(&mut self, data: &c::DiscoveryQuery) -> Reply<c::DiscoveryResult> {
         self.bench_reply(c::Method::Discover, data, Lane::Normal)

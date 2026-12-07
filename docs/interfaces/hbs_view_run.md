@@ -297,7 +297,7 @@ DUT profiles 구역의 행은 실행이 하나이든 여럿이든 Run 구역과 
 
 ```rust
 impl RunPanel {
-    pub fn output_scrollbar(&self) -> Option<ScrollbarFrame>;               // Output 탭의 세로 막대
+    pub fn output_scrollbar(&self, cx: &App) -> Option<ScrollbarFrame>;               // Output 탭의 세로 막대
     pub fn review_scrollbar(&self, cx: &App) -> Option<ScrollbarFrame>;    // 실행 전 확인의 줄 목록의 세로 막대
 }
 ```
@@ -439,3 +439,12 @@ impl RunPanel {
 - 멈춤이 아니면 두 구역 모두 없다(지금처럼 들여다보기 전체가 없다). 화면은 값을 계산하거나 다시 견주지 않는다: 엔진이 보낸 철자를 그대로 보인다.
 - **하지 않은 것.** `ux.md` 7.2의 표 꼴(칸)과 Enter·두 번 누르기의 줄로 가기, Ctrl+C 복사는 하지 않았다. 행은 지금의 들여다보기 줄과 같은 읽기 전용 줄이다(남은 것).
 - 시험: `tests/run/fx_live.rs`의 `the_names_and_the_stop_cause_are_drawn_as_the_engine_gave_them`, `what_the_engine_did_not_give_is_unknown_and_a_running_run_has_no_section`. 앞 시험 셋은 청하지 않은 멈춤의 `이름 · 알 수 없음(…)` 줄을 더해 고쳤다.
+
+## 꾸러미 UXR-W3L: 출력 탭의 콘솔 (계약 변경 UXR-C4, `ux.md` 7.2 「콘솔」, ADR 0072의 묶음 L)
+
+- **줄.** 출력 탭은 그 실행의 모니터가 보관한 콘솔 줄 전부다(`MonitorSnapshot::console_lines`, 앞에는 마지막 여덟 줄). 고정 높이 행의 가상 목록(`console.rs`의 `Console`)이고 보이는 행만 짓는다. 줄은 받은 원문 그대로이고 배치의 관찰 시각과 시계 이름, 벤치면 장비가 툴팁에 있다(앞에는 줄 앞에 시계와 시각이 붙었다).
+- **밀려난 줄.** `console_evicted`가 0이 아니면 첫 행이 `보관 범위 밖 · 앞의 출력 {n}줄` / `Outside the kept range · {n} earlier output lines`(1이면 단수)다. 보관한 줄이 없어도 선다.
+- **따라가기.** 끝을 보고 있었으면 새 줄을 따라간다. 위를 읽고 있었으면 같은 줄이 같은 자리에 남는다: 새 줄이 와도, 한도가 위의 줄을 밀어내도 그렇다. 다른 실행은 끝에서 시작한다. 끝인지는 키트의 줄 하나(1 DIP) 안에서 보고, 옮기는 높이는 목록이 마지막으로 그린 행의 높이다: 화면 배율 125·150·175 %에서 gpui가 오프셋의 한도를 반올림하고 행을 장치 픽셀에 맞추기 때문이다(수정 회차 1).
+- **키.** 줄을 누르면 골라지고 Ctrl+C가 그 원문을 복사한다. 위·아래·Page Up·Page Down·Home·End가 고른 줄을 옮긴다. 고른 줄은 받은 차례의 번호로 기억해 밀려난 뒤에도 다른 줄을 가리키지 않는다. Tab 자리는 요약 열의 나눔 막대 뒤다.
+- **표면.** `RunPanel::output_scrollbar(&self, cx: &App)`(콘솔이 제 엔티티가 되어 `cx`를 받는다).
+- 시험: `tests/run/uxr_w3l.rs`의 여섯(`every_kept_line_is_in_the_list_and_only_those_in_view_are_drawn`, `new_lines_follow_at_the_end_and_leave_a_reader_in_place`, `the_first_row_says_how_many_lines_are_no_longer_kept`, `a_line_is_chosen_and_copied_as_received`, 화면 배율의 `the_end_is_followed_at_every_display_scale`와 `a_reader_stays_in_place_where_rows_snap_to_device_pixels`), `src/console.rs`의 `a_lines_tooltip_says_when_its_batch_was_observed_and_on_which_clock`.

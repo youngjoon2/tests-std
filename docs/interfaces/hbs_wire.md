@@ -2046,3 +2046,14 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 - **정책.** `wire-fields.txt`에 `bindings_omitted`, `verdicts_omitted`, `wire-keys.txt`에 `bindings`, `stopped_by`, `why`, `verdicts`, `not_known`을 더했다. `stopped_by`는 위 「UXR-C4」의 정책 줄과 달리 `wire-keys.txt`에 두었다: 세션 타입 선언의 TOML 키이기도 해서 `hbs_catalog`가 그 낱말을 글 리터럴로 읽는다(JSON 키로만 거부한다).
 - **출처 없는 `let`(수정 회차 2, 계약과 다른 점).** 위 「UXR-C4」의 표는 `origin?`을 "`let`에는 있고 `loop`에는 없다"로 적는다. 반복 변수(또는 그 복사)를 복사한 `let`(`let copy = $level`)은 엔진이 쥔 출처가 없어 `origin` 없이 온다(기록의 그 `let` 줄도 `from`만 있고 `origin`이 없다). 엔진은 장비·코드 명령이 준 값마다 출처를 주므로 출처 없는 `let` 값은 계획이 적은 값의 복사다. 화면은 반복 변수와 같은 `없음(계획이 적은 값)`을 보인다. 계약 글의 정리는 주도 세션 몫이다.
 - **가림.** 25.4절 그대로다. 새 멤버에 경로와 주소가 없다.
+
+## 꾸러미 UXR-W3L: 수동 읽기의 값 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 L)
+
+- **구현됨.** 위 「UXR-C4」의 「수동 읽기의 값」 그대로다: `ManualRequest::values: Option<bool>`(마지막 멤버), `ManualResult::readings: Option<Vec<MonitorReading>>`(마지막 멤버, 원소는 `bench.monitor`의 `readings` 원소와 같은 코덱).
+- **거절.** 읽기와 쓰기가 같다. 동사(`invoke`)의 `values`는 값이 무엇이든 `WrongType { field: "values" }`, `outcome`이 `done`이 아닌(이 판이 모르는 철자 포함) 답의 `readings`는 `WrongType { field: "readings" }`다. `"values":false`의 읽기는 받고 그 바이트로 쓴다. 빈 `readings`(`[]`, 필드가 없는 읽기)와 없는 `readings`는 다른 값이다. 청하지 않은 답의 `readings`는 몸만으로는 모르므로 클라이언트가 본다(`hbs_engine_client.md`).
+- **상한.** `readings`에 원소 수의 상한을 두지 않았다: 한 읽기의 필드는 타입 선언이 정하고, 잘라서 싣지 않는다.
+- **동결한 바이트.** 새 멤버를 쓰지 않는 요청과 답은 앞과 같은 바이트다: `fixtures/s5/control/manual.transcript`, `manual-results.cases`, `fixtures/s9/live/manual.transcript`가 그대로 읽고 써진다.
+- **손 기준.** `fixtures/s16/control/manual-values.transcript`(`hbs-transcript 1 control`, 손으로 씀): `"values":true`의 읽기와 필드 둘을 지닌 답, 같은 읽기의 청하지 않은 요청과 답, `values`를 실은 동사와 그 거부(`invalid_request`/`invalid_body`). 소비자: 이 크레이트의 `tests/control/manual_values.rs`, `hbs_engine_client`의 `tests/bench`, `hbs_cli`의 `tests/bench_run/interactive/manual.rs`(동사 줄).
+- **시험.** `tests/control/manual_values.rs`의 `a_manual_read_asks_for_its_values_and_its_answer_holds_them`, `a_verb_asks_for_no_values_and_only_a_done_answer_holds_them`.
+- **정책.** `values`와 `readings`는 이미 `tools/policy/wire-keys.txt`에 있다. 두 정책 파일은 바뀌지 않았다.
+- **가림.** 25.4절 그대로다. 새 멤버에 경로와 주소가 없다.

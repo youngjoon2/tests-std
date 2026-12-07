@@ -55,6 +55,7 @@ fn manual(run: &str, role: &str, kind: ManualKind, member: &str) -> ManualReques
         kind: Known::Known(kind),
         member: member.into(),
         args: Vec::new(),
+        values: None,
     }
 }
 

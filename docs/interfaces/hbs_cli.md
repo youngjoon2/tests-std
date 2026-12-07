@@ -3126,3 +3126,10 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - 엔진 모드의 `run.debug_start`가 `"values":true`를 실었으면(`inspect`와 함께만: 코덱이 거부한다) 실행 다리가 `with_values`로 들여다보기마다 엔진의 이름과 멈춘 까닭을 싣는다(`run_bridge/debug.rs`의 `inspected`). 값은 기록 줄의 꼴(`value_to_wire`, 단위를 모르는 양과 단위 값은 적힌 그대로)이고, 판정 줄은 엔진이 기록에 쓴 줄의 같은 멤버다. 청하지 않은 시작의 들여다보기에는 두 멤버가 없다(앞의 바이트).
 - 철자를 짓지 못하는 값은 엔진 오류(`UnexpectedInput`)이고 빼고 보내지 않는다.
 - 시험: `tests/fx_live`의 `a_second_rounds_let_is_not_reached_before_it_runs_in_that_round`(수정 회차 1: 둘째 회차의 중단점에서 그 회차의 `let`은 `empty`이고 값이 없으며 반복 변수는 `12 V`), `a_failure_halt_carries_the_names_and_the_records_verdict_when_asked`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 실패의 이름 넷과 판정 줄이 기록의 줄과 같음, 청하지 않은 시작에는 두 멤버 없음, 두 실행의 기록이 같음).
+
+## 꾸러미 UXR-W3L · 수동 읽기의 값 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 L)
+
+- 호스트는 `"values":true`의 수동 요청이 걸린 동안 기록에 쓴 `read` 사건(`cause` `manual`, `step` 없음)의 값을 그 요청에 둔다(`bench/manual.rs`의 `Active::recorded`, 기록에 덧붙인 뒤). 그 요청의 끝 사건이 `done`이면 답의 `readings`에 싣는다(`Active::complete`). 원소는 모니터가 쓰는 같은 함수(`monitor::observed`)가 짓고 원천은 `bench`다. 장비를 다시 읽지 않는다.
+- `done`이 아닌 끝(가드 거부, 장비 거부, 실패, 결과 불명, 보내지 못함)의 답과 청하지 않은 답에는 `readings`가 없다. 기록은 바뀌지 않는다.
+- `values`를 실은 동사는 몸이 아니므로 다른 잘못된 몸과 같은 거부다(`invalid_request`/`invalid_body`).
+- 시험: `tests/bench_run/interactive/manual.rs`의 `manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes`(둘째 읽기의 값 12 rpm이 그 기록의 `read` 사건의 값·출처·시계·구간과 같음, 첫 읽기와 동사의 답에는 없음, 손 기준의 동사 거부), `manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_original_outcome`(청했지만 거부·실패·결과 불명인 읽기의 답에는 없음).

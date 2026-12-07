@@ -325,7 +325,8 @@ fn evidence(value: &LineValue) -> c::EvidenceValue {
 }
 
 /// One field of a read of `role.reading` as the monitor carries it, with the source the host
-/// knows it runs (FX-LIVE: a debugger target's last `state` at a halt).
+/// knows it runs (FX-LIVE: a debugger target's last `state` at a halt; UXR-C4: the values of a
+/// manual read's answer).
 pub(crate) fn observed(
     role: &Name,
     reading: &Name,

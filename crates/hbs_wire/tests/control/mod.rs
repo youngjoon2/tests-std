@@ -4,6 +4,7 @@ mod bench;
 mod bench_layers;
 mod debug;
 mod live;
+mod manual_values;
 mod masks;
 mod monitor;
 mod permits;

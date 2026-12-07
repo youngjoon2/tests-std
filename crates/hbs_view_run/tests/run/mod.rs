@@ -25,6 +25,7 @@ mod second_stop;
 mod slot_g;
 // Package SUITE-G: the run settings and the panel of a run suite (ADR 0058).
 mod suite_g;
+mod uxr_w3l;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
 use hbs_runs::{Phase, RunScope, fixtures};

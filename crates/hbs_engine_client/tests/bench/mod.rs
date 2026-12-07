@@ -466,3 +466,91 @@ fn permits_are_listed_and_revoked_as_the_hand_transcript_writes_them() {
     block_on(control.shutdown()).unwrap();
     check_journal(&exe, HANDSHAKE);
 }
+
+/// Package UXR-W3L (`hbs_engine_client.md` "꾸러미 UXR-W3L"): a manual read goes as the hand
+/// transcript `fixtures/s16/control/manual-values.transcript` writes it, asking for its values and
+/// not, and each answer comes back as it is: with the fields read, and with none. A verb that asks
+/// is not sent. An answer with values to a read that did not ask ends the session as a protocol
+/// fault with the raw line. Catches a request of other bytes, the values lost or made up, the
+/// verb sent (the journal would hold another line), and values taken by a request that asked for
+/// none.
+#[test]
+fn a_manual_reads_values_come_only_to_the_request_that_asked() {
+    if supervised("bench::a_manual_reads_values_come_only_to_the_request_that_asked") {
+        return;
+    }
+    const HAND: &str = include_str!("../../../../fixtures/s16/control/manual-values.transcript");
+    const SESSION: &str = include_str!("../../../../fixtures/s9/safe/recover.transcript");
+    let hand: Vec<&str> = HAND.lines().skip(1).collect();
+    // The journal's masked form of a request: the output folder is a host path.
+    let masked = |line: &str| line.replace("\"example/runs\"", "\"*\"");
+    let asked = |n: usize| -> c::ManualRequest {
+        let message = hbs_rpc::Message::parse(&hand[n].as_bytes()[2..]).unwrap();
+        c::ManualRequest::decode(message.field("params").unwrap())
+            .unwrap()
+            .value
+    };
+    // This session's handshake, the hand exchange of the two reads, this session's end.
+    let mut script = head(SESSION, 4);
+    for line in &hand[..4] {
+        script.push_str(&masked(line));
+        script.push('\n');
+    }
+    let lines: Vec<&str> = SESSION.lines().collect();
+    for end in &lines[lines.len() - 2..] {
+        script.push_str(&end.replace("\"rpc:3\"", "\"rpc:4\""));
+        script.push('\n');
+    }
+    let exe = install("manual-values", &script);
+    let (mut control, _events) = launched(&exe);
+    bench(&mut control);
+    let valued = block_on(control.manual(&asked(0))).unwrap();
+    assert_eq!(
+        valued
+            .readings
+            .unwrap()
+            .iter()
+            .map(|r| (r.field.as_str(), r.value.clone(), r.origin.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "voltage",
+                Some(EvidenceValue::Quantity {
+                    value: hbs_schema::Decimal::from_parts(12, 0).unwrap(),
+                    unit: "V".into()
+                }),
+                Known::Known(hbs_schema::Origin::Measured)
+            ),
+            (
+                "mode",
+                Some(EvidenceValue::Text("CV".into())),
+                Known::Known(hbs_schema::Origin::SetpointReadback)
+            ),
+        ]
+    );
+    assert_eq!(block_on(control.manual(&asked(2))).unwrap().readings, None);
+    let mut verb = asked(0);
+    verb.kind = Known::Known(c::ManualKind::Invoke);
+    assert!(matches!(
+        block_on(control.manual(&verb)),
+        Err(ClientError::Protocol(ProtocolFault::Body { .. }))
+    ));
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, &script);
+
+    // The values answered to the read that did not ask.
+    let answer = hand[1];
+    let request = masked(hand[2]).replace("\"rpc:3\"", "\"rpc:2\"");
+    let script = format!("{}{request}\n{answer}\n! hold\n", head(SESSION, 4));
+    let exe = install("manual-values-unasked", &script);
+    let (mut control, mut events) = launched(&exe);
+    bench(&mut control);
+    let Err(ClientError::Protocol(fault)) = block_on(control.manual(&asked(2))) else {
+        panic!("values came to a read that did not ask")
+    };
+    assert!(
+        matches!(&fault, ProtocolFault::Unexpected { raw } if answer.ends_with(raw.trim_end())),
+        "{fault:?}"
+    );
+    assert_eq!(ended(&mut events), EngineEnd::Protocol(fault));
+}
