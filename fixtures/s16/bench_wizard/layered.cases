@@ -1,0 +1,20 @@
+hbs-bench-layers 1
+[new]
+fan|driver|shared|demo.fan_ascii
+fan|address|local|serial:usb=FFFF:0001:EXAMPLE0001
+fan|expect|local|serial=EXAMPLE_APPROVED
+[new/no-expect]
+fan|driver|shared|demo.fan_ascii
+fan|address|local|serial:usb=FFFF:0001:EXAMPLE0001
+[add/after]
+fan|driver|shared|demo.fan_ascii
+fan|address|shared|serial:usb=FFFF:0001:EXAMPLE0001
+fan2|driver|shared|demo.fan_ascii
+fan2|address|local|serial:usb=FFFF:0001:EXAMPLE0002
+fan2|expect|local|serial=EXAMPLE0002
+[add-layered/after]
+fan|driver|shared|demo.fan_ascii
+fan|address|local|serial:usb=FFFF:0001:EXAMPLE0001
+fan|expect|local|serial=EXAMPLE_APPROVED
+fan2|driver|shared|demo.fan_ascii
+fan2|address|local|tcp:192.0.2.10:5555

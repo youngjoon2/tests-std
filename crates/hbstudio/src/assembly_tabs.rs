@@ -1250,6 +1250,11 @@ impl Assembly {
         if let Some(p) = self.packs_panel()
             && p.update(cx, |p, cx| p.answer_prompt(id, *choice, cx))
         {
+            // A wizard that waited behind the pack manager's allow flow comes back.
+            self.after_pack_confirmation(cx);
+            return;
+        }
+        if self.setup_answer(id, *choice, cx) {
             return;
         }
         if self.bench_answer(id, *choice, cx) {

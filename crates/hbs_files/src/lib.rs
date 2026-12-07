@@ -90,8 +90,8 @@ pub use patch::{
     patch_remove_key, patch_remove_row, patch_set_row_value, patch_set_value,
 };
 pub use places::{
-    APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,
-    app_places, engine_path,
+    APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS,
+    PRODUCT_TEMPLATES, USER_PACKS, app_places, engine_path,
 };
 pub use product::{
     ExpectedPack, ExpectedProgramPack, PRODUCT_PACK_TABLE, PRODUCT_PROGRAM_PACKS, product_digest,

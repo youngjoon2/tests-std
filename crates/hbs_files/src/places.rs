@@ -16,6 +16,11 @@ pub const APP_FOLDER: &str = "hbstudio";
 /// The product pack place, beside the executable (`<install>\packs\`, design 4).
 pub const PRODUCT_PACKS: &str = "packs";
 
+/// The shipped pack templates, beside the executable (`<install>\templates\`, package
+/// UXR-W3H): the folder `hbs.exe` places a template from (`pack.manage`'s `template`) and the
+/// app lists them from.
+pub const PRODUCT_TEMPLATES: &str = "templates";
+
 /// The user pack place, in the local `hbstudio\` folder (`%LOCALAPPDATA%\hbstudio\packs\`,
 /// design 4; ADR 0032 H).
 pub const USER_PACKS: &str = "packs";
@@ -61,6 +66,8 @@ pub struct AppPlaces {
     pub folders: Result<AppFolders, AppFolderError>,
     /// `packs` beside the executable. Formed, not looked at.
     pub product_packs: PathBuf,
+    /// `templates` beside the executable ([`PRODUCT_TEMPLATES`]). Formed, not looked at.
+    pub templates: PathBuf,
 }
 
 /// The places of the app for `executable`, the path of the running executable
@@ -93,6 +100,7 @@ fn places_with(
     AppPlaces {
         folders,
         product_packs: executable.with_file_name(PRODUCT_PACKS),
+        templates: executable.with_file_name(PRODUCT_TEMPLATES),
     }
 }
 
@@ -187,6 +195,7 @@ mod tests {
                     user_packs: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio\packs"),
                 }),
                 product_packs: PathBuf::from(r"C:\EXAMPLE\install\packs"),
+                templates: PathBuf::from(r"C:\EXAMPLE\install\templates"),
             }
         );
         assert_eq!(

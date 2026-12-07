@@ -1,0 +1,6 @@
+schema = 1
+bench = "desk"
+
+[device.fan]
+address = "serial:usb=FFFF:0001:EXAMPLE0001"
+expect = { serial = "EXAMPLE_APPROVED" }

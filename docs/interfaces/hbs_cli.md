@@ -3091,3 +3091,12 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 - `tests/language_sources/`에서 지적을 필드로 짓는 크레이트의 손 목록 `FIELD_BOUND_TESTS`와 그 시험 둘(`only_the_listed_crates_make_findings_by_their_fields`, `product_code_makes_findings_only_in_both_languages`), 검사 함수 `findings_by_fields`, 한 글 문의 글 `translation: None`을 지웠다: 지적의 글이 비공개라 컴파일이 막는다(`hbs_schema.md`의 「꾸러미 UXR-FIN2」).
 - 단수 검사(`the_english_templates_say_one_in_the_singular`, ACC-7.27)는 수 뒤의 첫 낱말만 보았기에 `{left} test files`(1에서 `1 test files`)를 놓쳤다: `test`는 복수가 아니었다. 이제 수 뒤의 낱말이 문법 낱말(`FUNCTION_WORDS`)도 동사(`NOT_PLURAL`)도 복수도 아니고 그 다음 낱말이 복수면 그 둘을 수의 명사로 본다(`1 test files`). 새로 잡힌 자리: 「찾기」 패널(고침), `hbs_cli` `text.rs`의 `unanswered`(`{count} adapter {noun}`, 1이면 `request`), `hbs_runs` `load.rs`(`Record declares attachment lines: {count}, read {}`), `hbstudio`의 알림 두 자리(고침), 1이 아닌 넷(`PLURAL_KEPT`: `hbs_cli` `bench/mod.rs` 둘, `hbs_plan` `record_lines.rs`, `hbs_simhost` `session.rs`)과 범위 밖의 결함 하나(`hbs_transport` `words.rs`의 `{stop} stop bits`, 1이면 `1 stop bits`, 주도 세션에 알림)를 `PLURAL_KEPT`에 이유와 함께 둔다.
+
+## 꾸러미 UXR-W3H · `pack.manage`의 `template` (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 H)
+
+`hbs_wire.md`의 「UXR-C4」의 `template`이다. 호스트는 `packs::management::apply`의 갈래 `template`이다.
+
+- **차례.** 다른 멤버(`interpreter`, `expected`, `confirmation`, `revoke`, `expected_digest`)가 있으면 거부한다(`a template is placed with its folder and the project only` / `템플릿은 폴더와 프로젝트만으로 둔다`). 받은 `folder`를 믿지 않고 엔진이 스스로 본다: 절대 경로이고, 부모가 정확히 이 설치의 `templates\`(`Install::templates`, 실행 파일 곁)이며, 끝이 보통 이름이고, `.`이나 `..`가 없다. 아니면 `not a template folder of this installation` / `이 설치의 템플릿 폴더가 아님`. `project`가 없으면 `a project is required to place a template` / `템플릿을 두려면 프로젝트 필요`, 프로젝트 파일이 없는 폴더는 다른 작업과 같은 거부다. 폴더를 설치의 한계로 읽고(`Files::for_install_paired`, 매니페스트가 읽히지 않으면 그 이유) `Files::place_in_project`로 `<프로젝트>\.hbstudio\packs\<id>`에 둔다. 그 자리에 무엇이 있으면 그 폴더를 이름으로 든 `already in the project pack location` / `프로젝트 팩 자리에 이미 있음`이고 아무것도 쓰지 않는다. 답은 둔 폴더의 `inspect`다(같은 프로젝트로: `place` `project`, 보통 `state` `not_enabled`).
+- **허용이 아니다.** 신뢰 기록을 쓰지 않는다. 허용은 `enable`의 길(사람이 친 팩 id와 확인)이다.
+- **거부의 꼴.** 모두 팩의 거부(`CliError::Pack`)다: 전송에서 `invalid_request`/`bench_request_refused`와 호스트의 이유 두 언어(29절, FR-FNB-3).
+- **시험.** `src/packs/management/tests.rs`의 `a_shipped_template_is_placed_in_the_project_once_and_is_not_allowed`: 템플릿 밖의 폴더, `templates\..\`를 지나는 경로, `templates\` 자체, 프로젝트 없음, 다른 멤버, 망가진 매니페스트가 거부되고 프로젝트 팩 자리가 생기지 않음, 둔 폴더의 나열 파일과 답의 자리·상태, 신뢰 기록이 비어 있음, 두 번째가 그 폴더를 든 두 언어의 거부이고 고친 파일이 그대로임.

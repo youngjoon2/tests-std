@@ -11,7 +11,7 @@ pub use run_confirm::{
     BENCH_RERUN_TITLE, BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunOrigin,
     BenchRunRequest, BenchRunSelection,
 };
-pub use setup::{BenchSetupWizard, SetupField, SetupStep, SetupWizardEvent};
+pub use setup::{BenchSetupWizard, SetupField, SetupMode, SetupStep, SetupWizardEvent};
 mod rows;
 pub use editor::{BenchEditor, BenchEditorEvent, BenchEditorServices, BenchPageAction};
 use gpui::{

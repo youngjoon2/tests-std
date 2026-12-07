@@ -443,6 +443,9 @@ impl Assembly {
             self.error_notice(NoticeLevel::Warning, &e, cx);
         }
     }
+    pub(super) fn bench_command(&mut self, action: BenchAction, cx: &mut Context<Self>) {
+        self.bench_action(action, cx);
+    }
     fn bench_action(&mut self, action: BenchAction, cx: &mut Context<Self>) {
         if !action.enabled(&self.models.station.read(cx).snapshot().bench) {
             self.translated_notice(

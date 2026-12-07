@@ -32,7 +32,7 @@ pub const NO_KEY: [&str; 3] = [
 /// record walks 11, files 18, scenario 1, conversation 2, breakpoint 1, editor 12, choosing 3,
 /// run 1, stop 1, debugger 6, bench 5, keys 3), then the eighteen of 12.5, the one of 12.6, the
 /// one of 12.7 and the three of 12.8.
-pub const FREE: [&str; 123] = [
+pub const FREE: [&str; 124] = [
     "hbstudio.show.explorer",
     "hbstudio.show.outline",
     "hbstudio.show.command",
@@ -161,6 +161,8 @@ pub const FREE: [&str; 123] = [
     "hbstudio.review.go_to_source",
     "hbstudio.conversation.go_to_waiting_card",
     "hbstudio.conversation.open_closed",
+    // 12.9
+    "hbstudio.bench.add_device",
 ];
 
 /// The commands of 12.2 that show another action's key, with that action ("보이는 키").

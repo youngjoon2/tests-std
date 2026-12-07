@@ -122,18 +122,25 @@ fn cleaning_file(reason: &LocalizedText, error: &LocalizedText) -> LocalizedText
         error.text(lang)
     )
 }
-pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefusal> {
-    if !user.is_absolute()
-        || user
+/// The refusal of a pack place that is no absolute path without `..`.
+fn absolute(place: &Path, refusal: LocalizedText) -> Result<(), InstallRefusal> {
+    if !place.is_absolute()
+        || place
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err(human_text!(
+        return Err(refusal.into());
+    }
+    Ok(())
+}
+pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefusal> {
+    absolute(
+        user,
+        human_text!(
             "the user pack location must be an absolute path",
             "사용자 팩 자리는 절대 경로여야 한다"
-        )
-        .into());
-    }
+        ),
+    )?;
     let base = user.parent().ok_or_else(|| {
         human_text!(
             "the user pack location has no parent path",
@@ -151,6 +158,42 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(os(e).into()),
     }
+    stage_and_rename(files, base, &target, held)
+}
+/// The project pack place's publication (package UXR-W3H): `<place>\<id>`, staged beside the
+/// place (in its parent, `.hbstudio`) as an install is staged beside the user pack place.
+pub(super) fn place(files: &Files, place: &Path) -> Result<PathBuf, InstallRefusal> {
+    absolute(
+        place,
+        human_text!(
+            "the project pack location must be an absolute path",
+            "프로젝트 팩 자리는 절대 경로여야 한다"
+        ),
+    )?;
+    let base = place.parent().ok_or_else(|| {
+        human_text!(
+            "the project pack location has no parent path",
+            "프로젝트 팩 자리에 상위 경로가 없다"
+        )
+    })?;
+    let mut held = BTreeMap::new();
+    directory(place, &mut held)?;
+    let target = place.join(files.manifest.id.as_str());
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err(InstallRefusal::Placed { folder: target }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(os(e).into()),
+    }
+    stage_and_rename(files, base, &target, held)
+}
+/// Writes every listed file into a staging folder in `base` and renames it to `target` without
+/// replacing; a failure removes what it made. `held` pins the parents of `target` until the end.
+fn stage_and_rename(
+    files: &Files,
+    base: &Path,
+    target: &Path,
+    held: BTreeMap<PathBuf, File>,
+) -> Result<PathBuf, InstallRefusal> {
     let scratch = base.join(format!(
         ".hbs-install-{}-{}",
         std::process::id(),
@@ -194,7 +237,7 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
     // The Windows directory rename requires its descendants to be closed.
     drop(handles);
     if let Err(reason) = prepared.and_then(|()| {
-        crate::rename_handle_no_replace(&stage, &target).map_err(|e| {
+        crate::rename_handle_no_replace(&stage, target).map_err(|e| {
             human_text!(
                 |lang| "publishing the pack version folder · {}",
                 "팩 판 폴더를 게시하지 못함 · {}",
@@ -239,7 +282,8 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
         })?;
         return Err(reason.into());
     }
-    Ok(target)
+    drop(held);
+    Ok(target.to_path_buf())
 }
 
 #[cfg(test)]

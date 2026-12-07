@@ -1491,3 +1491,80 @@ fn a_pack_rows_menu_holds_the_detail_and_more_actions_with_their_reasons(cx: &mu
     w.run_until_parked();
     assert_eq!(confirmations.borrow().len(), 1, "[허용 해제] asks first");
 }
+
+/// Package UXR-W3H (`hbs_view_packs.md` 「템플릿과 벤치 설정 마법사」, ACC-7.41): the wizard's
+/// [Allow…] fills the panel's folder, empties its id field, asks only an inspection, and once
+/// that folder's report is shown says to type the pack id and reports [`AllowReady`]; no allow
+/// is asked and no confirmation opens until the person types the id and presses [Allow]. A
+/// template request without an open project or while a request waits asks nothing and says
+/// why. Catches an allow entry that fills the id or opens the confirmation itself, an allow
+/// ready for another folder's report, and a template request without a project.
+#[gpui::test]
+fn the_wizards_allow_entry_waits_for_the_typed_id_and_its_confirmation(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let ready = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = ready.clone();
+    w.update(|_, cx| {
+        cx.subscribe(&panel, move |_, e: &crate::AllowReady, _| {
+            sink.borrow_mut().push(e.folder.clone())
+        })
+        .detach();
+    });
+    let folder: Arc<Path> = Arc::from(Path::new(FOLDER));
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            p.controls
+                .as_ref()
+                .unwrap()
+                .id
+                .update(cx, |v, cx| v.set_value("typed before", w, cx))
+                .unwrap();
+            p.allow_folder(folder.clone(), w, cx);
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            let c = p.controls.as_ref().unwrap();
+            assert_eq!(c.folder.read(cx).value(), FOLDER);
+            assert_eq!(c.id.read(cx).value(), "");
+            assert!(p.confirmation.is_none());
+            assert!(!p.busy, "no engine here: nothing was sent");
+            // Another folder's report: not the allow's.
+            let mut other = report();
+            other.folder = "C:/example/project/packs/other".into();
+            p.show_report(other, cx);
+        })
+    });
+    w.run_until_parked();
+    assert!(ready.borrow().is_empty());
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+    w.run_until_parked();
+    assert_eq!(ready.borrow().as_slice(), std::slice::from_ref(&folder));
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            assert_eq!(
+                p.message_in(KOREAN),
+                Some("허용하려면 팩 id를 그대로 입력: example")
+            );
+            assert!(p.confirmation.is_none());
+            // The id typed is the person's: until then [Allow] says why.
+            assert!(p.action(Op::Enable, KOREAN, cx).is_err());
+        })
+    });
+    // A template request with no open project asks nothing.
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            let refused = p
+                .place_template(Arc::from(Path::new("C:/example/templates/scpi_supply")), cx)
+                .unwrap_err();
+            assert_eq!(refused.korean, "열린 폴더 없음");
+            p.project = Some(PathBuf::from("C:/example/project"));
+            p.busy = true;
+            let refused = p
+                .place_template(Arc::from(Path::new("C:/example/templates/scpi_supply")), cx)
+                .unwrap_err();
+            assert_eq!(refused.korean, "요청 응답 대기 중");
+        })
+    });
+}

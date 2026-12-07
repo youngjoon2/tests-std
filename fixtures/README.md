@@ -612,7 +612,9 @@ ACP(에이전트 통신) 메시지 한 개짜리 JSON과 재생 상대 각본(`h
 
 ### s9/bench_wizard (FX-WIZ, FX-WIZ2, 판정 96 물결 3, FR-UXB-21)
 
-벤치 설정 마법사가 쓰는 두 파일의 손 기준이다(`hbs_view_bench.md` 38.2의 「FX-WIZ · 설정 마법사의 단계」). 모두 손으로 썼다: FX-WIZ가 기존 마법사 시험의 손 문자열을 파일로 옮겼다. 판 필드는 `schema = 1`이다. UTF-8, LF, 마지막 LF이고 ASCII다. 주소와 신원 값은 지어낸 것이다(`EXAMPLE0001`, `EXAMPLE_APPROVED`). `hbs_view_bench`의 `tests/setup/`(`wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`)이 데모 팩으로 마법사의 단계를 지나 저장한 두 파일을 이것과 바이트로 견주고, 두 언어로 지은 바이트가 같은지도 본다. FX-WIZ2는 쓰기 함수(`BenchSetup::compose`)를 바꾸지 않았고, 같은 시험이 그대로 이 바이트와 견준다.
+벤치 설정 마법사가 쓰던 두 파일의 손 기준이었다(`hbs_view_bench.md` 38.2의 「FX-WIZ · 설정 마법사의 단계」). 모두 손으로 썼다: FX-WIZ가 기존 마법사 시험의 손 문자열을 파일로 옮겼다. 판 필드는 `schema = 1`이다. UTF-8, LF, 마지막 LF이고 ASCII다. 주소와 신원 값은 지어낸 것이다(`EXAMPLE0001`, `EXAMPLE_APPROVED`).
+
+뒤에 바뀜(꾸러미 UXR-W3H): 마법사가 벤치를 두 층으로 쓰게 되어(ADR 0072 결정 1) 마법사가 쓴 바이트의 손 기준은 아래 「s16/bench_wizard」다. 이 폴더는 판 1 벤치의 입력으로 남는다: `hbs_workspace`의 `tests/bench_wizard`(`an_addition_refuses_a_device_or_role_that_is_there`)가 주소와 기대 신원이 공용 층에 있는 판 1 벤치 `desk.bench.toml`에 장비를 더할 때의 거부(이미 있는 장비, 이미 배선된 역할)와 판을 올리는 편집안을 본다. `board.dut.toml`은 바이트 그대로 `s16/bench_wizard/new/board.dut.toml`에 옮겼다.
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
@@ -985,3 +987,28 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
   - `plan-refused.hbt`: 5행의 `start bus.log as log`가 `wait 20 min`을 넘어 열려 있어 규칙대로면 `capture-lines-exceeded`가 하나 더 섰다. `stop log`를 `wait 20 min` 앞(34행)으로 옮겼다. 33행까지의 바이트와 `plan-refused.diag`는 그대로다.
   - `session.hbt`: 그룹 `unlock_with`가 역할 인자 없이 `bus`를 불러 `role-unknown`(7행)과 `call-has-errors`(53행)가 섰다. 역할 인자 `param port rig.bus`를 더하고 몸을 `port.unlock`, 부름을 `call unlock_with port=bus key=…`로 고쳤다(7행부터 한 줄씩 밀렸다).
   - `session.hbt`: `update hb` 아래 `within 1 s full`의 `always`가 지연 없이 동작에 붙어 `window-from-send`가 섰다. 창을 `within 100 ms .. 1 s full`로 고쳤다.
+
+## UI/UX 리뷰 물결 3의 폴더 (`fixtures/s16/`)
+
+계약 변경 UXR-C4([ADR 0072](../docs/adr/0072-ui-review-wave-3.md))가 적은 손 기준을 구현 꾸러미가 손으로 쓴다. 같은 규칙(UTF-8, LF, BOM 없음, 규칙 2)이다.
+
+### s16/control (`hbs_wire.md`의 「UXR-C4」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `pack-flow.transcript` | `hbs-transcript 1 control` | 꾸러미 UXR-W3H: `pack.manage`의 `template`과 둔 폴더의 검사 답(`project`, `not_enabled`), 같은 자리의 두 번째와 그 거부(호스트의 이유 두 언어). 다이제스트는 꼴만 맞춘 자리 표시 값, 경로는 `C:/example/…`. 바뀐 파일과 적합성 시험의 줄은 묶음 O의 꾸러미가 더한다. `hbs_wire`의 `tests/control/template.rs`가 읽는다 |
+
+### s16/bench_wizard (`hbs_bench.md`의 「계약 변경 UXR-C4」, ACC-7.40, ACC-7.42)
+
+꾸러미 UXR-W3H. 벤치 설정 마법사가 쓰는 파일의 손 기준이다. 모두 손으로 썼다. 값은 `s9/bench_wizard`의 가짜 값과 문서용 주소다(`EXAMPLE0001`, `EXAMPLE_APPROVED`, `192.0.2.10`). 판 필드는 벤치 공용 층 `schema = 2`(더하기 앞의 판 1 벤치는 `schema = 1`), 로컬 층 `schema = 1`, DUT 프로필 `schema = 1`, `layered.cases`의 `hbs-bench-layers 1`이다. UTF-8, LF, 마지막 LF, ASCII다.
+
+| 파일 | 무엇 |
+|---|---|
+| `new/board.dut.toml`, `new/desk.bench.toml`, `new/desk.bench.local.toml` | 새 벤치: DUT 프로필(`s9/bench_wizard/board.dut.toml`과 같은 바이트), 공용 층(이름, 장비 `fan`의 드라이버, 배선. 주소와 기대 신원 없음), 로컬 층(`fan`의 주소와 기대 신원) |
+| `new/no-expect/` | 기대 신원을 적지 않은 같은 입력의 세 파일. 로컬 층에 `expect` 키가 없다 |
+| `add/before/` | 판 1의 벤치(주석과 장비 `fan`, 배선의 줄 끝 주석)와 DUT 프로필(주석, 역할 `cooler`). 로컬 층 없음 |
+| `add/after/` | 장비 `fan2`(기대 신원 `serial = "EXAMPLE0002"`)와 역할 `cooler2`를 더한 뒤: 공용 층(`schema = 2`로 올린 줄, `[wiring]` 앞의 `[device.fan2]`, 배선 끝의 `cooler2`. 있는 줄과 주석 그대로), 새 로컬 층, 역할을 더한 DUT 프로필 |
+| `add-layered/before/`, `add-layered/after/` | 판 2와 로컬 층이 있는 벤치(`new/`와 같은 바이트)에 기대 신원 없는 `fan2`(TCP 주소)와 `cooler2`를 더한 한 벌. 로컬 층은 끝에 `[device.fan2]`가 붙는다 |
+| `layered.cases` | 위 공용·로컬 층을 합친 값과 층의 기대. 꼴은 `s11/bench_layers/layered.cases`와 같고, 벌마다 `[<폴더>]` 줄이 앞에 선다(`new`, `new/no-expect`, `add/after`, `add-layered/after`) |
+
+`hbs_workspace`의 `tests/bench_wizard`가 지은 글과 쓴 바이트를 견주고(새 벤치의 두 언어, 더하기의 두 벌, 줄 비교), `hbs_bench`의 `tests/local_layers`(`the_wizards_hand_layers_keep_this_pcs_values_local`)가 `new/`의 두 층을 복호한다. `hbs_view_bench`의 `tests/setup`이 마법사의 걸음을 지나 저장한 바이트를 `new/`, `add/`와 견준다. `hbstudio`의 `tests/uxr_w3h`는 `add/before/`를 장비 더하기의 입력으로 쓴다.

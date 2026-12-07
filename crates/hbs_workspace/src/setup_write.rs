@@ -1,6 +1,11 @@
-//! A confirmed setup writes exactly the two new documents through Documents. Only after
-//! both creation checks succeed do we submit writes. A partial save retains its own result.
-use crate::{CreateRequest, DocumentEvent, DocumentId, Documents, EditMerge, SetupTexts};
+//! A confirmed setup writes exactly the files of its plan through Documents: a new file is
+//! created (nothing may be at its path), a file that is there is opened and changed only while
+//! its text is the one the plan was made from and it has no unsaved edit. Only after every
+//! file is ready do we change any; a partial save keeps each file's own result.
+use crate::{
+    CreateRequest, DocumentEvent, DocumentId, Documents, EditMerge, OpenRequest, SetupFileChange,
+    SetupPlan,
+};
 use gpui::{Context, Entity, EventEmitter};
 use hbs_schema::language::{Language, LocalizedText, StatusWord};
 use hbs_text::{ByteRange, Patch, Revision};
@@ -12,12 +17,18 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SetupWriteEvent {
     Changed,
-    Saved { dut: PathBuf, bench: PathBuf },
+    /// Every file of the plan was written; the paths in the plan's order.
+    Saved {
+        files: Vec<PathBuf>,
+    },
 }
 #[derive(Clone, Debug)]
 enum FileState {
     New,
     Creating(CreateRequest),
+    Opening(OpenRequest),
+    /// The document to write into: a created one (empty) or an opened one (its text checked
+    /// in [`SetupWrite::advance`]).
     Draft(DocumentId),
     Prepared(DocumentId, Revision),
     Writing(DocumentId, Revision),
@@ -35,41 +46,37 @@ fn reason(english: &str, korean: &str) -> LocalizedText {
 struct Part {
     path: PathBuf,
     text: String,
+    /// The text the plan was made from, for a file that is there; `None` for a new file.
+    before: Option<String>,
     state: FileState,
 }
 pub struct SetupWrite {
-    folder: PathBuf,
     documents: Entity<Documents>,
-    parts: [Part; 2],
+    parts: Vec<Part>,
     started: bool,
 }
 impl EventEmitter<SetupWriteEvent> for SetupWrite {}
 impl SetupWrite {
-    pub fn new(
-        documents: Entity<Documents>,
-        folder: &Path,
-        texts: SetupTexts,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(documents: Entity<Documents>, plan: SetupPlan, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&documents, |this, _, event: &DocumentEvent, cx| {
             this.event(event, cx)
         })
         .detach();
         Self {
-            folder: folder.to_owned(),
             documents,
-            parts: [
-                Part {
-                    path: folder.join(texts.dut_file),
-                    text: texts.dut,
+            parts: plan
+                .files
+                .into_iter()
+                .map(|f| Part {
+                    path: f.path,
+                    text: f.text,
+                    before: match f.change {
+                        SetupFileChange::New => None,
+                        SetupFileChange::Changed { before, .. } => Some(before),
+                    },
                     state: FileState::New,
-                },
-                Part {
-                    path: folder.join(texts.bench_file),
-                    text: texts.bench,
-                    state: FileState::New,
-                },
-            ],
+                })
+                .collect(),
             started: false,
         }
     }
@@ -78,18 +85,10 @@ impl SetupWrite {
             return;
         }
         self.started = true;
-        if !self.folder.is_absolute()
-            || self
-                .parts
-                .iter()
-                .any(|p| p.path.parent() != Some(self.folder.as_path()))
-        {
+        if self.parts.is_empty() || self.parts.iter().any(|p| !p.path.is_absolute()) {
             for part in &mut self.parts {
                 part.state = FileState::Failed(
-                    reason(
-                        "A file name in the chosen folder is required",
-                        "선택한 폴더 안의 파일 이름 필요",
-                    ),
+                    reason("An absolute file path is required", "파일의 절대 경로 필요"),
                     None,
                 );
             }
@@ -105,14 +104,26 @@ impl SetupWrite {
                 }
                 _ => continue,
             }
-            part.state = match self.documents.update(cx, |d, cx| d.create(&part.path, cx)) {
-                Ok(request) => FileState::Creating(request),
-                Err(e) => FileState::Failed(
-                    LocalizedText::render(|lang| {
-                        crate::document_words::create_refused_cause_in(lang, &e)
-                    }),
-                    None,
-                ),
+            part.state = if part.before.is_some() {
+                match self.documents.update(cx, |d, cx| d.open(&part.path, cx)) {
+                    Ok(request) => FileState::Opening(request),
+                    Err(e) => FileState::Failed(
+                        LocalizedText::render(|lang| {
+                            crate::document_words::open_error_system_text_in(lang, &e)
+                        }),
+                        None,
+                    ),
+                }
+            } else {
+                match self.documents.update(cx, |d, cx| d.create(&part.path, cx)) {
+                    Ok(request) => FileState::Creating(request),
+                    Err(e) => FileState::Failed(
+                        LocalizedText::render(|lang| {
+                            crate::document_words::create_refused_cause_in(lang, &e)
+                        }),
+                        None,
+                    ),
+                }
             };
         }
         self.advance(cx);
@@ -122,34 +133,47 @@ impl SetupWrite {
         self.parts
             .iter()
             .any(|p| matches!(p.state, FileState::Failed(..)))
-            && !self
-                .parts
-                .iter()
-                .any(|p| matches!(p.state, FileState::Creating(_) | FileState::Writing(..)))
+            && !self.parts.iter().any(|p| {
+                matches!(
+                    p.state,
+                    FileState::Creating(_) | FileState::Opening(_) | FileState::Writing(..)
+                )
+            })
     }
-    /// The state of each of the two files in `lang`. `저장 중` and `저장됨` are the declared
-    /// pairs (`ux.md` 3); the paths are the files' own.
-    pub fn states_in(&self, lang: Language) -> [(Arc<Path>, String); 2] {
-        self.parts.each_ref().map(|p| {
-            (
-                Arc::from(p.path.as_path()),
-                match &p.state {
-                    FileState::New => lang.label("Before writing", "작성 전").into(),
-                    FileState::Creating(_) => lang.label("Checking file", "파일 확인 중").into(),
-                    FileState::Draft(_) | FileState::Prepared(..) => {
-                        lang.label("Before save", "저장 전").into()
-                    }
-                    FileState::Writing(..) => StatusWord::Saving.text(lang).into(),
-                    FileState::Saved => StatusWord::Saved.text(lang).into(),
-                    FileState::Failed(why, _) => hbs_schema::human_format!(
-                        lang,
-                        "Could not save · {}",
-                        "저장하지 못함 · {}",
-                        why.text(lang)
-                    ),
-                },
-            )
-        })
+    /// Whether every file of the plan was written.
+    pub fn saved(&self) -> bool {
+        self.parts
+            .iter()
+            .all(|p| matches!(p.state, FileState::Saved))
+    }
+    /// The state of each file in `lang`, in the plan's order. `저장 중` and `저장됨` are the
+    /// declared pairs (`ux.md` 3); the paths are the files' own.
+    pub fn states_in(&self, lang: Language) -> Vec<(Arc<Path>, String)> {
+        self.parts
+            .iter()
+            .map(|p| {
+                (
+                    Arc::from(p.path.as_path()),
+                    match &p.state {
+                        FileState::New => lang.label("Before writing", "작성 전").into(),
+                        FileState::Creating(_) | FileState::Opening(_) => {
+                            lang.label("Checking file", "파일 확인 중").into()
+                        }
+                        FileState::Draft(_) | FileState::Prepared(..) => {
+                            lang.label("Before save", "저장 전").into()
+                        }
+                        FileState::Writing(..) => StatusWord::Saving.text(lang).into(),
+                        FileState::Saved => StatusWord::Saved.text(lang).into(),
+                        FileState::Failed(why, _) => hbs_schema::human_format!(
+                            lang,
+                            "Could not save · {}",
+                            "저장하지 못함 · {}",
+                            why.text(lang)
+                        ),
+                    },
+                )
+            })
+            .collect()
     }
     fn changed(&self, cx: &mut Context<Self>) {
         cx.emit(SetupWriteEvent::Changed);
@@ -175,6 +199,19 @@ impl SetupWrite {
                     }),
                     None,
                 ),
+                (FileState::Opening(p), DocumentEvent::Opened { request, id }) if p == request => {
+                    FileState::Draft(*id)
+                }
+                (FileState::Opening(p), DocumentEvent::OpenFailed { request, error, .. })
+                    if p == request =>
+                {
+                    FileState::Failed(
+                        LocalizedText::render(|lang| {
+                            crate::document_words::open_error_system_text_in(lang, error)
+                        }),
+                        None,
+                    )
+                }
                 (FileState::Writing(p, r), DocumentEvent::Saved { id, revision })
                     if p == id && r == revision =>
                 {
@@ -205,14 +242,9 @@ impl SetupWrite {
             return;
         }
         self.advance(cx);
-        if self
-            .parts
-            .iter()
-            .all(|p| matches!(p.state, FileState::Saved))
-        {
+        if self.saved() {
             cx.emit(SetupWriteEvent::Saved {
-                dut: self.parts[0].path.clone(),
-                bench: self.parts[1].path.clone(),
+                files: self.parts.iter().map(|p| p.path.clone()).collect(),
             });
         }
         self.changed(cx);
@@ -226,23 +258,40 @@ impl SetupWrite {
         }) {
             return;
         }
-        // Validate both documents in the same foreground update before changing either one.
+        // Check every document in the same foreground update before changing any: a created
+        // one is still empty and unedited; an opened one has no unsaved edit and holds the text
+        // the plan was made from.
         for p in &mut self.parts {
             match p.state {
-                FileState::Draft(id)
-                    if self
-                        .documents
-                        .read(cx)
-                        .snapshot(id)
-                        .is_none_or(|s| !s.text.as_bytes().is_empty() || s.can_undo) =>
-                {
-                    p.state = FileState::Failed(
-                        reason(
-                            "The document was edited after it was created",
-                            "문서를 만든 뒤 다른 편집이 있음",
-                        ),
-                        None,
-                    );
+                FileState::Draft(id) => {
+                    let snapshot = self.documents.read(cx).snapshot(id);
+                    let why = match (&p.before, snapshot) {
+                        (_, None) => Some(reason("Document closed", "문서가 닫힘")),
+                        (None, Some(s)) if !s.text.as_bytes().is_empty() || s.can_undo => {
+                            Some(reason(
+                                "The document was edited after it was created",
+                                "문서를 만든 뒤 다른 편집이 있음",
+                            ))
+                        }
+                        (Some(_), Some(s)) if s.dirty => Some(LocalizedText::render(|lang| {
+                            hbs_schema::human_format!(
+                                lang,
+                                "Unavailable (unsaved edits {})",
+                                "쓸 수 없음(저장 안 된 편집 {})",
+                                p.path.display()
+                            )
+                        })),
+                        (Some(before), Some(s)) if s.text.as_bytes() != before.as_bytes() => {
+                            Some(reason(
+                                "The file changed after the plan was made",
+                                "편집안을 지은 뒤 파일이 바뀜",
+                            ))
+                        }
+                        _ => None,
+                    };
+                    if let Some(why) = why {
+                        p.state = FileState::Failed(why, None);
+                    }
                 }
                 FileState::Prepared(id, rev)
                     if self
@@ -267,15 +316,13 @@ impl SetupWrite {
         }
         for p in &mut self.parts {
             if let FileState::Draft(id) = p.state {
+                let before = p.before.as_deref().unwrap_or("");
                 let result = self.documents.update(cx, |d, cx| {
                     let initial = d.snapshot(id).ok_or(crate::EditFailure::UnknownDocument)?;
                     d.edit(
                         id,
                         initial.revision,
-                        &[Patch {
-                            range: ByteRange { start: 0, end: 0 },
-                            text: p.text.clone(),
-                        }],
+                        &[narrowest(before, &p.text)],
                         EditMerge::NewStep,
                         cx,
                     )
@@ -307,5 +354,34 @@ impl SetupWrite {
                 };
             }
         }
+    }
+}
+/// The one patch that turns `before` into `after`: the bytes between their common start and
+/// their common end (on character boundaries), so the edit touches only what changed.
+fn narrowest(before: &str, after: &str) -> Patch {
+    let mut start = before
+        .bytes()
+        .zip(after.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !before.is_char_boundary(start) || !after.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut end = before[start..]
+        .bytes()
+        .rev()
+        .zip(after[start..].bytes().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !before.is_char_boundary(before.len() - end) || !after.is_char_boundary(after.len() - end)
+    {
+        end -= 1;
+    }
+    Patch {
+        range: ByteRange {
+            start,
+            end: before.len() - end,
+        },
+        text: after[start..after.len() - end].to_owned(),
     }
 }

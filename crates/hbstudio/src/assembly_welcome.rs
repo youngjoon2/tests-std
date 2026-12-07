@@ -2,11 +2,10 @@
 use super::Assembly;
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity};
-use hbs_view_bench::{BenchEditorServices, BenchSetupWizard, SetupWizardEvent};
 use hbs_view_dut::{NewProjectEvent, NewProjectWizard};
 use hbs_view_welcome::{WelcomeAction, WelcomeView};
 use hbs_workspace::{NavTarget, Target};
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 impl Assembly {
     pub fn welcome_view(&self) -> Option<Entity<WelcomeView>> {
         self.parts.welcome.borrow().clone()
@@ -236,14 +235,14 @@ impl Assembly {
         if !self.workspace_available(cx) {
             return;
         }
-        let Some(registries) = self.models.registries().cloned() else {
+        if self.models.registries().is_none() {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| lang.label("Unavailable (no registry)", "쓸 수 없음(레지스트리 없음)"),
                 cx,
             );
             return;
-        };
+        }
         if let Err(e) = self.open_folder(path, cx) {
             self.translated_notice(
                 NoticeLevel::Error,
@@ -252,49 +251,6 @@ impl Assembly {
             );
             return;
         }
-        let Some(id) = hbs_shell::DialogId::new("hbstudio.setup") else {
-            return;
-        };
-        let Some(look) = self.main_appearance.clone() else {
-            return;
-        };
-        let services = BenchEditorServices {
-            documents: self.models.documents.clone(),
-            registries,
-            station: self.models.station.clone(),
-        };
-        let folder: Arc<Path> = Arc::from(path);
-        let result = self.in_main_window(cx, |shell, w, cx| {
-            let view = cx.new(|cx| BenchSetupWizard::new(services, folder, look, w, cx));
-            shell
-                .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
-                .map(|_| view)
-        });
-        match result {
-            Some(Ok(v)) => cx
-                .subscribe(&v, move |this, _, e: &SetupWizardEvent, cx| {
-                    let closed = this.in_main_window(cx, |s, w, cx| {
-                        s.update(cx, |s, cx| s.close_dialog(&id, w, cx))
-                    });
-                    if let Some(Err(e)) = closed {
-                        this.error_notice(NoticeLevel::Warning, &e, cx);
-                        return;
-                    }
-                    if let SetupWizardEvent::Saved { dut, bench } = e {
-                        this.models.context.update(cx, |c, cx| {
-                            c.set(
-                                Some(dut.clone().into()),
-                                Some(bench.clone().into()),
-                                Some(Target::Bench),
-                                cx,
-                            )
-                        });
-                        this.open_document(bench, NavTarget::Start, cx);
-                    }
-                })
-                .detach(),
-            Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
-            None => (),
-        }
+        self.open_setup(hbs_view_bench::SetupMode::New, path, cx);
     }
 }

@@ -1545,3 +1545,18 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **신호 항목.** 상태 표시줄의 신호 항목의 줄을 누르면, 그 줄이 대화 패널을 가리키고 대화 패널에 답 단추로 기다리는 카드가 있을 때 `focus_waiting_card`의 길로 간다(`signal_to_waiting_card`). 단추 없는 기다림(무장 확인, 벤치 실행 확인, 실행 전 확인, 마법사)은 앞처럼 패널만 보인다.
 - **에이전트 경로의 [찾아보기…].** 설정 창의 `BrowseRequested(key)`는 다른 경로 창과 같이 벤치가 연결된 동안 먼저 안전 상태로 키의 경고를 거친다(`before_path`의 `PathPurpose::AgentPath`). 시스템 경로 창(`path_window::open_one`, 파일 하나, `파일 선택`)이 고른 경로는 설정 창의 `browsed`로 칸에 들어가 친 것과 같이 쓰인다. 그새 설정 창이 닫혔으면 `Settings::set`로 쓰고 거부는 알림이다. 유니코드 글이 아닌 경로는 쓰지 않고 `저장하지 못함: 고른 경로가 유니코드 글이 아님: <경로>` 알림이다. 닫은 창은 아무것도 바꾸지 않는다.
 - 시험: `tests/uxr_w3n/mod.rs`. `closed_conversations_are_read_in_this_run_only`(팔레트의 세 이유, 닫은 대화의 목록과 읽기, 대화 폴더 밖의 파일에 그 글이 없음, 다시 띄운 앱에 닫은 대화 없음, 조작 동작 서른다섯), `the_browse_button_writes_the_chosen_file_and_a_closed_window_changes_nothing`, `the_review_and_the_waiting_card_with_a_stand_in_agent`(손 대본의 가짜 상대 `review.script`: 기다리는 카드로 가기가 답하지 않음, 검토가 첫 조각으로 열림, 원문 줄로 가기와 `보기: 뒤로`, 모두 거절의 셸 물음과 `escape`, 확인한 거절, 닫은 세션의 행).
+
+## 꾸러미 UXR-W3H: 첫 벤치를 한 흐름으로 (계약 변경 UXR-C4, ADR 0072의 묶음 H)
+
+화면의 규칙은 `ux.md` 2.3절, 마법사는 `hbs_view_bench.md`, 팩 관리자의 입구는 `hbs_view_packs.md`의 「꾸러미 UXR-W3H」다. 코드는 `assembly_w3h.rs`다.
+
+- **대화상자.** 마법사는 셸의 대화 상자 `hbstudio.setup`이고 조립이 `setup`에 쥔다(`setup_wizard()`). `벤치 설정…`(메뉴, 팔레트, 벤치 패널, 환영 쪽)은 새 벤치, `벤치: 장비 더하기…`는 상태 표시줄이 고른 DUT 프로필과 벤치 파일의 더하기 갈래(`SetupMode::Add`)로 연다. 기다리는 마법사가 있으면(아래) 같은 갈래의 그것을 다시 보인다.
+- **겹침 층 하나.** 셸은 겹침 층을 하나만 보인다(`hbs_shell.md` 46.6). 그래서 닫기의 물음과 팩 관리자의 허용 흐름은 마법사의 자리를 잠시 쓰고, 마법사는 그동안 층에서 내려 쥐고 있다가 그대로 다시 보인다(친 값과 걸음이 남는다). `ux.md` 2.3의 "마법사 위에"는 이 차례다.
+- **닫기의 물음.** `AskClose { roles }`면 마법사를 내리고 셸의 물음 `hbstudio.setup.close`를 연다: 제목 `벤치 설정을 닫음` / `Close bench setup`, 글 `적용한 역할 {n}개와 입력한 값을 버림` / `{n} applied roles and the typed values are discarded`(1이면 `1 applied role`), 단추 [취소]와 [닫기], 처음과 Escape는 [취소]다. [취소]는 마법사를 다시 보이고 [닫기]는 버린다. 물음을 열지 못하면 마법사를 다시 보인다.
+- **[프로젝트에 두기].** `PlaceTemplate { folder }`를 팩 관리자의 `place_template`로 보내고, 그 답(`TemplateAnswer`)이나 보내지 못한 까닭을 마법사의 `template_answer`로 돌려준다.
+- **[허용…].** `Allow { folder }`면 마법사를 내리고 팩 관리자를 보이고 `allow_folder`를 부른다. `AllowReady`에 id 칸에 포커스를 준다. 사람이 id를 치고 [허용]을 누르면 팩 관리자의 확인 창(셸의 물음)이고, 그 물음이 답해지면(어느 쪽이든) 마법사가 다시 보인다: 허용이면 레지스트리가 다시 읽혀 마법사는 드라이버 걸음에 남은 채 그 드라이버를 보인다.
+- **끝 화면.** `ChooseBench`는 마법사를 닫고 상태 표시줄의 고르기와 같은 `change_wiring`(DUT 프로필, 벤치 파일: 배선 변경의 확인 그대로)이다. `Preflight`는 마법사를 닫고 벤치 패널의 [사전 점검 시작]과 같은 `bench_action`이다. `OpenPackManager`는 저장했으면 닫고 아니면 내린 뒤 팩 관리자를 보인다. 저장(`Saved`)만으로는 아무것도 고르거나 점검하지 않는다(앞에는 저장하면 그 벤치를 대상으로 골랐다).
+- **명령.** `벤치: 장비 더하기…`(`hbstudio.bench.add_device`, 자유, `hbs_keymap.md` 12.9). 메뉴 Bench의 `장비 더하기…`와 벤치 패널 머리의 더 보기에 있다. 가용성은 DUT 프로필과 벤치 파일이 골라졌고, 벤치 연결도 실행도 없고, 레지스트리가 있을 때다(`쓸 수 없음(벤치 파일과 DUT 프로필을 먼저 고르세요)`, `쓸 수 없음(벤치 연결 또는 실행 중)`). 팔레트의 명령은 139개다. 명령은 창의 갱신 안에서 돌므로 대화상자는 그 뒤에 연다.
+- **템플릿 자리.** `main.rs`가 `hbs_workspace::app_places`의 `templates`(실행 파일 옆 `templates`)를 `PackPlaceInputs::with_templates`로 준다.
+- **이름 붙은 한계.** 벤치 쪽(문서 탭)의 [장비 더하기] 단추는 없다: 메뉴, 벤치 패널의 더 보기, 팔레트로 연다. 고르지 않았을 때의 다음 동작(고르기 창 열기)도 없다: 꺼진 이유만 보인다.
+- **시험.** `tests/uxr_w3h/mod.rs`: `the_driver_steps_template_is_placed_and_allowed_through_the_pack_manager`(재생 상대 `template.peer`: 거부된 두기와 행의 이유, 둔 상태, 엔진에 간 `template` 몸, 허용 흐름의 검사, id와 확인 전에는 `enable`이 가지 않음, 확인 뒤 마법사가 드라이버 걸음으로 돌아옴), `the_close_question_is_the_shells_and_the_add_command_needs_the_chosen_files`(물음의 처음 답, [취소]로 돌아온 값, [닫기], 장비 더하기의 꺼진 이유와 더하기 갈래). 열쇠 표: `fixtures/keys.rs`의 `FREE` 124.

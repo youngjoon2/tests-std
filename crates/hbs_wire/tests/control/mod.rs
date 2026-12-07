@@ -11,6 +11,7 @@ mod recover;
 mod requested_by;
 mod start;
 mod suites;
+mod template;
 
 use crate::support::raw;
 use hbs_wire::control::*;
@@ -177,7 +178,9 @@ fn response_and_frame_tables_preserve_their_distinctions() {
     );
     table!(
         PackOperation,
-        ["inspect", "install", "enable", "disable", "develop"]
+        [
+            "inspect", "install", "enable", "disable", "develop", "template"
+        ]
     );
     table!(ReportPlace, ["input", "product", "user", "project"]);
     table!(

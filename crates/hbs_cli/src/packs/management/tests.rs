@@ -439,3 +439,101 @@ fn shown(path: &Path) -> String {
         text
     }
 }
+
+/// Package UXR-W3H (`hbs_wire.md` "UXR-C4", `template`): a template directly below the
+/// installation's own `templates\` is placed in the project's pack place with its listed files
+/// and answered with the inspection of the placed folder (`project`, `not_enabled`), no trust
+/// written; the same place again is refused naming the folder and changes nothing; a folder
+/// outside `templates\`, a request without a project, one with another member, and a template
+/// whose manifest does not read are refused with nothing written. Catches the received path
+/// trusted, a place over an existing folder, a placed template allowed, and a refusal that left
+/// a folder behind.
+#[test]
+fn a_shipped_template_is_placed_in_the_project_once_and_is_not_allowed() {
+    let tmp = hbs_testkit::scratch_dir("pack-template");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let shipped = install.templates().join("example");
+    source(&shipped);
+    let project = tmp.join("project");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join(hbs_files::PROJECT_FILE), "schema = 1\n").unwrap();
+    let place = hbs_files::project_pack_place(&project);
+    let template = |folder: &Path, project: Option<&Path>| PackAction {
+        operation: Known::Known(Op::Template),
+        project: project.map(|p| p.to_str().unwrap().into()),
+        ..ask(folder)
+    };
+    let trust = || {
+        TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap()
+            .entries
+    };
+    // Refused before anything is written.
+    let outside = tmp.join("example");
+    source(&outside);
+    assert_eq!(
+        words(apply(&template(&outside, Some(&project)), &install, &root).unwrap_err()),
+        "not a template folder of this installation"
+    );
+    let around = install.templates().join("..").join("example");
+    assert!(apply(&template(&around, Some(&project)), &install, &root).is_err());
+    assert!(
+        apply(
+            &template(install.templates(), Some(&project)),
+            &install,
+            &root
+        )
+        .is_err()
+    );
+    assert_eq!(
+        words(apply(&template(&shipped, None), &install, &root).unwrap_err()),
+        "a project is required to place a template"
+    );
+    let stated = PackAction {
+        confirmation: Some("example".into()),
+        ..template(&shipped, Some(&project))
+    };
+    assert_eq!(
+        words(apply(&stated, &install, &root).unwrap_err()),
+        "a template is placed with its folder and the project only"
+    );
+    let broken = install.templates().join("broken");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join("pack.toml"), "id = \n").unwrap();
+    assert!(apply(&template(&broken, Some(&project)), &install, &root).is_err());
+    assert!(!place.exists(), "a refusal left the project pack location");
+    // Placed: the listed files, the report of the placed folder, no permission.
+    let placed = apply(&template(&shipped, Some(&project)), &install, &root).unwrap();
+    let folder = place.join("example");
+    assert_eq!(Path::new(&placed.folder), folder);
+    assert_eq!(placed.place, Known::Known(ReportPlace::Project));
+    assert_eq!(placed.state, Known::Known(ReportState::NotEnabled));
+    assert!(placed.grant.is_none());
+    assert_eq!(fs::read(folder.join("notes.bin")).unwrap(), b"listed");
+    assert_eq!(
+        fs::read(folder.join("pack.toml")).unwrap(),
+        fs::read(shipped.join("pack.toml")).unwrap()
+    );
+    assert!(!folder.join("outside.bin").exists());
+    assert!(trust().is_empty());
+    // Never over what is there.
+    fs::write(folder.join("notes.bin"), b"edited").unwrap();
+    let again = apply(&template(&shipped, Some(&project)), &install, &root).unwrap_err();
+    let CliError::Pack { path, detail } = again else {
+        panic!("not a pack refusal")
+    };
+    assert_eq!(path, folder);
+    assert_eq!(
+        (detail.english.as_str(), detail.korean.as_str()),
+        (
+            "already in the project pack location",
+            "프로젝트 팩 자리에 이미 있음"
+        )
+    );
+    assert_eq!(fs::read(folder.join("notes.bin")).unwrap(), b"edited");
+    assert!(trust().is_empty());
+    fs::remove_dir_all(tmp).unwrap();
+}

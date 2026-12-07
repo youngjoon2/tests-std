@@ -178,6 +178,18 @@ impl LocalSection {
         Ok(())
     }
 
+    /// The driver the page's bench gives `device` (package UXR-W3H: the address field of the
+    /// 「이 PC」 section offers the discovery's answer for that driver); `None` when the page's
+    /// bench was not read or has no such device.
+    pub fn driver_of(&self, device: &hbs_schema::Name) -> Option<&hbs_schema::TypeName> {
+        self.shared
+            .as_ref()?
+            .devices
+            .iter()
+            .find(|d| &d.name == device)
+            .map(|d| &d.driver.value)
+    }
+
     /// Whether an edit can be made: the state is not unavailable.
     pub fn editable(&self) -> bool {
         !matches!(self.state, LocalLayerState::Unavailable(_)) && self.path.is_some()

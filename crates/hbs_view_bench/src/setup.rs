@@ -1,6 +1,6 @@
-//! The bench setup wizard authors two ordinary files (FX-WIZ, FR-UXB-21). It goes in the design's
-//! order, one step at a time: device type → driver → discovered address → expected identity →
-//! roles and limits (design 10, ux.md 2.1, DUT-7).
+//! The bench setup wizard (FX-WIZ, FR-UXB-21; ADR 0072 decision 1, `ux.md` 2.3, DUT-7,
+//! DUT-11). It goes in the design's order, one step at a time: device type → driver → roles
+//! and limits → this PC's values → files to write.
 //!
 //! - A step's pickers offer what the registry declares for the choices of the steps before it
 //!   (types, drivers, transports, the driver's identity fields, channels and groups, the type's
@@ -9,10 +9,22 @@
 //!   render, and searched by the text typed.
 //! - A value typed that is in no list is refused at its step with the reason; the next step is
 //!   reached only through [Next], which checks the step. Going back keeps what was typed.
-//! - Inventory is read-only, and a clue the system gave stays apart from the expected identity a
-//!   person types. The two files are composed by `BenchSetup::compose`, the same bytes as before.
+//! - A new bench is written in two layers: the shared layer of schema 2 (the name, each
+//!   device's driver, the wiring) and this PC's local layer (each device's address and expected
+//!   identity). A device added to a bench that is there changes only the lines it touches. The
+//!   files are shown, path and text, before they are saved; the save writes what was shown.
+//! - The driver step of a type no driver implements says why, lists the app folder's templates
+//!   whose manifest declares a driver of the type, and offers [Place in project] and [Allow…].
+//!   The wizard only asks: the assembly sends the template request through the pack manager's
+//!   request and opens the pack manager's allow flow with its two confirmations.
+//! - Nothing is placed, allowed, saved, chosen or checked without a person's press.
+mod driver;
+mod files;
+
 use super::BenchEditorServices;
 use crate::editor::{Said, in_both, said};
+use driver::{DriverGuide, Placing, RowAction};
+use files::{Preview, PreviewRow};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Render, SharedString,
     Subscription, Window, div, prelude::*,
@@ -27,10 +39,12 @@ use hbs_ui::{
     focus_handle,
 };
 use hbs_workspace::{
-    BenchDriverFields, BenchSetup, RegistryEvent, RegistryReady, RegistryState, SetupDevice,
-    SetupLimits, SetupRail, SetupRole, SetupWrite, SetupWriteEvent,
+    BenchAddition, BenchDriverFields, BenchSetup, ExistingBench, RegistryEvent, RegistryReady,
+    RegistryState, SetupDevice, SetupLimits, SetupPlan, SetupRail, SetupRole, SetupWrite,
+    SetupWriteEvent, TemplateShelf,
 };
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -38,34 +52,66 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub enum SetupWizardEvent {
+    /// Close the wizard now: nothing typed or applied is lost, or the files were saved.
     Cancel,
-    Saved { dut: PathBuf, bench: PathBuf },
+    /// The person asked to close while roles were applied or values typed: the assembly asks
+    /// once before it closes (`ux.md` 2.3 「닫기」). `roles` is the number of applied roles.
+    AskClose { roles: usize },
+    /// Every file of the plan was written; `dut` and `bench` are the profile and the shared
+    /// layer the setup wrote or changed.
+    Saved {
+        files: Vec<PathBuf>,
+        dut: PathBuf,
+        bench: PathBuf,
+    },
+    /// [Place in project] on a template row: the template folder to place. The answer comes
+    /// back through [`BenchSetupWizard::template_answer`].
+    PlaceTemplate { folder: Arc<Path> },
+    /// [Allow…] on a pack row: the pack folder whose allow flow (inspection, the typed pack id,
+    /// the confirmation) the assembly opens. The wizard stays on its step.
+    Allow { folder: Arc<Path> },
+    /// The end screen's [Choose as bench]: the status bar's choice of these files, with its own
+    /// confirmation of a wiring change.
+    ChooseBench { dut: PathBuf, bench: PathBuf },
+    /// The end screen's [Start preflight]: the bench panel's same request.
+    Preflight,
+    /// Open the pack manager, with the pack `pack` chosen when given (the end screen's
+    /// conformance test, the driver step's install of a pack).
+    OpenPackManager { pack: Option<TypeName> },
 }
 
-/// The wizard's steps, in the design's order.
+/// What the wizard writes: a new bench, or a device added to the bench and DUT profile the
+/// status bar chose (`ux.md` 2.3 「있는 벤치에 더하기」).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupMode {
+    New,
+    Add { dut: Arc<Path>, bench: Arc<Path> },
+}
+
+/// The wizard's steps, in the design's order (ADR 0072 decision 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SetupStep {
     Type,
     Driver,
-    Address,
-    Identity,
     Role,
+    ThisPc,
+    Files,
 }
 impl SetupStep {
     pub const ALL: [Self; 5] = [
         Self::Type,
         Self::Driver,
-        Self::Address,
-        Self::Identity,
         Self::Role,
+        Self::ThisPc,
+        Self::Files,
     ];
     pub fn title(self, lang: UiLanguage) -> &'static str {
         match self {
             Self::Type => lang.label("Device type", "장비 타입"),
             Self::Driver => lang.label("Driver", "드라이버"),
-            Self::Address => lang.label("Discovered address", "탐색한 주소"),
-            Self::Identity => lang.label("Expected identity", "기대 신원"),
             Self::Role => lang.label("Roles and limits", "역할과 한계"),
+            Self::ThisPc => lang.label("Values of this PC", "이 PC 값"),
+            Self::Files => lang.label("Files to write", "쓸 파일"),
         }
     }
     fn before(self) -> Option<Self> {
@@ -76,16 +122,13 @@ impl SetupStep {
     }
 }
 
-/// A field of the wizard. The fields with a list are picked with the kit's combo box.
+/// A field of the wizard. The fields with a list are picked with the kit's combo box. The
+/// order is the order of the steps, and in a step the tab order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupField {
     Type,
     Driver,
-    Transport,
-    Address,
     Device,
-    IdentityKey,
-    IdentityValue,
     Role,
     Route,
     Groups,
@@ -103,16 +146,16 @@ pub enum SetupField {
     Current,
     Dut,
     Bench,
+    Transport,
+    Address,
+    IdentityKey,
+    IdentityValue,
 }
 impl SetupField {
     pub const ALL: [Self; 24] = [
         Self::Type,
         Self::Driver,
-        Self::Transport,
-        Self::Address,
         Self::Device,
-        Self::IdentityKey,
-        Self::IdentityValue,
         Self::Role,
         Self::Route,
         Self::Groups,
@@ -130,13 +173,18 @@ impl SetupField {
         Self::Current,
         Self::Dut,
         Self::Bench,
+        Self::Transport,
+        Self::Address,
+        Self::IdentityKey,
+        Self::IdentityValue,
     ];
     pub fn step(self) -> SetupStep {
         match self {
             Self::Type => SetupStep::Type,
             Self::Driver => SetupStep::Driver,
-            Self::Transport | Self::Address => SetupStep::Address,
-            Self::Device | Self::IdentityKey | Self::IdentityValue => SetupStep::Identity,
+            Self::Transport | Self::Address | Self::IdentityKey | Self::IdentityValue => {
+                SetupStep::ThisPc
+            }
             _ => SetupStep::Role,
         }
     }
@@ -225,14 +273,7 @@ fn missing_debugger_pack(
     kind: &TypeId,
     registry: &hbs_catalog::Registry,
 ) -> Option<DebuggerGuidance> {
-    if TypeId::parse(DEBUGGER_TYPE).as_ref() != Some(kind)
-        || registry
-            .packs()
-            .iter()
-            .filter(|pack| pack.selected)
-            .flat_map(|pack| &pack.drivers)
-            .any(|driver| driver.implements.contains(kind))
-    {
+    if TypeId::parse(DEBUGGER_TYPE).as_ref() != Some(kind) || driver::implemented(registry, kind) {
         return None;
     }
     let templates = DEBUGGER_TEMPLATES
@@ -366,38 +407,57 @@ struct Input {
 struct Chosen {
     kind: Option<TypeId>,
     driver: Option<TypeName>,
-    transport: Option<String>,
-    address: Option<String>,
-    device: Option<SetupDevice>,
+    /// The device the `이 PC 값` step gives values to: the one the role step named at its
+    /// [Next].
+    device: Option<Name>,
 }
 
-/// The wizard's buttons besides the step strip.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The bench an addition goes to, as read when the wizard opened.
+#[derive(Clone, Debug)]
+struct Target {
+    dut: Arc<Path>,
+    bench: Arc<Path>,
+    /// What the bench declares, or why it cannot take a device.
+    existing: Option<Result<ExistingBench, LocalizedText>>,
+}
+
+/// The wizard's buttons besides the step strip and the rows of the driver step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     Back,
     Next,
     Discover,
     Apply,
     Save,
+    ChooseBench,
+    Preflight,
+    Conformance,
     Close,
 }
-const ACTS: [Act; 6] = [
+const ACTS: [Act; 9] = [
     Act::Back,
     Act::Next,
     Act::Discover,
     Act::Apply,
     Act::Save,
+    Act::ChooseBench,
+    Act::Preflight,
+    Act::Conformance,
     Act::Close,
 ];
 
 pub struct BenchSetupWizard {
     services: BenchEditorServices,
+    /// The project's folder: a new bench's files are written there, and its `.gitignore` is
+    /// read for the local layer's line.
     folder: Arc<Path>,
+    mode: SetupMode,
+    target: Option<Target>,
     look: Entity<UiAppearance>,
     inputs: Vec<Input>,
     step: SetupStep,
     step_focus: [FocusHandle; 5],
-    focus: [FocusHandle; 6],
+    focus: [FocusHandle; 9],
     chosen: Chosen,
     devices: Vec<SetupDevice>,
     roles: Vec<SetupRole>,
@@ -412,7 +472,18 @@ pub struct BenchSetupWizard {
     /// The Driver step's guidance while no debugger pack is installed for the chosen type
     /// ([`missing_debugger_pack`]); made with the step's offers.
     debugger: Option<DebuggerGuidance>,
+    /// The app folder's templates as read once (`None`: not read yet, or no place was given).
+    shelf: Option<Result<Arc<TemplateShelf>, LocalizedText>>,
+    /// The template requests the wizard asked for and their answers, by template folder.
+    placing: HashMap<Arc<Path>, Placing>,
+    /// The driver step's reason, rows and next steps; made with the step's offers.
+    guide: DriverGuide,
+    /// The files the `쓸 파일` step shows and [Save] writes, and their preview.
+    plan: Option<Arc<SetupPlan>>,
+    preview: Preview,
     writer: Option<Entity<SetupWrite>>,
+    /// The profile and shared layer a save wrote: the end screen's choices.
+    saved: Option<(PathBuf, PathBuf)>,
     draft: Rc<()>,
     /// The body's scroll place and its vertical bar: a step whose rows are taller than the
     /// dialog's body scrolls it with the kit's bar (BB3-UI F1, `ux.md` 4).
@@ -466,7 +537,7 @@ fn address_required() -> LocalizedText {
         .to_owned()
     })
 }
-/// `Conflicting connections or identities for the same device` in both languages.
+/// `Conflicting drivers for the same device` in both languages.
 fn conflicting() -> LocalizedText {
     said(|lang| {
         lang.label(
@@ -504,18 +575,33 @@ fn refused(lang: UiLanguage, field: SetupField, reason: &str) -> String {
 }
 impl gpui::Focusable for BenchSetupWizard {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        let first = SetupField::ALL
+        match SetupField::ALL
             .into_iter()
-            .find(|f| f.step() == self.step)
-            .unwrap_or(SetupField::Type);
-        self.inputs[first as usize].input.focus_handle(cx)
+            .find(|f| f.step() == self.step && self.field_shown(*f))
+        {
+            Some(first) => self.inputs[first as usize].input.focus_handle(cx),
+            None => self.focus[Act::Save as usize].clone(),
+        }
     }
 }
 impl EventEmitter<SetupWizardEvent> for BenchSetupWizard {}
 impl BenchSetupWizard {
+    /// The wizard of a new bench, written into `folder`.
     pub fn new(
         services: BenchEditorServices,
         folder: Arc<Path>,
+        look: Entity<UiAppearance>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_mode(services, folder, SetupMode::New, look, window, cx)
+    }
+    /// The wizard of `mode`: a new bench written into `folder`, or a device added to the bench
+    /// and DUT profile of [`SetupMode::Add`] (read at once; `folder` is the project's).
+    pub fn with_mode(
+        services: BenchEditorServices,
+        folder: Arc<Path>,
+        mode: SetupMode,
         look: Entity<UiAppearance>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -526,17 +612,10 @@ impl BenchSetupWizard {
             .map(|(i, field)| Self::field(*field, &look, 10 + i as isize, window, cx))
             .collect();
         cx.subscribe(&services.registries, |this, _, _: &RegistryEvent, cx| {
-            // What the registry declares may have changed: the steps are checked again from
-            // the first, with what was typed kept.
-            this.draft = Rc::new(());
-            this.waiting = None;
-            this.chosen = Chosen::default();
-            this.step = SetupStep::Type;
-            this.offer_all(cx);
-            cx.notify();
+            this.registry_changed(cx);
         })
         .detach();
-        // The two files' save states, and whatever else the wizard said, follow a change of the
+        // The files' save states, and whatever else the wizard said, follow a change of the
         // screen language (UI-14, review I9): the status is kept in both languages.
         cx.observe(&look, |this, _, cx| {
             for p in this.inputs.iter_mut().filter_map(|i| i.pick.as_mut()) {
@@ -556,9 +635,19 @@ impl BenchSetupWizard {
         })
         .detach();
         let body_scroll = gpui::ScrollHandle::new();
+        let target = match &mode {
+            SetupMode::New => None,
+            SetupMode::Add { dut, bench } => Some(Target {
+                dut: dut.clone(),
+                bench: bench.clone(),
+                existing: None,
+            }),
+        };
         let mut w = Self {
             services,
             folder,
+            mode,
+            target,
             look,
             inputs,
             step: SetupStep::Type,
@@ -572,7 +661,13 @@ impl BenchSetupWizard {
             status: None,
             added: "".into(),
             debugger: None,
+            shelf: None,
+            placing: HashMap::new(),
+            guide: DriverGuide::default(),
+            plan: None,
+            preview: Preview::default(),
             writer: None,
+            saved: None,
             draft: Rc::new(()),
             body_bar: hbs_ui::scrollbar::Scrollbar::new(
                 hbs_ui::scrollbar::ScrollAxis::Vertical,
@@ -580,6 +675,7 @@ impl BenchSetupWizard {
             ),
             body_scroll,
         };
+        w.read_target(cx);
         w.offer_all(cx);
         w
     }
@@ -610,7 +706,7 @@ impl BenchSetupWizard {
             let input =
                 cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab, window, cx));
             let sub = cx.subscribe(&input, |w, _, event: &TextInputEvent, cx| match event {
-                TextInputEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
+                TextInputEvent::Cancelled => w.request_close(cx),
                 TextInputEvent::Rejected(error) => w.input_rejected(*error, cx),
                 // The kit's words, in one language: kept as made.
                 TextInputEvent::RenderFailed(reason) => {
@@ -638,9 +734,19 @@ impl BenchSetupWizard {
     fn value<'a>(&self, field: SetupField, cx: &'a App) -> &'a str {
         self.inputs[field as usize].input.read(cx).value().trim()
     }
+    /// Whether `field` is on the wizard: the names of the new files are not asked when a
+    /// device is added to files that are there.
+    fn field_shown(&self, field: SetupField) -> bool {
+        !(matches!(self.mode, SetupMode::Add { .. })
+            && matches!(field, SetupField::Dut | SetupField::Bench))
+    }
     /// The step on screen.
     pub fn step(&self) -> SetupStep {
         self.step
+    }
+    /// What the wizard writes.
+    pub fn mode(&self) -> &SetupMode {
+        &self.mode
     }
     /// The text input of `field` (for a picker, the input of its combo box).
     pub fn input(&self, field: SetupField) -> Entity<TextInput> {
@@ -661,6 +767,94 @@ impl BenchSetupWizard {
     /// The status line in `lang`; empty while nothing is said.
     fn status_in(&self, lang: UiLanguage) -> &str {
         self.status.as_ref().map_or("", |said| said.text(lang))
+    }
+    /// The files the `쓸 파일` step shows and [Save] writes; `None` before that step.
+    pub fn plan(&self) -> Option<&SetupPlan> {
+        self.plan.as_deref()
+    }
+    /// The lines the `쓸 파일` step shows, in `lang` (heads, notes and the files' lines).
+    pub fn preview_lines(&self, lang: UiLanguage) -> Vec<String> {
+        self.preview.lines(lang)
+    }
+    /// Whether the files were saved (the end screen is on).
+    pub fn saved(&self) -> bool {
+        self.saved.is_some()
+    }
+    /// The driver step's rows in `lang`: the row's words, what it says of itself, and whether
+    /// its button places a template, allows a pack, or none.
+    pub fn driver_rows(&self, lang: UiLanguage) -> Vec<(String, String, Option<&'static str>)> {
+        self.guide.rows_in(lang)
+    }
+    /// The driver step's lines above its rows in `lang`: the reason, the next steps, and what
+    /// the templates' list says when it has no row.
+    pub fn driver_lines(&self, lang: UiLanguage) -> Vec<String> {
+        self.guide.lines_in(lang)
+    }
+    /// The press of the driver step's row `index`: [Place in project] or [Allow…], or what it
+    /// says when its button is off.
+    pub fn press_row(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(row) = self.guide.rows.get(index) else {
+            return;
+        };
+        if let Some(reason) = &row.off {
+            let reason = reason.clone();
+            self.status = Some(Said::Both(said(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({})",
+                    "쓸 수 없음({})",
+                    lang.select(&reason[0], &reason[1])
+                )
+            })));
+            cx.notify();
+            return;
+        }
+        match &row.action {
+            RowAction::Place(folder) => {
+                self.placing.insert(folder.clone(), Placing::Waiting);
+                cx.emit(SetupWizardEvent::PlaceTemplate {
+                    folder: folder.clone(),
+                });
+                self.offer_all(cx);
+            }
+            RowAction::Allow(folder) => cx.emit(SetupWizardEvent::Allow {
+                folder: folder.clone(),
+            }),
+            RowAction::Install => cx.emit(SetupWizardEvent::OpenPackManager { pack: None }),
+            RowAction::None => {}
+        }
+        cx.notify();
+    }
+    /// The engine's answer to the template request for `folder`: the placed pack's state
+    /// word, or why nothing was placed (in both languages). The row says it; the registry's
+    /// reload then shows the pack in the project.
+    pub fn template_answer(
+        &mut self,
+        folder: &Path,
+        answer: Result<LocalizedText, LocalizedText>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self.placing.keys().find(|k| k.as_ref() == folder).cloned() else {
+            return;
+        };
+        self.placing.insert(key, Placing::Answered(answer));
+        self.offer_all(cx);
+        cx.notify();
+    }
+    /// [Close] and Escape: closes at once when nothing would be lost (or after a save), and
+    /// otherwise asks the assembly to ask once (`ux.md` 2.3 「닫기」).
+    pub fn request_close(&mut self, cx: &mut Context<Self>) {
+        let typed = self
+            .inputs
+            .iter()
+            .any(|i| !i.input.read(cx).value().trim().is_empty());
+        if self.saved.is_some() || (self.roles.is_empty() && !typed) {
+            cx.emit(SetupWizardEvent::Cancel);
+        } else {
+            cx.emit(SetupWizardEvent::AskClose {
+                roles: self.roles.len(),
+            });
+        }
     }
     /// The chosen driver's declaration in the registry.
     fn driver(&self, ready: &RegistryReady) -> Option<BenchDriverFields> {
@@ -763,13 +957,11 @@ impl BenchSetupWizard {
                     .collect()
             }
             SetupField::IdentityValue => {
-                let Some(address) = &self.chosen.address else {
-                    return Vec::new();
-                };
+                let address = self.value(SetupField::Address, cx);
                 let Some(found) = self.discovered(cx) else {
                     return Vec::new();
                 };
-                let Some(c) = found.iter().find(|c| c.address == *address) else {
+                let Some(c) = found.iter().find(|c| c.address == address) else {
                     return Vec::new();
                 };
                 [
@@ -864,12 +1056,159 @@ impl BenchSetupWizard {
             self.offer(field, cx);
         }
         self.debugger = self.debugger_guidance(cx);
+        // While the registry loads again (a template placed, a pack allowed) the step keeps
+        // what it said: the rows come back with the new registry.
+        if self.ready(cx).is_some() || self.chosen.kind.is_none() {
+            self.guide = self.driver_guide(cx);
+        }
     }
     /// [`missing_debugger_pack`] for the type the Type step chose, with the registry's drivers.
     fn debugger_guidance(&self, cx: &App) -> Option<DebuggerGuidance> {
         let kind = self.chosen.kind.as_ref()?;
         let ready = self.ready(cx)?;
         missing_debugger_pack(self.lang(cx), kind, &ready.snapshot().registry)
+    }
+    /// The driver step's reason, template rows and allow rows for the chosen type.
+    fn driver_guide(&mut self, cx: &mut Context<Self>) -> DriverGuide {
+        let (Some(kind), Some(ready)) = (self.chosen.kind.clone(), self.ready(cx)) else {
+            return DriverGuide::default();
+        };
+        let registries = self.services.registries.read(cx);
+        let project = registries.project_pack_place();
+        let no_project = match ready.project_file() {
+            hbs_workspace::ProjectFileState::NoFolder => Some(["no open folder", "열린 폴더 없음"]),
+            hbs_workspace::ProjectFileState::Read(_) if project.is_some() => None,
+            _ => Some(["no project file", "프로젝트 파일 없음"]),
+        };
+        let guide = driver::guide(driver::Inputs {
+            kind: &kind,
+            ready: &ready,
+            registries,
+            shelf: self.shelf.as_ref(),
+            placing: &self.placing,
+            no_project,
+        });
+        let mut guide = guide;
+        guide.focus(&mut self.guide, cx);
+        guide
+    }
+    /// Reads the app folder's templates once, on the background executor.
+    fn read_shelf(&mut self, cx: &mut Context<Self>) {
+        if self.shelf.is_some() {
+            return;
+        }
+        let Some(place) = self.services.registries.read(cx).templates_place().cloned() else {
+            return;
+        };
+        let job = cx.background_spawn(async move { hbs_workspace::read_templates(&place) });
+        cx.spawn(async move |this, cx| {
+            let shelf = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.shelf = Some(shelf.map(Arc::new));
+                this.offer_all(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    /// Reads what the bench of an addition declares, on the background executor: the texts an
+    /// open document holds, the disk's otherwise.
+    fn read_target(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = &self.target else {
+            return;
+        };
+        let (dut, bench) = (target.dut.to_path_buf(), target.bench.to_path_buf());
+        let given = match self.open_texts(&[&dut, &bench], cx) {
+            Ok(given) => given,
+            Err(why) => {
+                if let Some(target) = self.target.as_mut() {
+                    target.existing = Some(Err(why));
+                }
+                return;
+            }
+        };
+        let lang = self.lang(cx);
+        let job = cx.background_spawn(async move {
+            let texts = hbs_workspace::read_addition_texts(&dut, &bench, &given)?;
+            in_both(crate::model_language(lang), |language| {
+                hbs_workspace::existing_bench(&texts.bench, language)
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let existing = job.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(target) = this.target.as_mut() {
+                    target.existing = Some(existing);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    /// The texts the open documents of `paths` hold, or why the wizard cannot use them: a
+    /// document with unsaved edits is `쓸 수 없음(저장 안 된 편집 {파일})`.
+    fn open_texts(
+        &self,
+        paths: &[&Path],
+        cx: &App,
+    ) -> Result<Vec<(PathBuf, String)>, LocalizedText> {
+        let documents = self.services.documents.read(cx);
+        let mut given = Vec::new();
+        for id in documents.ids() {
+            let Some(s) = documents.snapshot(id) else {
+                continue;
+            };
+            let Some(path) = paths.iter().find(|p| **p == s.path.as_ref()) else {
+                continue;
+            };
+            if s.dirty {
+                return Err(said(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable (unsaved edits {})",
+                        "쓸 수 없음(저장 안 된 편집 {})",
+                        path.display()
+                    )
+                }));
+            }
+            given.push((
+                path.to_path_buf(),
+                String::from_utf8_lossy(s.text.as_bytes()).into_owned(),
+            ));
+        }
+        Ok(given)
+    }
+    /// The registry changed (a pack placed or allowed, a project file saved): the offers are
+    /// made again and the wizard stays on its step while the choices before it still hold; a
+    /// type that is gone goes back to the first step, a driver that cannot be chosen any more
+    /// to the driver step (`hbs_view_packs.md` 「템플릿과 벤치 설정 마법사」).
+    fn registry_changed(&mut self, cx: &mut Context<Self>) {
+        self.draft = Rc::new(());
+        self.waiting = None;
+        if let Some(ready) = self.ready(cx) {
+            let kind_holds = self
+                .chosen
+                .kind
+                .as_ref()
+                .is_some_and(|id| ready.snapshot().registry.type_by_id(id).is_some());
+            let driver_holds = self.driver(&ready).is_some_and(|d| d.selectable());
+            if self.saved.is_none() {
+                if !kind_holds && self.step > SetupStep::Type {
+                    self.chosen = Chosen::default();
+                    self.step = SetupStep::Type;
+                } else if !driver_holds && self.step > SetupStep::Driver {
+                    self.chosen.driver = None;
+                    self.chosen.device = None;
+                    self.step = SetupStep::Driver;
+                }
+                if self.step < SetupStep::Files {
+                    self.plan = None;
+                    self.preview = Preview::default();
+                }
+            }
+        }
+        self.offer_all(cx);
+        cx.notify();
     }
     fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
         self.status = Some(Said::Both(said(|lang| {
@@ -903,6 +1242,10 @@ impl BenchSetupWizard {
                     // The addresses offered are those of the transport now typed.
                     self.offer(SetupField::Address, cx);
                 }
+                if field == SetupField::Address {
+                    // The clues offered are those of the address now typed.
+                    self.offer(SetupField::IdentityValue, cx);
+                }
                 if placed {
                     combo.update(cx, |c, cx| c.close(cx));
                 }
@@ -928,7 +1271,7 @@ impl BenchSetupWizard {
                 cx.notify();
             }
             // Escape on a closed list: the field gives the key up, as a plain field does.
-            ComboBoxEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
+            ComboBoxEvent::Cancelled => self.request_close(cx),
             ComboBoxEvent::Rejected(error) => self.input_rejected(*error, cx),
             // The kit's words, in one language: kept as made.
             ComboBoxEvent::RenderFailed(reason) => {
@@ -942,14 +1285,18 @@ impl BenchSetupWizard {
     /// [`BenchSetupWizard::next`].
     fn show(&mut self, step: SetupStep, window: &mut Window, cx: &mut Context<Self>) {
         self.step = step;
+        if step == SetupStep::Driver {
+            self.read_shelf(cx);
+        }
         self.offer_all(cx);
         let handle = gpui::Focusable::focus_handle(self, cx);
         window.focus(&handle, cx);
         cx.notify();
     }
-    /// Goes back to an earlier step; what was typed stays.
+    /// Goes back to an earlier step; what was typed stays. After a save the steps stay where
+    /// they are: the files were written.
     pub fn back_to(&mut self, step: SetupStep, window: &mut Window, cx: &mut Context<Self>) {
-        if step > self.step {
+        if step > self.step || self.saved.is_some() {
             self.status = Some(Said::Both(said(|lang| {
                 lang.label(
                     "Unavailable (finish the steps before it first)",
@@ -960,25 +1307,37 @@ impl BenchSetupWizard {
             cx.notify();
             return;
         }
+        if self.writer.is_none() {
+            self.plan = None;
+            self.preview = Preview::default();
+        }
         self.show(step, window, cx);
     }
     /// [Next]: checks the step on screen against what the steps before it chose and goes on, or
-    /// says why not and stays. A TCP address, typed because the transport is not enumerated, is
-    /// checked by the writer's own composition before the step is left.
+    /// says why not and stays. The `이 PC 값` step's [Next] makes the files of the last step
+    /// (the writer's composition, the engine's decoders) before it is left.
     pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let checked = match self.step {
             SetupStep::Type => self.check_type(cx),
             SetupStep::Driver => self.check_driver(cx),
-            SetupStep::Address => self.check_address(cx),
-            SetupStep::Identity => self.check_identity(cx),
-            SetupStep::Role => Err(said(|lang| {
-                lang.label("Apply the role or save", "역할을 적용하거나 저장하세요")
-                    .to_owned()
+            SetupStep::Role => self.check_roles(cx),
+            SetupStep::ThisPc => match self.check_this_pc(cx) {
+                Ok(()) => {
+                    self.make_plan(window, cx);
+                    return;
+                }
+                Err(e) => Err(e),
+            },
+            SetupStep::Files => Err(said(|lang| {
+                lang.label(
+                    "Save the files or go back",
+                    "파일을 저장하거나 앞으로 가세요",
+                )
+                .to_owned()
             })),
         };
         match checked {
-            Ok(Some(trial)) => self.leave_after(trial, window, cx),
-            Ok(None) => {
+            Ok(()) => {
                 if let Some(step) = self.step.after() {
                     self.status = None;
                     self.show(step, window, cx);
@@ -990,7 +1349,7 @@ impl BenchSetupWizard {
             }
         }
     }
-    fn check_type(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
+    fn check_type(&mut self, cx: &App) -> Result<(), LocalizedText> {
         let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
         let text = self.value(SetupField::Type, cx);
         if text.is_empty() {
@@ -1008,9 +1367,9 @@ impl BenchSetupWizard {
                 })
             })?;
         self.chosen.kind = Some(id);
-        Ok(None)
+        Ok(())
     }
-    fn check_driver(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
+    fn check_driver(&mut self, cx: &App) -> Result<(), LocalizedText> {
         let lang = self.lang(cx);
         let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
         let kind = self.chosen.kind.as_ref().ok_or_else(type_required)?;
@@ -1021,6 +1380,12 @@ impl BenchSetupWizard {
                 hbs_schema::language::StatusWord::NoDebuggerPack
                     .label_with(lang.labels())
                     .to_owned()
+            }));
+        }
+        // No driver of a selected pack implements the type: the step says why and what to do.
+        if !driver::implemented(&ready.snapshot().registry, kind) {
+            return Err(refused_said(SetupField::Driver, |lang| {
+                driver::no_driver(lang).to_owned()
             }));
         }
         let text = self.value(SetupField::Driver, cx);
@@ -1045,8 +1410,38 @@ impl BenchSetupWizard {
                 driver.pack_status(crate::model_language(lang)).to_owned()
             }));
         }
+        if self.chosen.driver.as_ref() != Some(&driver.driver) {
+            self.chosen.device = None;
+        }
         self.chosen.driver = Some(driver.driver.clone());
-        Ok(None)
+        Ok(())
+    }
+    /// The role step's [Next]: a role applied, and the device named in its field one that a
+    /// role wires: that device's values come next.
+    fn check_roles(&mut self, cx: &App) -> Result<(), LocalizedText> {
+        if self.roles.is_empty() {
+            return Err(said(|lang| {
+                lang.label("Apply a role first", "역할을 먼저 적용하세요")
+                    .to_owned()
+            }));
+        }
+        let device = Name::new(self.value(SetupField::Device, cx))
+            .ok_or_else(|| invalid_name(SetupField::Device))?;
+        if !self.roles.iter().any(|r| r.device == device) {
+            return Err(refused_said(SetupField::Device, |lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "no role applied to device {}",
+                    "역할을 적용하지 않은 장비 {}",
+                    device.as_str()
+                )
+            }));
+        }
+        if let Some(d) = self.devices.iter().find(|d| d.name == device) {
+            self.chosen.driver = Some(d.driver.clone());
+        }
+        self.chosen.device = Some(device);
+        Ok(())
     }
     fn check_transport(&self, cx: &App) -> Result<String, LocalizedText> {
         let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
@@ -1069,11 +1464,20 @@ impl BenchSetupWizard {
         }
         Ok(text.to_owned())
     }
-    /// The address step: a declared transport, and an address the discovery found for the
-    /// driver and that transport. An address of the transport `tcp` is typed, as before (the
-    /// standard driver does not enumerate TCP), and goes through the writer's composition at the
-    /// step (the trial's placeholder role and files are not kept).
-    fn check_address(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
+    /// The `이 PC 값` step: a declared transport, an address the discovery found for the driver
+    /// and that transport (an address of `tcp`, which no driver enumerates, is typed and read by
+    /// the composition), and an expected identity of a field the driver's identity reply
+    /// captures. They become the chosen device's values; nothing is written.
+    fn check_this_pc(&mut self, cx: &App) -> Result<(), LocalizedText> {
+        let device = self.chosen.device.clone().ok_or_else(|| {
+            said(|lang| {
+                lang.label(
+                    "Roles and limits step required",
+                    "역할과 한계 단계를 먼저 마쳐야 함",
+                )
+                .to_owned()
+            })
+        })?;
         let transport = self.check_transport(cx)?;
         let address = self.value(SetupField::Address, cx).to_owned();
         if address.is_empty() {
@@ -1088,8 +1492,7 @@ impl BenchSetupWizard {
                 .to_owned()
             }));
         }
-        let tcp = transport == "tcp";
-        if !tcp
+        if transport != "tcp"
             && !self
                 .discovered(cx)
                 .is_some_and(|found| found.iter().any(|c| c.address == address))
@@ -1102,34 +1505,6 @@ impl BenchSetupWizard {
                 .to_owned()
             }));
         }
-        self.chosen.transport = Some(transport);
-        self.chosen.address = Some(address.clone());
-        if !tcp {
-            return Ok(None);
-        }
-        let kind = self.chosen.kind.clone().ok_or_else(type_required)?;
-        let driver = self.chosen.driver.clone().ok_or_else(driver_required)?;
-        // The trial's placeholder names are well formed, and nothing of the trial is kept.
-        let (Some(device), Some(role)) = (Name::new("device"), Name::new("role")) else {
-            return Err(said(|lang| {
-                lang.label("Invalid name", "이름 형식").to_owned()
-            }));
-        };
-        Ok(Some(trial(
-            SetupDevice {
-                name: device,
-                driver,
-                address,
-                expect: vec![],
-            },
-            role,
-            kind,
-        )))
-    }
-    fn check_identity(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
-        let name =
-            |field: SetupField| Name::new(self.value(field, cx)).ok_or_else(|| invalid_name(field));
-        let device = name(SetupField::Device)?;
         let mut expect = vec![];
         if !self.value(SetupField::IdentityKey, cx).is_empty()
             || !self.value(SetupField::IdentityValue, cx).is_empty()
@@ -1141,7 +1516,8 @@ impl BenchSetupWizard {
                         .to_owned()
                 }));
             }
-            let key = name(SetupField::IdentityKey)?;
+            let key = Name::new(self.value(SetupField::IdentityKey, cx))
+                .ok_or_else(|| invalid_name(SetupField::IdentityKey))?;
             // A field the chosen driver's identity reply captures (FX-WIZ2).
             let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
             let driver = self.chosen.driver.as_ref().ok_or_else(driver_required)?;
@@ -1169,30 +1545,33 @@ impl BenchSetupWizard {
             }
             expect.push((key, value.to_owned()));
         }
-        let (Some(driver), Some(address)) =
-            (self.chosen.driver.clone(), self.chosen.address.clone())
-        else {
-            return Err(address_required());
-        };
-        let declaration = SetupDevice {
-            name: device.clone(),
-            driver,
-            address,
-            expect,
-        };
-        if self
+        let entry = self
             .devices
-            .iter()
-            .any(|d| d.name == device && *d != declaration)
-        {
-            return Err(conflicting());
-        }
-        self.chosen.device = Some(declaration);
-        Ok(None)
+            .iter_mut()
+            .find(|d| d.name == device)
+            .ok_or_else(conflicting)?;
+        entry.address = Some(address);
+        entry.expect = expect;
+        Ok(())
     }
-    /// Leaves the step on screen once the writer's composition takes `trial`; its refusal stays
-    /// on the step.
-    fn leave_after(&mut self, trial: BenchSetup, window: &mut Window, cx: &mut Context<Self>) {
+    /// The names of the files of a new bench, from their fields.
+    fn new_names(&self, cx: &App) -> Result<(Name, Name), LocalizedText> {
+        let dut = Name::new(self.value(SetupField::Dut, cx)).ok_or_else(|| {
+            said(|lang| lang.label("Invalid DUT name", "DUT 이름 형식").to_owned())
+        })?;
+        let bench = Name::new(self.value(SetupField::Bench, cx)).ok_or_else(|| {
+            said(|lang| {
+                lang.label("Invalid bench name", "벤치 이름 형식")
+                    .to_owned()
+            })
+        })?;
+        Ok((dut, bench))
+    }
+    /// Makes the files of the `쓸 파일` step on the background executor: a new bench's three
+    /// files, or the plan of an addition over the texts the files hold now; and whether the
+    /// project's `.gitignore` has the local layer's line. The step is shown when both are made;
+    /// a refusal stays on the `이 PC 값` step.
+    fn make_plan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.lang(cx);
         let Some(ready) = self.ready(cx) else {
             self.status = Some(Said::Both(registry_not_ready()));
@@ -1200,20 +1579,73 @@ impl BenchSetupWizard {
             return;
         };
         let generation = ready.snapshot().generation;
-        let from = self.step;
-        // The composition's refusal in both languages (review I9).
-        let job = cx.background_spawn(async move {
-            in_both(crate::model_language(lang), |language| {
-                trial.compose(&ready, language).map(|_| ())
-            })
-        });
+        let folder = self.folder.clone();
+        let job = match self.mode.clone() {
+            SetupMode::New => {
+                let (dut, bench) = match self.new_names(cx) {
+                    Ok(names) => names,
+                    Err(e) => {
+                        self.status = Some(Said::Both(e));
+                        cx.notify();
+                        return;
+                    }
+                };
+                let setup = BenchSetup {
+                    dut,
+                    bench,
+                    devices: self.devices.clone(),
+                    roles: self.roles.clone(),
+                };
+                let folder = folder.clone();
+                cx.background_spawn(async move {
+                    in_both(crate::model_language(lang), |language| {
+                        setup.compose(&ready, language).map(|t| t.plan(&folder))
+                    })
+                })
+            }
+            SetupMode::Add { dut, bench } => {
+                let given = match self.open_texts(&[&dut, &bench], cx) {
+                    Ok(given) => given,
+                    Err(e) => {
+                        self.status = Some(Said::Both(e));
+                        cx.notify();
+                        return;
+                    }
+                };
+                let Some(device) = self.devices.first().cloned() else {
+                    self.status = Some(Said::Both(conflicting()));
+                    cx.notify();
+                    return;
+                };
+                let roles = self.roles.clone();
+                cx.background_spawn(async move {
+                    let texts = hbs_workspace::read_addition_texts(&dut, &bench, &given)?;
+                    let addition = BenchAddition {
+                        dut_path: dut.to_path_buf(),
+                        dut_text: texts.dut,
+                        bench_path: bench.to_path_buf(),
+                        bench_text: texts.bench,
+                        local_path: texts.local_path,
+                        local_text: texts.local,
+                        device,
+                        roles,
+                    };
+                    in_both(crate::model_language(lang), |language| {
+                        addition.plan(&ready, language)
+                    })
+                })
+            }
+        };
+        let ignore =
+            cx.background_spawn(async move { hbs_workspace::gitignore_lists_local_layer(&folder) });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         self.status = None;
         cx.spawn_in(window, async move |this, cx| {
-            let result = job.await;
+            let plan = job.await;
+            let ignore = ignore.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if !Rc::ptr_eq(&this.draft, &epoch) || this.step != from {
+                if !Rc::ptr_eq(&this.draft, &epoch) || this.step != SetupStep::ThisPc {
                     return;
                 }
                 if this
@@ -1224,13 +1656,14 @@ impl BenchSetupWizard {
                     cx.notify();
                     return;
                 }
-                match (result, from.after()) {
-                    (Ok(()), Some(step)) => {
+                match plan {
+                    Ok(plan) => {
+                        this.preview = Preview::of(&plan, &ignore);
+                        this.plan = Some(Arc::new(plan));
                         this.status = None;
-                        this.show(step, window, cx);
+                        this.show(SetupStep::Files, window, cx);
                     }
-                    (Ok(()), None) => {}
-                    (Err(e), _) => {
+                    Err(e) => {
                         this.status = Some(Said::Both(e));
                         cx.notify();
                     }
@@ -1324,24 +1757,50 @@ impl BenchSetupWizard {
         cx.notify();
     }
     /// [Apply role]: the role step's names checked against the declarations of the chosen type
-    /// and driver, then the whole draft composed by the writer; nothing is written.
+    /// and driver (and, for an addition, against the bench's devices and wiring), then the
+    /// whole draft checked by the writer's composition without this PC's values; nothing is
+    /// written.
     fn add(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let lang = self.lang(cx);
         let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
         let name =
             |field: SetupField| Name::new(self.value(field, cx)).ok_or_else(|| invalid_name(field));
-        let declaration = self.chosen.device.clone().ok_or_else(|| {
-            said(|lang| {
-                lang.label(
-                    "Expected identity step required",
-                    "기대 신원 단계를 먼저 마쳐야 함",
-                )
-                .to_owned()
-            })
-        })?;
         let kind = self.chosen.kind.clone().ok_or_else(type_required)?;
         let driver = self.driver(&ready).ok_or_else(driver_required)?;
+        let device_name = name(SetupField::Device)?;
         let role = name(SetupField::Role)?;
+        // An addition: no device or wire of the bench is overwritten, and one device is added.
+        if let Some(target) = &self.target {
+            let existing = match &target.existing {
+                Some(Ok(existing)) => existing,
+                Some(Err(why)) => return Err(why.clone()),
+                None => {
+                    return Err(said(|lang| {
+                        lang.label("Reading the bench file", "벤치 파일을 읽는 중")
+                            .to_owned()
+                    }));
+                }
+            };
+            if existing.devices.contains(&device_name) {
+                return Err(said(|lang| {
+                    hbs_workspace::device_there(&device_name, crate::model_language(lang))
+                }));
+            }
+            if existing.wired.contains(&role) {
+                return Err(said(|lang| {
+                    hbs_workspace::role_wired(&role, crate::model_language(lang))
+                }));
+            }
+            if self.devices.iter().any(|d| d.name != device_name) {
+                return Err(said(|lang| {
+                    lang.label(
+                        "Unavailable (one device is added at a time)",
+                        "쓸 수 없음(장비는 한 번에 하나만 더함)",
+                    )
+                    .to_owned()
+                }));
+            }
+        }
         // A channel the driver's descriptor declares, by its decimal name (FX-WIZ2): the wiring
         // `<device>.<channel>`; an endpoint is declared by no registry value.
         let route = self.value(SetupField::Route, cx);
@@ -1475,7 +1934,7 @@ impl BenchSetupWizard {
             switches: optional(SetupField::Switches)?,
             role: role.clone(),
             kind,
-            device: declaration.name.clone(),
+            device: device_name.clone(),
             route,
             needs,
             safe,
@@ -1483,21 +1942,32 @@ impl BenchSetupWizard {
         };
         let mut devices = self.devices.clone();
         let mut roles = self.roles.clone();
-        if let Some(existing) = devices.iter().find(|d| d.name == declaration.name) {
-            if *existing != declaration {
+        if let Some(existing) = devices.iter().find(|d| d.name == device_name) {
+            if existing.driver != driver.driver {
                 return Err(conflicting());
             }
         } else {
-            devices.push(declaration);
+            devices.push(SetupDevice {
+                name: device_name,
+                driver: driver.driver.clone(),
+                address: None,
+                expect: vec![],
+            });
         }
         if let Some(previous) = roles.iter_mut().find(|r| r.role == role) {
             *previous = binding;
         } else {
             roles.push(binding);
         }
+        let (dut, bench) = match (&self.target, self.new_names(cx)) {
+            (None, Ok(names)) => names,
+            (None, Err(e)) => return Err(e),
+            // An addition is checked under placeholder names: its files are named already.
+            (Some(_), _) => (role.clone(), role.clone()),
+        };
         let candidate = BenchSetup {
-            dut: name(SetupField::Dut)?,
-            bench: name(SetupField::Bench)?,
+            dut,
+            bench,
             devices,
             roles,
         };
@@ -1505,7 +1975,7 @@ impl BenchSetupWizard {
         // The composition's refusal in both languages (review I9).
         let job = cx.background_spawn(async move {
             in_both(crate::model_language(lang), |language| {
-                candidate.compose(&ready, language).map(|_| ())
+                candidate.check(&ready, language)
             })
             .map(|()| candidate)
         });
@@ -1548,88 +2018,64 @@ impl BenchSetupWizard {
         .detach();
         Ok(())
     }
+    /// [Save]: writes the files the `쓸 파일` step shows, the bytes shown.
     fn save(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
-        let lang = self.lang(cx);
         if self.writer.is_some() {
             return Err(said(|lang| {
                 lang.label("Check document save state", "문서 저장 상태를 확인해야 함")
                     .to_owned()
             }));
         }
-        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
-        let draft = BenchSetup {
-            dut: Name::new(self.value(SetupField::Dut, cx)).ok_or_else(|| {
-                said(|lang| lang.label("Invalid DUT name", "DUT 이름 형식").to_owned())
-            })?,
-            bench: Name::new(self.value(SetupField::Bench, cx)).ok_or_else(|| {
-                said(|lang| {
-                    lang.label("Invalid bench name", "벤치 이름 형식")
-                        .to_owned()
-                })
-            })?,
-            devices: self.devices.clone(),
-            roles: self.roles.clone(),
-        };
-        let generation = ready.snapshot().generation;
-        // The files are composed in the window's language; a refusal in both (review I9).
-        let job = cx.background_spawn(async move {
-            in_both(crate::model_language(lang), |language| {
-                draft.compose(&ready, language)
+        let plan = self.plan.clone().ok_or_else(|| {
+            said(|lang| {
+                lang.label(
+                    "Files to write step required",
+                    "쓸 파일 단계를 먼저 마쳐야 함",
+                )
+                .to_owned()
             })
-        });
-        let epoch = Rc::new(());
-        self.draft = epoch.clone();
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |this, cx| {
-                if !Rc::ptr_eq(&this.draft, &epoch) || this.writer.is_some() {
-                    return;
-                }
-                if this
-                    .ready(cx)
-                    .is_none_or(|r| r.snapshot().generation != generation)
-                {
-                    this.status = Some(stale_registry());
-                    cx.notify();
-                    return;
-                }
-                match result {
-                    Err(e) => this.status = Some(Said::Both(e)),
-                    Ok(texts) => {
-                        let writer = cx.new(|cx| {
-                            SetupWrite::new(
-                                this.services.documents.clone(),
-                                &this.folder,
-                                texts,
-                                cx,
-                            )
-                        });
-                        cx.subscribe(&writer, |this, writer, event: &SetupWriteEvent, cx| {
-                            this.status = Some(save_states(&writer, cx));
-                            if let SetupWriteEvent::Saved { dut, bench } = event {
-                                cx.emit(SetupWizardEvent::Saved {
-                                    dut: dut.clone(),
-                                    bench: bench.clone(),
-                                });
-                            }
-                            cx.notify();
-                        })
-                        .detach();
-                        writer.update(cx, |w, cx| w.begin(cx));
-                        this.writer = Some(writer);
-                    }
-                }
-                cx.notify();
+        })?;
+        let dut = plan
+            .files
+            .iter()
+            .find(|f| f.kind == hbs_workspace::SetupFileKind::DutProfile)
+            .map(|f| f.path.clone())
+            .or_else(|| match &self.mode {
+                SetupMode::Add { dut, .. } => Some(dut.to_path_buf()),
+                SetupMode::New => None,
             });
+        let bench = plan
+            .files
+            .iter()
+            .find(|f| f.kind == hbs_workspace::SetupFileKind::Bench)
+            .map(|f| f.path.clone());
+        let (Some(dut), Some(bench)) = (dut, bench) else {
+            return Err(conflicting());
+        };
+        let writer =
+            cx.new(|cx| SetupWrite::new(self.services.documents.clone(), (*plan).clone(), cx));
+        cx.subscribe(&writer, move |this, writer, event: &SetupWriteEvent, cx| {
+            this.status = Some(save_states(&writer, cx));
+            if let SetupWriteEvent::Saved { files } = event {
+                this.saved = Some((dut.clone(), bench.clone()));
+                cx.emit(SetupWizardEvent::Saved {
+                    files: files.clone(),
+                    dut: dut.clone(),
+                    bench: bench.clone(),
+                });
+            }
+            cx.notify();
         })
         .detach();
+        writer.update(cx, |w, cx| w.begin(cx));
+        self.writer = Some(writer);
         Ok(())
     }
     fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let result = match act {
             Act::Back => {
                 if let Some(step) = self.step.before() {
-                    self.show(step, window, cx);
+                    self.back_to(step, window, cx);
                 }
                 Ok(())
             }
@@ -1646,8 +2092,30 @@ impl BenchSetupWizard {
                 }
                 None => self.save(cx),
             },
+            Act::ChooseBench => {
+                if let Some((dut, bench)) = self.saved.clone() {
+                    cx.emit(SetupWizardEvent::ChooseBench { dut, bench });
+                }
+                Ok(())
+            }
+            Act::Preflight => {
+                cx.emit(SetupWizardEvent::Preflight);
+                Ok(())
+            }
+            Act::Conformance => {
+                let pack = self.ready(cx).and_then(|ready| {
+                    let driver = self.devices.first()?.driver.clone();
+                    ready
+                        .bench_drivers()
+                        .iter()
+                        .find(|d| d.driver == driver)
+                        .map(|d| d.pack.clone())
+                });
+                cx.emit(SetupWizardEvent::OpenPackManager { pack });
+                Ok(())
+            }
             Act::Close => {
-                cx.emit(SetupWizardEvent::Cancel);
+                self.request_close(cx);
                 Ok(())
             }
         };
@@ -1657,25 +2125,33 @@ impl BenchSetupWizard {
         cx.notify();
     }
     /// Why `act` cannot act on the step on screen, in `lang`; `None` while it can.
-    fn act_reason(&self, act: Act, lang: UiLanguage, cx: &App) -> Option<&'static str> {
+    fn act_reason(&self, act: Act, lang: UiLanguage, cx: &App) -> Option<String> {
         let saving = self.writer.is_some();
+        let writing = || {
+            lang.label("the files are being written", "파일을 쓰는 중")
+                .to_owned()
+        };
         match act {
             Act::Back if self.step == SetupStep::Type => {
-                Some(lang.label("no step before", "앞 단계 없음"))
+                Some(lang.label("no step before", "앞 단계 없음").to_owned())
             }
-            Act::Next if self.step == SetupStep::Role => {
-                Some(lang.label("no step after", "다음 단계 없음"))
+            Act::Next if self.step == SetupStep::Files => {
+                Some(lang.label("no step after", "다음 단계 없음").to_owned())
             }
-            Act::Discover | Act::Apply | Act::Next | Act::Back if saving => {
-                Some(lang.label("the two documents are being written", "두 문서를 쓰는 중"))
-            }
+            Act::Discover | Act::Apply | Act::Next | Act::Back if saving => Some(writing()),
             Act::Save
                 if self
                     .writer
                     .as_ref()
                     .is_some_and(|w| !w.read(cx).can_retry()) =>
             {
-                Some(lang.label("the two documents are being written", "두 문서를 쓰는 중"))
+                Some(writing())
+            }
+            Act::Preflight => {
+                let snapshot = self.services.station.read(cx).snapshot();
+                crate::BenchAction::Preflight
+                    .unavailable(&snapshot.bench)
+                    .map(|r| r.text(lang).to_owned())
             }
             _ => None,
         }
@@ -1690,16 +2166,26 @@ impl BenchSetupWizard {
             Act::Save if self.writer.as_ref().is_some_and(|w| w.read(cx).can_retry()) => {
                 lang.label("Retry save", "저장 다시 시도")
             }
-            Act::Save => lang.label("Save both documents", "두 문서 저장"),
+            Act::Save => lang.label("Save", "저장"),
+            Act::ChooseBench => lang.label("Choose as bench", "벤치로 고르기"),
+            Act::Preflight => lang.label("Run preflight", "사전 점검 시작"),
+            Act::Conformance => lang.label(
+                "Conformance test in the pack manager",
+                "팩 관리자에서 적합성 시험",
+            ),
             Act::Close => lang.label("Close", "닫기"),
         }
     }
     /// Whether `act` belongs on the step on screen.
     fn act_shown(&self, act: Act) -> bool {
+        let done = self.saved.is_some();
         match act {
-            Act::Discover => self.step == SetupStep::Address,
-            Act::Apply | Act::Save => self.step == SetupStep::Role,
-            Act::Back | Act::Next | Act::Close => true,
+            Act::Discover => self.step == SetupStep::ThisPc,
+            Act::Apply => self.step == SetupStep::Role,
+            Act::Save => self.step == SetupStep::Files && !done,
+            Act::ChooseBench | Act::Preflight | Act::Conformance => done,
+            Act::Back | Act::Next => !done,
+            Act::Close => true,
         }
     }
     fn field_element(&self, field: SetupField) -> AnyElement {
@@ -1709,26 +2195,129 @@ impl BenchSetupWizard {
             None => input.input.clone().into_any_element(),
         }
     }
-}
-/// A trial of one device and one placeholder role: the writer's composition checks a step's
-/// choices with the same rules it writes by; nothing of the trial is kept.
-fn trial(device: SetupDevice, role: Name, kind: TypeId) -> BenchSetup {
-    BenchSetup {
-        dut: role.clone(),
-        bench: role.clone(),
-        roles: vec![SetupRole {
-            role,
-            kind,
-            device: device.name.clone(),
-            route: vec![],
-            needs: vec![],
-            safe: None,
-            limits: vec![],
-            feeds: None,
-            switches: None,
-            rail: None,
-        }],
-        devices: vec![device],
+    /// The driver step's lines and rows: the reason, the rows with their buttons, the next
+    /// steps.
+    fn driver_section(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.step != SetupStep::Driver || self.guide.is_empty() {
+            return None;
+        }
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let gap = gpui::px(style.metrics.padding());
+        let mut section = div()
+            .debug_selector(|| "bench-setup-driver-guide".into())
+            .flex()
+            .flex_col()
+            .gap(gap)
+            .px(gap);
+        if let Some(reason) = &self.guide.reason
+            && let Some(label) = crate::state_label(
+                lang.select(&reason[0], &reason[1]).clone(),
+                (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning),
+                &self.look,
+            )
+        {
+            section = section.child(label);
+        }
+        for (i, row) in self.guide.rows.iter().enumerate() {
+            let this = cx.weak_entity();
+            let mut line = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(gap)
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(hbs_ui::painted_text(row.label.clone()))
+                        .child(
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(hbs_ui::painted_text(
+                                    lang.select(&row.detail[0], &row.detail[1]).clone(),
+                                )),
+                        ),
+                );
+            if let Some(button) = row.button_label(lang) {
+                let off = row.off.as_ref().map(|r| {
+                    SharedString::from(hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({})",
+                        "쓸 수 없음({})",
+                        lang.select(&r[0], &r[1])
+                    ))
+                });
+                line = line.child(
+                    Button::new(
+                        SharedString::from(format!("setup-driver-row-{i}")),
+                        button,
+                        &row.focus,
+                        self.look.clone(),
+                    )
+                    .kind(hbs_ui::ButtonKind::Text)
+                    .unavailable(off)
+                    .on_activate(move |_, cx| {
+                        let _ = this.update(cx, |w, cx| w.press_row(i, cx));
+                    }),
+                );
+            }
+            section = section.child(line);
+        }
+        for text in &self.guide.notes {
+            section = section.child(
+                div()
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(
+                        lang.select(&text[0], &text[1]).clone(),
+                    )),
+            );
+        }
+        Some(section.into_any_element())
+    }
+    /// The `쓸 파일` step: each file's head and lines, the notes above them.
+    fn files_section(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.step != SetupStep::Files {
+            return None;
+        }
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let gap = gpui::px(style.metrics.padding());
+        let mut section = div()
+            .debug_selector(|| "bench-setup-files".into())
+            .flex()
+            .flex_col()
+            .px(gap);
+        for row in self.preview.rows.iter() {
+            section = section.child(match row {
+                PreviewRow::Head(text) => div()
+                    .pt(gap)
+                    .child(hbs_ui::painted_text(
+                        lang.select(&text[0], &text[1]).clone(),
+                    ))
+                    .into_any_element(),
+                PreviewRow::Note(text, warning) => {
+                    let text = lang.select(&text[0], &text[1]).clone();
+                    let (icon, tone) = if *warning {
+                        (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+                    } else {
+                        (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                    };
+                    crate::state_label(text.clone(), (icon, tone), &self.look)
+                        .unwrap_or_else(|| hbs_ui::painted_text(text).into_any_element())
+                }
+                PreviewRow::Line(text) => div()
+                    .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .whitespace_nowrap()
+                    .child(hbs_ui::painted_text(text.clone()))
+                    .into_any_element(),
+            });
+        }
+        Some(section.into_any_element())
     }
 }
 impl Render for BenchSetupWizard {
@@ -1737,11 +2326,11 @@ impl Render for BenchSetupWizard {
         let lang = style.language;
         let mut root = div()
             .id("bench-setup-form")
-            .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|w, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape"
                     && event.keystroke.modifiers == gpui::Modifiers::default()
                 {
-                    cx.emit(SetupWizardEvent::Cancel);
+                    w.request_close(cx);
                     cx.stop_propagation();
                 }
             }))
@@ -1781,15 +2370,24 @@ impl Render for BenchSetupWizard {
             );
         }
         let mut fields = div().min_w_0().flex_1().flex().flex_col();
+        // The values of this PC go to the local layer only (`ux.md` 2.3).
+        if self.step == SetupStep::ThisPc {
+            fields = fields.child(div().pb(gap).child(hbs_ui::painted_text(lang.label(
+                "Values of this PC · Written to the local bench layer",
+                "이 PC의 값 · 벤치 로컬 층에 씀",
+            ))));
+        }
+        let first = SetupField::ALL
+            .into_iter()
+            .find(|f| f.step() == self.step && self.field_shown(*f));
         for field in SetupField::ALL
             .into_iter()
-            .filter(|f| f.step() == self.step)
+            .filter(|f| f.step() == self.step && self.field_shown(*f))
         {
-            let first = SetupField::ALL.into_iter().find(|f| f.step() == self.step) == Some(field);
             fields = fields.child(
                 style
                     .section_row(field.label(lang), self.field_element(field))
-                    .when(first, |r| r.border_t_0()),
+                    .when(first == Some(field), |r| r.border_t_0()),
             );
         }
         // The steps and the fields keep their height: a body lower than them scrolls (BB3-UI
@@ -1805,7 +2403,7 @@ impl Render for BenchSetupWizard {
                 .child(strip)
                 .child(fields),
         );
-        if self.step == SetupStep::Address {
+        if self.step == SetupStep::ThisPc {
             root = root.child(lang.label(
                 "A TCP address is typed: tcp:<host>:<port>",
                 "TCP 주소는 직접 적음: tcp:<호스트>:<포트>",
@@ -1837,6 +2435,12 @@ impl Render for BenchSetupWizard {
                 ),
             );
         }
+        if let Some(section) = self.driver_section(cx) {
+            root = root.child(section);
+        }
+        if let Some(section) = self.files_section(cx) {
+            root = root.child(section);
+        }
         let mut buttons = div()
             .flex()
             .flex_wrap()
@@ -1863,6 +2467,9 @@ impl Render for BenchSetupWizard {
                         Act::Discover => "setup-discover",
                         Act::Apply => "setup-add",
                         Act::Save => "setup-save",
+                        Act::ChooseBench => "setup-choose-bench",
+                        Act::Preflight => "setup-preflight",
+                        Act::Conformance => "setup-conformance",
                         Act::Close => "setup-cancel",
                     },
                     self.act_label(act, cx),
@@ -1871,7 +2478,7 @@ impl Render for BenchSetupWizard {
                 )
                 .kind(
                     if matches!(act, Act::Save)
-                        || (matches!(act, Act::Next) && self.step != SetupStep::Role)
+                        || (matches!(act, Act::Next) && self.step != SetupStep::Files)
                     {
                         hbs_ui::ButtonKind::Primary
                     } else {
@@ -1886,7 +2493,7 @@ impl Render for BenchSetupWizard {
                             .map(|lang| w.act_reason(act, lang, cx));
                         if let (Some(english), Some(korean)) = (english, korean) {
                             w.status = Some(Said::Both(said(|lang| {
-                                let reason = lang.select(english, korean);
+                                let reason = lang.select(&english, &korean);
                                 hbs_ui::ui_format!(
                                     lang,
                                     "Unavailable ({reason})",
@@ -1914,14 +2521,13 @@ impl Render for BenchSetupWizard {
             .child(root)
             .child(self.body_bar.element(style));
         let view = cx.weak_entity();
-        hbs_ui::modal::DialogFrame::new(
-            style,
-            lang.label("Bench setup", "벤치 설정"),
-            body,
-            move |_, cx| {
-                let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
-            },
-        )
+        let title = match self.mode {
+            SetupMode::New => lang.label("Bench setup", "벤치 설정"),
+            SetupMode::Add { .. } => lang.label("Add device", "장비 더하기"),
+        };
+        hbs_ui::modal::DialogFrame::new(style, title, body, move |_, cx| {
+            let _ = view.update(cx, |w, cx| w.request_close(cx));
+        })
         .left(
             div()
                 .flex()
@@ -1936,9 +2542,6 @@ impl Render for BenchSetupWizard {
         .right(buttons)
     }
 }
-
-// Two attributes rather than `cfg(all(..))`: clippy's `allow-unwrap-in-tests` knows a test module
-// by `cfg(test)` itself, and the module's helpers unwrap as its tests do.
 
 /// The setup dialog's width at the default UI size: a dialog width, not a spacing step.
 const SETUP_WIDTH: f32 = 560.;

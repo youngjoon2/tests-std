@@ -32,7 +32,11 @@ fn main() -> ExitCode {
         }
     };
     let places = hbs_workspace::app_places(&executable);
-    let mut packs = PackPlaceInputs::new(places.product_packs).with_trust_root(places.machine_root);
+    // The app folder's pack templates beside the executable: the bench setup wizard lists them
+    // (package UXR-W3H).
+    let mut packs = PackPlaceInputs::new(places.product_packs)
+        .with_trust_root(places.machine_root)
+        .with_templates(places.templates);
     if let Ok(user) = places.user_packs {
         packs = packs.with_user(user);
     }

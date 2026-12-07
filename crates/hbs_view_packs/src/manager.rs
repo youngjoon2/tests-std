@@ -123,6 +123,10 @@ fn word<T>(
         ),
     }
 }
+/// The state word of a report in `lang` (package UXR-W3H: the wizard's template row).
+pub(super) fn reported_state_in(lang: hbs_ui::UiLanguage, value: &Known<ReportState>) -> String {
+    reported_state(lang, value)
+}
 fn reported_state(lang: hbs_ui::UiLanguage, value: &Known<ReportState>) -> String {
     word(lang, value, |s| match s {
         ReportState::Product => state(lang, PackState::Product),
@@ -804,6 +808,10 @@ impl PacksPanel {
                 {
                     self.dispatch(a, cx);
                 }
+                // The wizard's template request that waited for the session (package UXR-W3H).
+                if let Some((folder, action)) = self.pending_template.take() {
+                    self.send_template(folder, action, cx);
+                }
             }
             StationEvent::Changed(s)
                 if matches!(
@@ -819,6 +827,19 @@ impl PacksPanel {
                     )
                     .into()
                 }));
+                // A template request that waited for the session gets the same answer.
+                if let Some((folder, _)) = self.pending_template.take() {
+                    cx.emit(crate::TemplateAnswer {
+                        folder,
+                        answer: Err(said(|lang| {
+                            lang.label(
+                                "No engine connection to handle this pack request",
+                                "팩 요청을 처리할 엔진 연결 없음",
+                            )
+                            .into()
+                        })),
+                    });
+                }
                 cx.notify();
             }
             _ => {}
@@ -914,10 +935,10 @@ impl PacksPanel {
                             }));
                         }
                         Ok(r) => {
-                            v.show_report(r, cx);
                             if !changed {
                                 v.message = None;
                             }
+                            v.show_report(r, cx);
                         }
                     }
                 }
@@ -931,6 +952,7 @@ impl PacksPanel {
         let report = Arc::new(r);
         self.report = Some(report.clone());
         self.refresh_buttons(cx);
+        self.allow_inspected(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
             let mut headings = Vec::new();

@@ -687,6 +687,7 @@ pub(super) fn registry(
             hbs_ui::UiPhrase::new("Bench", "벤치"),
             &[
                 crate::COMMAND_BENCH_SETUP,
+                super::w3h::ADD_DEVICE,
                 crate::COMMAND_PICK_BENCH,
                 super::menu::BENCH_PAGE,
                 crate::COMMAND_BENCH_PREFLIGHT,
@@ -1213,6 +1214,9 @@ pub(super) fn availability(
         return available;
     }
     if let Some(available) = super::w3n::availability(id, models, fixed, parts, cx) {
+        return available;
+    }
+    if let Some(available) = super::w3h::availability(id, models, fixed, cx) {
         return available;
     }
     if let Some(available) = super::nav::availability(id, context, models, fixed, parts, cx) {

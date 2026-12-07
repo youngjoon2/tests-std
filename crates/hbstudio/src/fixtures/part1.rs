@@ -141,6 +141,8 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
             "벤치",
             &[
                 ("벤치 설정…", Command("hbstudio.bench.setup")),
+                // Package UXR-W3H (`ux.md` 2.3): the wizard's add branch.
+                ("장비 더하기…", Command("hbstudio.bench.add_device")),
                 (
                     "벤치 파일 고르기…",
                     Command("hbstudio.workspace.pick_bench"),

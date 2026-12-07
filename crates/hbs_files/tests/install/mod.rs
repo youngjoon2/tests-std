@@ -174,3 +174,75 @@ fn inspection_pins_directory_names_and_refuses_links_at_the_pack_and_member_pare
     assert_eq!(fs::read(sub.join("member.bin")).unwrap(), b"fixture");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Package UXR-W3H: a pack folder placed in a project's pack place lands at `<place>\<id>`, no
+/// version level, every listed file with its bytes and nothing else; a second place is refused
+/// with the folder named and changes nothing; a folder whose install list cannot be installed
+/// places nothing. Catches a version level added, an unlisted file copied, an existing folder
+/// replaced or merged into, and a refused list that left a folder behind.
+#[cfg(windows)]
+#[test]
+fn a_pack_is_placed_in_the_project_pack_place_once_and_never_replaced() {
+    use hbs_files::executable_pack::InstallRefusal;
+    let root = hbs_testkit::scratch_dir("place-project");
+    let source = root.join("template");
+    fs::create_dir(&source).unwrap();
+    manifest(&source, &["notes.bin".into(), "sub/more.bin".into()]).unwrap();
+    fs::write(source.join("notes.bin"), b"listed").unwrap();
+    fs::create_dir(source.join("sub")).unwrap();
+    fs::write(source.join("sub").join("more.bin"), b"more").unwrap();
+    fs::write(source.join("unlisted.bin"), b"not listed").unwrap();
+    let place = root.join("project").join(".hbstudio").join("packs");
+    let pack = Files::for_install(&source).unwrap();
+    let target = place.join("example");
+    assert_eq!(pack.place_in_project(&place).unwrap(), target);
+    assert_eq!(
+        fs::read(target.join("pack.toml")).unwrap(),
+        fs::read(source.join("pack.toml")).unwrap()
+    );
+    assert_eq!(fs::read(target.join("notes.bin")).unwrap(), b"listed");
+    assert_eq!(
+        fs::read(target.join("sub").join("more.bin")).unwrap(),
+        b"more"
+    );
+    assert!(!target.join("unlisted.bin").exists());
+    let mut names: Vec<_> = fs::read_dir(&place)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["example"]);
+    // Nothing of the staging is left beside the place.
+    let beside: Vec<_> = fs::read_dir(place.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(beside, ["packs"]);
+    fs::write(target.join("notes.bin"), b"edited").unwrap();
+    match pack.place_in_project(&place) {
+        Err(InstallRefusal::Placed { folder }) => assert_eq!(folder, target),
+        other => panic!("placed twice: {other:?}"),
+    }
+    assert_eq!(fs::read(target.join("notes.bin")).unwrap(), b"edited");
+    assert_eq!(
+        InstallRefusal::Placed {
+            folder: target.clone()
+        }
+        .text()
+        .korean,
+        "프로젝트 팩 자리에 이미 있음"
+    );
+    drop(pack);
+    // A relative place is refused before anything is made.
+    let other = root.join("other");
+    fs::create_dir(&other).unwrap();
+    manifest(&other, &[]).unwrap();
+    let small = Files::for_install(&other).unwrap();
+    assert!(
+        small
+            .place_in_project(Path::new(r"project\.hbstudio\packs"))
+            .is_err()
+    );
+    drop(small);
+    fs::remove_dir_all(root).unwrap();
+}

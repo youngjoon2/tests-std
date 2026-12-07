@@ -71,6 +71,9 @@ mod walk;
 // The review's and the conversation's flow of wave 3 (package UXR-W3N, `ux.md` 8.2, 11).
 #[path = "assembly_w3n.rs"]
 mod w3n;
+// The bench setup wizard as one flow (package UXR-W3H, `ux.md` 2.3).
+#[path = "assembly_w3h.rs"]
+mod w3h;
 #[path = "assembly_welcome.rs"]
 mod welcome;
 #[path = "assembly_window.rs"]
@@ -374,6 +377,8 @@ pub struct Assembly {
     keymap_document: Option<DocumentId>,
     /// The answer of the bench rerun confirmation while it is shown (judgment J133).
     bench_rerun: Option<Subscription>,
+    /// The bench setup wizard while it lives (package UXR-W3H).
+    setup: Option<w3h::SetupDialog>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -666,6 +671,7 @@ impl Assembly {
             key_refusal: None,
             keymap_document: None,
             bench_rerun: None,
+            setup: None,
             _subscriptions: subscriptions,
         };
         if let Err(error) = &assembly.folders {

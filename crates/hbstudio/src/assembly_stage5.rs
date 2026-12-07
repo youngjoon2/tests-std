@@ -648,6 +648,17 @@ impl Assembly {
             );
         }
         if let Some(panel) = self.packs_panel() {
+            // Package UXR-W3H: the wizard's template answers and the allow flow's id field.
+            subs.push(
+                cx.subscribe(&panel, |v, _, e: &hbs_view_packs::TemplateAnswer, cx| {
+                    v.template_answered(e, cx)
+                }),
+            );
+            subs.push(
+                cx.subscribe(&panel, |v, _, _: &hbs_view_packs::AllowReady, cx| {
+                    v.allow_ready(cx)
+                }),
+            );
             subs.push(
                 cx.subscribe(&panel, |v, p, e: &hbs_view_packs::PackConfirmation, cx| {
                     let pair = |words: UiPhrase| [words.english.into(), words.korean.into()];

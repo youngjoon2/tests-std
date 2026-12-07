@@ -289,3 +289,7 @@ impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> 
 - 허가: 읽기 전의 `None`, 답의 목록과 `listed_utc`, 거두기의 답이 목록을 바꿈, 보낸 것만으로는 바뀌지 않음, 거부의 글, 끊긴 전송에서 다시 보내지 않음, 무장 상태가 그대로임.
 - 수동 결과: 열일곱째 결과가 첫 결과를 밀어내고 수를 셈, 값 없는 답에 값이 없음, 세대가 바뀌면 빈 목록.
 - 콘솔: 백스물아홉째 배치가 첫 배치의 줄 수를 `console_evicted`에 더함, `lost`와 섞이지 않음, 줄의 차례.
+
+## 꾸러미 UXR-W3H: 팩의 `template`
+
+- 이 크레이트는 바뀌지 않았다. `template`은 다른 팩 요청과 같은 길(`ready_control`의 `manage_pack`)로 가고, 그 요청과 답은 팩 관리자(`hbs_view_packs`의 `place_template`)가 쥔다. 이 크레이트는 답에 제 기한을 두지 않는다.

@@ -3,6 +3,8 @@
 pub mod fixtures;
 mod manager;
 mod problems;
+// Package UXR-W3H: the bench setup wizard's template request and allow entry.
+mod wizard;
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
     Window, div, prelude::*,
@@ -27,6 +29,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+pub use wizard::{AllowReady, TemplateAnswer};
 
 #[derive(Clone)]
 struct Item {
@@ -166,6 +169,11 @@ pub struct PacksPanel {
     after_reload: Option<(Option<PathBuf>, String)>,
     pending_read: Option<(u64, PackAction)>,
     confirmation: Option<PackConfirmation>,
+    /// The folder whose allow flow the bench setup wizard opened, until its inspection is
+    /// shown (package UXR-W3H).
+    allowing: Option<Arc<Path>>,
+    /// The wizard's template request that waits for the engine session to be ready.
+    pending_template: Option<(Arc<Path>, PackAction)>,
 }
 impl PacksPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
@@ -419,6 +427,8 @@ impl PacksPanel {
             after_reload: None,
             pending_read: None,
             confirmation: None,
+            allowing: None,
+            pending_template: None,
         }
     }
     /// The user pack place of this PC (`hbs_workspace::PackPlaceInputs::user`), the one the

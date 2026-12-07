@@ -53,10 +53,21 @@ mod dut_document;
 pub use dut_document::DutDocumentReader;
 mod bench_setup;
 mod setup_write;
-pub use bench_setup::{BenchSetup, SetupDevice, SetupLimits, SetupRail, SetupRole, SetupTexts};
+pub use bench_setup::{
+    AdditionTexts, BenchAddition, BenchSetup, ExistingBench, SetupDevice, SetupDiffLine, SetupFile,
+    SetupFileChange, SetupFileKind, SetupLimits, SetupPlan, SetupRail, SetupRole, SetupTexts,
+    device_there, existing_bench, gitignore_lists_local_layer, line_diff, read_addition_texts,
+    role_wired,
+};
 pub use setup_write::{SetupWrite, SetupWriteEvent};
+mod templates;
+pub use templates::{
+    ShippedTemplate, TEMPLATE_FOLDERS_MAX, TemplateDriver, TemplateShelf, read_templates,
+};
 mod beside;
-pub use bench_document::{BenchDriverFields, BenchField, BenchFieldState, BenchForm};
+pub use bench_document::{
+    BenchDriverFields, BenchField, BenchFieldState, BenchForm, pack_state_text,
+};
 mod breakpoints;
 mod change;
 mod completion;
