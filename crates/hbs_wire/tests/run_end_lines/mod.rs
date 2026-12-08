@@ -44,6 +44,7 @@ fn the_line_of_a_run_end_reads_and_writes_as_its_hand_bytes() {
                 at: Nanos(5),
                 clock: ClockName::Virtual,
             }),
+            redacted: None,
         };
         let read = decode_line(&line, &units).unwrap();
         assert_eq!(read.value, event, "{line}");
@@ -59,6 +60,7 @@ fn the_line_of_a_run_end_reads_and_writes_as_its_hand_bytes() {
             at: Nanos(9),
             clock: ClockName::Engine,
         }),
+        redacted: None,
     };
     assert_eq!(decode_line(WITHOUT_STEP, &units).unwrap().value, event);
     assert_eq!(encode_line(&event, &units).unwrap(), WITHOUT_STEP);

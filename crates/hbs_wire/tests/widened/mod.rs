@@ -528,6 +528,7 @@ unknown_fields: Vec::new(),
                     kind: "failed".to_owned(),
                     text: Some("capture refused".to_owned()),
                 }),
+                session: None,
             }),
             format!(
                 r#"{{"k":"resource","n":2,{step_text},"op":"start","handle":"cap","reading":"bus.log","outcome":"failed","detail":{{"kind":"failed","text":"capture refused"}},"source":"simulated"}}"#
@@ -544,6 +545,7 @@ unknown_fields: Vec::new(),
                 path: Some("attachments/cap.jsonl".to_owned()),
                 items: Some(6),
                 detail: None,
+                session: None,
             }),
             r#"{"k":"resource","n":2,"op":"attach","handle":"cap","outcome":"done","release":"engine","path":"attachments/cap.jsonl","items":6,"source":"simulated"}"#.to_owned(),
         ),
@@ -553,6 +555,7 @@ unknown_fields: Vec::new(),
             n: 2,
             source: hbs_schema::Source::Simulated,
             body,
+            redacted: None,
         };
         assert_eq!(
             encode_line(&event, &UnitTable::product()).as_deref(),
@@ -600,6 +603,7 @@ fn a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read() {
             path,
             items: None,
             detail: None,
+            session: None,
         })
     };
     // An `attach` whose path is the empty text: read back, `"path":""` is a member written
@@ -614,6 +618,7 @@ fn a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read() {
         path: Some(String::new()),
         items: Some(6),
         detail: None,
+        session: None,
     });
     for body in [
         mark,
@@ -625,6 +630,7 @@ fn a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read() {
             n: 2,
             source: hbs_schema::Source::Simulated,
             body,
+            redacted: None,
         };
         assert!(
             matches!(

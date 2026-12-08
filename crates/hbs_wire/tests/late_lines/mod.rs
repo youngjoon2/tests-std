@@ -58,6 +58,7 @@ fn the_late_results_of_the_ladder_read_and_write_as_their_hand_bytes() {
                 clock: ClockName::Engine,
                 detail: cause,
             }),
+            redacted: None,
         };
         assert_eq!(read.value, expected, "{line}");
         assert_eq!(

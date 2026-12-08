@@ -107,6 +107,7 @@ impl Judgement {
             // A watermark is a member of event lines only; no polled line has one.
             through: self.through,
             notes: self.notes,
+            basis: None,
         }
     }
 }

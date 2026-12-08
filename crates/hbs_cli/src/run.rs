@@ -985,6 +985,7 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
             input: suite.file.digest.clone(),
             stop_on: suite.value.stop_on.clone(),
         }),
+        secrets: None,
     }
 }
 

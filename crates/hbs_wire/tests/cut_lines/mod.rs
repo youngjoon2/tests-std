@@ -59,7 +59,9 @@ fn the_line_an_end_cut_reads_and_writes_as_its_hand_bytes() {
                 hold: None,
                 through: None,
                 notes: Vec::new(),
+                basis: None,
             }),
+            redacted: None,
         };
         let read = decode_line(&line, &units).unwrap();
         assert_eq!(read.value, event, "{line}");

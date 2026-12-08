@@ -16,7 +16,7 @@ use hbs_text::TextDocument;
 
 use crate::support::record::{enter, file, header_version, leave, numbered, test_step};
 
-const VERSIONS: &str = include_str!("../../../../fixtures/s13/slot/record6/record-version.cases");
+const VERSIONS: &str = include_str!("../../../../fixtures/s15/record7/record-version.cases");
 const HEADERS: &str = include_str!("../../../../fixtures/s13/slot/export/headers.txt");
 
 /// The test file of these records: test 1 at line 10, its step at line 12, the `slot` line at 13
@@ -77,6 +77,7 @@ fn verdict(line: u32, mode: Mode, verdict: Verdict, notes: Vec<VerdictNote>) -> 
         hold: None,
         through: None,
         notes,
+        basis: None,
     }
 }
 
@@ -340,7 +341,7 @@ fn a_barrier_names_its_step_or_the_next_one_only() {
         );
     }
 }
-/// The hand cases of the record versions (`fixtures/s13/slot/record6/record-version.cases`): the
+/// The hand cases of the record versions (`fixtures/s15/record7/record-version.cases`): the
 /// header of this version begins with the last case, and the versions of the cases before it
 /// are read. Catches a version raised without its case, and a case of a version the fold no
 /// longer reads.
@@ -399,6 +400,8 @@ fn an_overran_slot_of_a_file_scope_is_a_warning_of_the_run() {
         slot_overruns: vec![(in_step(1, 13), late_lines())],
         setup: None,
         teardown: None,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     });
     let warning = "slot_overrun:13:2000000:lines";
     let csv = export(&header, &run, ExportFormat::Csv, copy).unwrap_or_else(|e| panic!("{e:?}"));

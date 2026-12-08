@@ -213,6 +213,8 @@ pub(crate) fn value_text(value: &LineValue) -> String {
         },
         LineValue::UnknownUnit(unknown) => format!("{} {}", unknown.value, unknown.symbol),
         LineValue::UnknownUnitValue { symbol } => symbol.clone(),
+        // A marker stays a marker: no value stands in for it.
+        LineValue::Secret(marker) => marker.as_text(),
     }
 }
 

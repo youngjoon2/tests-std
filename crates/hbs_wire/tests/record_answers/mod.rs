@@ -482,6 +482,7 @@ fn a_plan_that_sends_nothing_and_the_refusals_of_preflight_are_written_and_read_
                 },
             ],
         }),
+        redacted: None,
     };
     let text = format!(
         r#"{{"k":"refused","n":1,"stage":"preflight","diagnostics":[],"refusals":[{{"kind":"image-missing","subject":"app"}},{{"kind":"twin-missing","subject":"probe","in":"{}","line":4,"column":3,"range":[40,52]}}],"source":"simulated"}}"#,
@@ -721,6 +722,7 @@ fn the_session_refusal_preserves_its_stage_kind_and_detail() {
                     detail: "detail from session".into(),
                 }),
             }),
+            redacted: None,
         };
         let text = format!(
             r#"{{"k":"refused","n":1,"stage":"bench_session","diagnostics":[],"reason":{{"kind":"{spelling}","detail":"detail from session"}},"source":"bench"}}"#

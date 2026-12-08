@@ -134,6 +134,7 @@ pub(super) fn folded(lines: &[EventBody], rehearsal: bool) -> RunResult {
             n,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect();
     match fold(&events) {

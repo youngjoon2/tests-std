@@ -31,6 +31,7 @@ use crate::value::{self, Grammar, KindFault, Scalar};
 
 mod stage_three;
 mod started_by;
+mod version7;
 pub(crate) use started_by::started_by;
 
 /// The spelling of the outcome of a refused action or read.
@@ -75,14 +76,16 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
             clock: f.parsed("clock", ClockName::parse)?,
         }),
         "let" => EventBody::Let(r.binding(f)?),
-        "resource" => EventBody::Resource(resource(f)?),
+        "resource" => EventBody::Resource(r.resource(f)?),
         "slot" => EventBody::Slot(slot(f)?),
+        "artifact" => EventBody::Artifact(version7::artifact(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
         | "node_error" | "stop" | "not_run" | "run_end" | "ask" | "operator" | "suite_stop" => {
             stage_three::body(&r, &kind, f)?
         }
         _ => return Err(WireError::WrongType { field: "k" }),
     };
+    let redacted = version7::redacted(&mut fields)?;
     let source = fields.parsed("source", Source::parse)?;
     if let EventBody::Pause(pause) = &body
         && pause.requires_deadline(source)
@@ -91,7 +94,12 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         return Err(WireError::Missing { field: "until" });
     }
     Ok(Received {
-        value: Event { n, source, body },
+        value: Event {
+            n,
+            source,
+            redacted,
+            body,
+        },
         unknown_fields: fields.finish(),
     })
 }
@@ -417,6 +425,7 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         selection,
         images,
         suite,
+        secrets: version7::secrets(fields)?,
     })
 }
 
@@ -557,6 +566,7 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
         clock,
         outcome,
         channels,
+        sessions: version7::safe_sessions(fields)?,
         detail: detail(fields)?,
     })
 }
@@ -651,42 +661,6 @@ fn slot(fields: &mut Fields<'_, '_>) -> Result<SlotEvent, WireError> {
         held_to,
         overrun,
         clock,
-    })
-}
-
-fn resource(fields: &mut Fields<'_, '_>) -> Result<ResourceEvent, WireError> {
-    let step = opt_step(fields)?;
-    let op = fields.parsed("op", ResourceOp::parse)?;
-    let handle = name(fields, "handle")?;
-    let reading = match fields.opt("reading") {
-        Some(_) if op != ResourceOp::Start => {
-            return Err(WireError::WrongType { field: "reading" });
-        }
-        Some(_) => Some(joined(fields, "reading")?),
-        None => None,
-    };
-    let outcome = fields.parsed("outcome", ResourceOutcome::parse)?;
-    let engine_release = flag(fields, "release", ENGINE)?;
-    let path = match opt(fields, "path")? {
-        Some(_) if op != ResourceOp::Attach => return Err(WireError::WrongType { field: "path" }),
-        Some(node) => Some(node.string("path")?),
-        None => None,
-    };
-    let items = match fields.opt("items") {
-        Some(_) if op == ResourceOp::Start => return Err(WireError::WrongType { field: "items" }),
-        Some(node) => Some(node.u64("items")?),
-        None => None,
-    };
-    Ok(ResourceEvent {
-        step,
-        op,
-        handle,
-        reading,
-        outcome,
-        engine_release,
-        path,
-        items,
-        detail: detail(fields)?,
     })
 }
 
@@ -1129,8 +1103,12 @@ impl Reader<'_> {
         self.quantity_of(value, symbol)
     }
 
-    /// A value: one with `as`, a quantity when `unit` is there, a word when neither is.
+    /// A value: one with `as`, a quantity when `unit` is there, a word when neither is; or the
+    /// marker in a secret's place.
     fn line_value(&self, fields: &mut Fields<'_, '_>) -> Result<LineValue, WireError> {
+        if let Some(marker) = version7::marker(fields)? {
+            return Ok(LineValue::Secret(marker));
+        }
         if fields.opt("as").is_some() {
             return self.value_with_as(fields);
         }
@@ -1176,6 +1154,7 @@ impl Reader<'_> {
     fn read(&self, fields: &mut Fields<'_, '_>) -> Result<ReadEvent, WireError> {
         let step = opt_step(fields)?;
         let (role, reading) = joined(fields, "reading")?;
+        let handle = version7::opt_name(fields, "handle")?;
         let args = match opt(fields, "args")? {
             Some(node) => self.named_values(fields, node, "args")?,
             None => Vec::new(),
@@ -1191,16 +1170,19 @@ impl Reader<'_> {
                 return Err(WireError::WrongType { field: "t" });
             }
             excluded(fields, "values")?;
+            excluded(fields, "basis")?;
             let refusal = self.refusal(fields)?;
             return Ok(ReadEvent {
                 step,
                 role,
                 reading,
+                handle,
                 cause,
                 t,
                 clock,
                 outcome: ActionOutcome::Refused(refusal),
                 values: Vec::new(),
+                basis: None,
                 detail: None,
                 args,
             });
@@ -1212,26 +1194,24 @@ impl Reader<'_> {
             Some(_) if outcome != LineOutcome::Done => {
                 return Err(WireError::WrongType { field: "values" });
             }
-            Some(node) => fields.named(node, "values", |key, fields| {
-                Ok(ReadValue {
-                    field: Name::new(key).ok_or(WireError::WrongType { field: "values" })?,
-                    value: self.line_value(fields)?,
-                    origin: fields.parsed("origin", Origin::parse)?,
-                    t: read_interval(fields.req("t")?, "t")?,
-                    clock: fields.parsed("clock", ClockName::parse)?,
-                })
-            })?,
+            Some(node) => self.read_values(fields, node)?,
             None => Vec::new(),
         };
+        let basis = version7::basis(fields)?;
+        if basis.is_some() && outcome != LineOutcome::Done {
+            return Err(WireError::WrongType { field: "basis" });
+        }
         Ok(ReadEvent {
             step,
             role,
             reading,
+            handle,
             cause,
             t,
             clock,
             outcome: ActionOutcome::Issued(outcome),
             values,
+            basis,
             detail: detail(fields)?,
             args,
         })
@@ -1321,6 +1301,7 @@ impl Reader<'_> {
             samples,
             gap,
             read_late,
+            basis: version7::basis(fields)?,
             verdict,
             hold,
             through,

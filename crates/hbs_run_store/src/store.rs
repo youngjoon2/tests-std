@@ -239,6 +239,7 @@ impl RunStore {
             n,
             source: self.source,
             body: body.clone(),
+            redacted: None,
         };
         let mut line =
             encode_line(&event, self.units.table()).map_err(|error| StoreError::Line {

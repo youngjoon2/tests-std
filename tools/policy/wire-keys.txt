@@ -407,3 +407,11 @@ artifacts
 sessions
 secret
 sensitive
+
+# Contract change P3-C2, package P3-N3R (ADR 0061, 0062; hbs_wire.md, section P3-C2): the members
+# only the lines of record version 7 use (the rest are listed above).
+secrets
+store
+names
+redacted
+media

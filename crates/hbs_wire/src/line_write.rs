@@ -22,6 +22,7 @@ use crate::value;
 
 mod stage_three;
 mod started_by;
+mod version7;
 pub(crate) use started_by::started_by;
 
 pub(crate) fn encode(event: &Event, units: &UnitTable) -> Result<String, WireError> {
@@ -33,6 +34,7 @@ pub(crate) fn encode(event: &Event, units: &UnitTable) -> Result<String, WireErr
         out.string("k", kind(&event.body)?);
         out.number("n", event.n);
         w.body(out, &event.body)?;
+        version7::redacted(out, event.redacted)?;
         out.string("source", event.source.as_str());
         Ok(())
     })
@@ -89,6 +91,7 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::Operator(_) => "operator",
         EventBody::SuiteStop(_) => "suite_stop",
         EventBody::Slot(_) => "slot",
+        EventBody::Artifact(_) => "artifact",
         _ => return Err(unencodable("a line kind this version does not know")),
     })
 }
@@ -277,6 +280,7 @@ impl Writer<'_> {
             EventBody::Let(binding) => self.binding(out, binding),
             EventBody::Resource(resource) => self.resource(out, resource),
             EventBody::Slot(slot) => slot_line(out, slot),
+            EventBody::Artifact(artifact) => version7::artifact(out, artifact),
             _ => stage_three::body(self, out, body),
         }
     }
@@ -404,7 +408,7 @@ impl Writer<'_> {
         if let Some(bench) = &header.bench {
             out.object("bench", |out| stage_three::bench(out, bench))?;
         }
-        // Last of the header, before the line's `source` (contract 59, 8).
+        // After `bench` (contract 59, 8).
         if let Some(by) = &header.started_by {
             started_by(out, "started_by", &started_by::known_of(by))?;
         }
@@ -423,7 +427,7 @@ impl Writer<'_> {
                 Ok(())
             })?;
         }
-        Ok(())
+        version7::secrets(out, header.secrets.as_ref())
     }
 
     fn refused(&self, out: &mut Object<'_>, refused: &Refused) -> Result<(), WireError> {
@@ -883,13 +887,17 @@ impl Writer<'_> {
         }
     }
 
-    /// A value of a record line: one this version reads, a quantity kept as written, or a unit
-    /// value kept as written.
+    /// A value of a record line: one this version reads, a quantity or a unit value kept as
+    /// written, or the marker in a secret's place.
     fn line_value(&self, out: &mut Object<'_>, value: &LineValue) -> Result<(), WireError> {
         match value {
             LineValue::Known(value) => self.value(out, value),
             LineValue::UnknownUnit(kept) => self.unknown_unit(out, kept),
             LineValue::UnknownUnitValue { symbol } => self.unknown_unit_value(out, symbol),
+            LineValue::Secret(marker) => {
+                version7::marker(out, marker);
+                Ok(())
+            }
         }
     }
 
@@ -954,6 +962,9 @@ impl Writer<'_> {
             step(out, at)?;
         }
         out.string("reading", &joined(&read.role, &read.reading));
+        if let Some(handle) = &read.handle {
+            out.string("handle", handle.as_str());
+        }
         if !read.args.is_empty() {
             self.named_values(out, "args", &read.args)?;
         }
@@ -965,26 +976,16 @@ impl Writer<'_> {
             self.refusal(out, refusal)?;
             self.effect_detail(out, refusal)?;
         }
-        if !read.values.is_empty() {
-            if read.outcome != ActionOutcome::Issued(LineOutcome::Done) {
+        if read.outcome != ActionOutcome::Issued(LineOutcome::Done) {
+            if !read.values.is_empty() {
                 return Err(unencodable("values of a read that did not end done"));
             }
-            json::unique_keys("values", read.values.iter().map(|v| v.field.as_str()))?;
-            out.object("values", |out| {
-                read.values.iter().try_for_each(|value| {
-                    out.object(value.field.as_str(), |out| {
-                        self.line_value(out, &value.value)?;
-                        out.string("origin", value.origin.as_str());
-                        out.array("t", |items| {
-                            write_interval(items, &value.t);
-                            Ok(())
-                        })?;
-                        out.string("clock", value.clock.as_str());
-                        Ok(())
-                    })
-                })
-            })?;
+            if read.basis.is_some() {
+                return Err(unencodable("basis of a read that did not end done"));
+            }
         }
+        self.read_values(out, &read.values)?;
+        version7::basis(out, read.basis.as_ref())?;
         detail(out, read.detail.as_ref())
     }
 
@@ -1048,6 +1049,7 @@ impl Writer<'_> {
         if let Some(read_late) = verdict.read_late {
             out.number("read_late", read_late);
         }
+        version7::basis(out, verdict.basis.as_ref())?;
         if let Some(through) = verdict.through {
             out.number("through", through.0);
         }
@@ -1083,6 +1085,7 @@ impl Writer<'_> {
                 })
             })
         })?;
+        version7::safe_sessions(out, &safe.sessions)?;
         detail(out, safe.detail.as_ref())
     }
 
@@ -1215,42 +1218,6 @@ impl Writer<'_> {
             })?;
         }
         clock(out, line.evidence.is_some(), line.clock)
-    }
-
-    fn resource(&self, out: &mut Object<'_>, line: &ResourceEvent) -> Result<(), WireError> {
-        if let Some(at) = &line.step {
-            step(out, at)?;
-        }
-        out.string("op", line.op.as_str());
-        out.string("handle", line.handle.as_str());
-        if let Some((role, stream)) = &line.reading {
-            if line.op != ResourceOp::Start {
-                return Err(excluded("reading", "with the op start"));
-            }
-            out.string("reading", &joined(role, stream));
-        }
-        out.string("outcome", line.outcome.as_str());
-        if line.engine_release {
-            out.string("release", ENGINE);
-        }
-        if let Some(path) = &line.path {
-            if line.op != ResourceOp::Attach {
-                return Err(excluded("path", "with the op attach"));
-            }
-            // A member marked `?` is never written empty in place of nothing: the reader
-            // refuses `"path":""` (`hbs_wire.md` 8 "없음은 없다").
-            if path.is_empty() {
-                return Err(unencodable("path: an empty text in place of none"));
-            }
-            out.string("path", path);
-        }
-        if let Some(items) = line.items {
-            if line.op == ResourceOp::Start {
-                return Err(excluded("items", "with the ops stop and attach"));
-            }
-            out.number("items", items);
-        }
-        detail(out, line.detail.as_ref())
     }
 }
 

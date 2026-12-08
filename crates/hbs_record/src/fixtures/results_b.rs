@@ -54,6 +54,8 @@ fn file_scope(input: Digest, setup_line: u32, teardown_line: u32) -> FileResult 
         cleanup_failed: false,
         engine_released: false,
         slot_overruns: Vec::new(),
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     }
 }
 
@@ -83,6 +85,10 @@ fn run(
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     }
 }
 

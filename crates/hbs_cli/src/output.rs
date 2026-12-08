@@ -663,6 +663,8 @@ mod tests {
             operator_cut: None,
             slot_overruns: Vec::new(),
             suite_setup_failed: false,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }
     }
 
@@ -694,6 +696,10 @@ mod tests {
             suite_setup_failed: false,
             suite_stop: None,
             suite_scope: None,
+            session_ends: Vec::new(),
+            session_warnings: Vec::new(),
+            artifacts: Vec::new(),
+            secrets: None,
         }
     }
 
@@ -873,6 +879,8 @@ mod tests {
             )],
             setup: None,
             teardown: None,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }];
         let shown = result_lines(&run, true, &inputs, Path::new("runs"));
         assert_eq!(
@@ -1028,6 +1036,8 @@ mod tests {
             cleanup_failed,
             engine_released,
             slot_overruns: Vec::new(),
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         };
         let input = |kind, path: &str, letter| InputRef {
             kind,
@@ -1122,6 +1132,7 @@ mod tests {
             arming: None,
             bench: None,
             suite: None,
+            secrets: None,
         };
         let at = |line, path: &[ScopeSeg]| StepRef {
             input: fake('a'),
@@ -1486,6 +1497,8 @@ mod tests {
             slot_overruns: Vec::new(),
             setup: None,
             teardown: None,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         });
         assert_eq!(
             super::suite_line(&failed_setup, &name, &inputs),
@@ -1531,6 +1544,7 @@ mod tests {
             arming: None,
             bench: None,
             suite: None,
+            secrets: None,
         };
         let shown = lines(&clean, &header, Path::new("f"));
         assert!(

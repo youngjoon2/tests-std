@@ -405,6 +405,7 @@ fn handle_released(step: Option<StepRef>) -> EventBody {
         path: None,
         items: Some(6),
         detail: None,
+        session: None,
     })
 }
 

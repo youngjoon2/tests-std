@@ -1895,7 +1895,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 ### 기록 판 7의 줄
 
-[hbs_record.md](hbs_record.md)의 「기록 판 7」의 바이트다. 쓰고 읽는 규칙은 8절 그대로이고 다음을 더한다(구현은 P3-N3R).
+[hbs_record.md](hbs_record.md)의 「기록 판 7」의 바이트다. 쓰고 읽는 규칙은 8절 그대로이고 다음을 더한다(구현은 P3-N3R: `src/line_read/version7.rs`, `src/line_write/version7.rs`, 두 쪽이 함께 쓰는 멤버의 규칙 `src/line_rules.rs`).
 
 - **`resource`.** 멤버의 차례: `k, n, step?, op, handle, reading?, session?, session_id?, args?, t?, at?, clock?, outcome, error?, refusal?, state?, values?, release?, path?, items?, detail?, redacted?, source`. 판 6의 멤버는 같은 차례 그대로라 세션이 없는 줄의 바이트는 그대로다. `session`은 `<역할>.<세션>`(시작에만), `t`는 호출의 엔진 시계 구간, `at`은 `ended`의 순간이다(둘은 함께 서지 않는다). `values`는 `read` 줄의 `values`와 같은 꼴이다.
 - **`artifact`(새 줄).** `k, n, step?, handle?, call, name, media, path, bytes?, digest?, reported?, outcome, detail?, redacted?, source`. `digest`와 `reported.digest`는 `sha256:`가 붙은 다이제스트다(기록의 다른 다이제스트와 같다). `reported`는 `{bytes, digest}`다.
@@ -1904,6 +1904,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - **머리.** `suite?` 뒤에 `secrets?`(`{"store":"read"|"not_read","names":[…]}`), 입력 종류의 철자 `table`.
 - **값의 자리.** 값이 서는 모든 자리(4.1절의 세 자리와 기록의 `LineValue` 자리)에 표지 객체 `{"secret":"<이름>"}`, `{"sensitive":"<역할>.<읽기>"}`가 설 수 있다. 읽은 값(`values`의 원소)은 표지 뒤에 `origin`, `t`, `clock`이 붙는다. 표지 객체에 `value`, `unit`, `as`가 함께 있으면 `WrongType { field: "secret" }`(또는 `"sensitive"`)다.
 - **모든 줄.** `source` 바로 앞에 `redacted?`(1 이상의 정수, 0은 쓰지 않는다: `WrongType { field: "redacted" }`).
+- **함께 서는 멤버(P3-N3R).** 세션의 `resource` 줄과 `artifact` 줄은 `hbs_record.md`의 표가 그 `op`와 결과에 준 멤버만 지닌다: 빠진 것은 `Missing`, 남는 것은 그 멤버의 `WrongType`이고, 쓸 때는 `Unencodable`이다. 거부되지 않은 시작·갱신·정지(`not_started` 제외)와 `attach`, `ended`에는 `session_id`가 있다(1~64바이트). `values`와 읽기의 `basis`는 결과가 `done`일 때만, `path`는 `artifacts/<call>/<name>`, `call`은 `c<n>`이나 `cmd<n>`만, `secrets.names`는 하나 이상이다.
 - **판의 경계.** 판 1~6 기록 속 판 7의 줄과 멤버는 접기가 `Misplaced`로 본다(`hbs_record.md`의 「기록 판 7」).
 
 ### 가림 목록
@@ -1921,8 +1922,8 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `fixtures/s15/secret/redact.cases` | `hbs-redact 2` | 가림의 사례 열넷(값, 소문자·대문자 16진, 두 번, 긴 값 먼저, 왼쪽 먼저, 민감한 글 값, 민감한 `bytes` 값, 이스케이프된 꼴, 없음, 이미 있는 표지, 표지 글 안, 빈 값, 짧은 값) |
 
 - 이 꾸러미(P3-C2)의 시험: `src/session.rs`의 `the_method_names_of_bundle_e_are_the_contracts`, `src/secret.rs`의 `the_markers_are_the_contracts_and_the_redaction_is_a_skeleton`, `tests/bundle_e`(`the_transcripts_store_each_session_s_stop_before_its_start`: 시작 전에 그 세션 항목이 든 계획의 저장이 확인됨, 세션 항목이 동작 항목 앞, 판이 하나씩 오름, 끝난 세션이 다음 계획에 없음, 안전의 답의 `sessions`가 계획의 세션 항목과 같음. `the_events_and_the_places_keep_their_rules`: 사건은 알림이고 `seq`가 1부터 하나씩, 자리와 비밀의 값은 벤치에만. `the_variants_have_the_members_of_the_contract_in_its_order`: 몸마다 위 표의 멤버 차례, 거부하는 꼴은 이름의 규칙 하나만 어김), `tests/record7`(줄의 멤버 차례, 아티팩트 결과마다 지니는 멤버, 값이 서지 않음과 `redacted`의 수), `tests/secret_cases`(`the_hand_cases_are_what_the_rule_gives`: 규칙을 시험 안에서 다시 지어 사례마다 출력과 수가 같음, 결과에 찾는 꼴이 없음, 갈래마다 사례가 있음).
-- P3-N3W의 시험(`tests/bundle_e/codec.rs`, `tests/generated/bundle_e.rs`): 위 표의 묶음 E의 줄마다 읽고 같은 바이트로 쓰기(대화록은 `mask_transcript_line`을 거쳐), 거부하는 꼴 다섯의 그 멤버 거부, 몸의 뜻, 새 메서드의 방향·종류·칸, 새 멤버가 없는 앞 묶음의 몸의 바이트, 새 멤버의 차례, 가림의 자리, 멤버 하나가 빠진 몸, 모르는 멤버와 철자, 잘린 줄, 이름과 꼴의 거부, 쓰지 않는 몸, 임의의 몸의 왕복. `v7.lines`의 줄마다의 왕복은 P3-N3R의 시험이다.
-- **정책.** `tools/policy/wire-fields.txt`에 메서드 이름 다섯과 멤버 이름 `session_id`, `artifact_dir`을 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말 가운데 묶음 E가 쓰는 `basis`, `span`, `artifacts`, `sessions`, `secret`, `sensitive`는 P3-N3W가 `wire-keys.txt`에 더했다(`state`, `seq`, `samples`, `lost`, `bytes`, `sha256`은 이미 있었고 `session`은 5단계의 까닭대로 넣지 않는다). 기록 판 7만 쓰는 낱말(`secrets`, `store`, `names`, `redacted`, `media`)은 P3-N3R의 몫이다.
+- P3-N3W의 시험(`tests/bundle_e/codec.rs`, `tests/generated/bundle_e.rs`): 위 표의 묶음 E의 줄마다 읽고 같은 바이트로 쓰기(대화록은 `mask_transcript_line`을 거쳐), 거부하는 꼴 다섯의 그 멤버 거부, 몸의 뜻, 새 메서드의 방향·종류·칸, 새 멤버가 없는 앞 묶음의 몸의 바이트, 새 멤버의 차례, 가림의 자리, 멤버 하나가 빠진 몸, 모르는 멤버와 철자, 잘린 줄, 이름과 꼴의 거부, 쓰지 않는 몸, 임의의 몸의 왕복. `v7.lines`의 줄마다의 왕복은 `tests/record7`이다(P3-N3R. 판정의 까닭 `samples_lost`가 든 한 줄은 그 라벨이 `hbs_schema`에 올 때까지 거부를 본다).
+- **정책.** `tools/policy/wire-fields.txt`에 메서드 이름 다섯과 멤버 이름 `session_id`, `artifact_dir`을 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말 가운데 묶음 E가 쓰는 `basis`, `span`, `artifacts`, `sessions`, `secret`, `sensitive`는 P3-N3W가 `wire-keys.txt`에 더했다(`state`, `seq`, `samples`, `lost`, `bytes`, `sha256`은 이미 있었고 `session`은 5단계의 까닭대로 넣지 않는다). 기록 판 7만 쓰는 낱말(`secrets`, `store`, `names`, `redacted`, `media`)은 P3-N3R이 더했다.
 
 ### 구현 (꾸러미 P3-N3W)
 

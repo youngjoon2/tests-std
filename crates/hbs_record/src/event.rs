@@ -17,6 +17,7 @@ use crate::stage_three::{
     StopEvent, UnknownMember,
 };
 use crate::value::{LineLimitNote, LineQuantity, LineValue};
+use crate::version7::{ArtifactEvent, Basis, SafeSessionLine, SessionPart};
 
 /// The version of the record format this crate writes: the `record` member of the header.
 /// Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028). Version 2
@@ -48,13 +49,20 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// ([`VerdictEvent::ordinal`]), the lateness of an end read ([`VerdictEvent::read_late`]), the
 /// mode [`Mode::ExpectAtEnd`] and the note [`VerdictNote::SlotOverrun`]. None of them stands in a
 /// record of version 1 to 5; a record of version 6 without a slot has the bytes of version 5 but
-/// the header's `record`.
-pub const RECORD_VERSION: u32 = 6;
+/// the header's `record`. Version 7 (contract change P3-C2, package P3-N3R, ADR 0061 and 0062;
+/// `hbs_record.md`, "기록 판 7") adds a session's `resource` lines ([`ResourceEvent::session`]),
+/// the line `artifact` ([`EventBody::Artifact`]), an aggregate's basis ([`ReadEvent::basis`],
+/// [`VerdictEvent::basis`]), a handle's read ([`ReadEvent::handle`]), the sessions of a safe line
+/// ([`SafeEvent::sessions`]), the markers of secret and sensitive values ([`LineValue::Secret`]),
+/// the header's secrets ([`Header::secrets`]), the table inputs ([`InputKind::Table`]) and the
+/// count of masked places ([`Event::redacted`]). None of them stands in a record of version 1 to
+/// 6; a record of version 7 that uses none has the bytes of version 6 but the header's `record`.
+pub const RECORD_VERSION: u32 = crate::version7::VERSION;
 
-/// The record versions the fold reads: versions 1 to 5 as before and this version. A line that
+/// The record versions the fold reads: versions 1 to 6 as before and this version. A line that
 /// only a later version has stands nowhere in a record of an earlier one (`hbs_record.md`,
 /// FX-STOP section); each version has every line of the one before.
-pub const RECORD_VERSIONS_READ: [u32; 6] = [1, 2, 3, 4, 5, RECORD_VERSION];
+pub const RECORD_VERSIONS_READ: [u32; 7] = [1, 2, 3, 4, 5, 6, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -121,10 +129,14 @@ pub struct Header {
     /// does not say. A header of version 1 to 3 that holds it does not fold
     /// ([`FoldError::Misplaced`](crate::FoldError::Misplaced) of line 0).
     pub started_by: Option<crate::started_by::StartedByRecord>,
-    /// The run suite of a suite run (record version 5, ADR 0058, the header's last member
+    /// The run suite of a suite run (record version 5, ADR 0058, the header's member
     /// `suite`): its name, the digest of its file and its stop policy. `None`: the run is no
     /// suite run. A header of version 1 to 4 that holds it does not fold.
     pub suite: Option<crate::version5::SuiteHeader>,
+    /// The secrets the plan calls (record version 7, ADR 0062, the header's last member
+    /// `secrets`): their names and whether the run read this PC's store. `None`: the plan calls
+    /// none. No value and no digest of one.
+    pub secrets: Option<crate::version7::SecretsHeader>,
 }
 
 impl Header {
@@ -266,6 +278,8 @@ pub enum InputKind {
     /// The scope file of a suite run's suite, when the suite names one (record version 5, ADR
     /// 0058): right after the suite file.
     SuiteScope,
+    /// A table file a session's `table` argument names (record version 7, ADR 0061 decision 7).
+    Table,
 }
 
 spellings!(InputKind {
@@ -281,6 +295,7 @@ spellings!(InputKind {
     BenchLocal => "bench_local",
     Suite => "suite",
     SuiteScope => "suite_scope",
+    Table => "table",
 });
 
 /// One input file of the run.
@@ -1018,7 +1033,10 @@ pub struct ReadEvent {
     /// The step of the line that asked for it. `None` for [`ReadCause::SafeConfirm`].
     pub step: Option<StepRef>,
     pub role: Name,
+    /// The reading; the session, for a read of a handle's field ([`ReadEvent::handle`]).
     pub reading: Name,
+    /// Record version 7 (ADR 0061): the session handle whose field the line read (`h.<field>`).
+    pub handle: Option<Name>,
     pub cause: ReadCause,
     /// [send instant, reply instant] on the engine clock. `None` when no request was written.
     pub t: Option<TimeSpan>,
@@ -1030,6 +1048,8 @@ pub struct ReadEvent {
     pub outcome: ActionOutcome,
     /// The values, in the order the reply gave them. Empty when the read is not `Done`.
     pub values: Vec<ReadValue>,
+    /// Record version 7 (ADR 0061 decision 8): what the answer of an aggregate reading stands on.
+    pub basis: Option<Basis>,
     pub detail: Option<Detail>,
     /// The arguments of the reading, in the order the line wrote them. Empty for a reading
     /// without arguments.
@@ -1124,6 +1144,9 @@ pub struct VerdictEvent {
     /// Record version 6 (ADR 0067): how far the request of an end read came after the slot's
     /// nominal end, in ns (0 included). Only with the mode [`Mode::ExpectAtEnd`].
     pub read_late: Option<u64>,
+    /// Record version 7 (ADR 0061 decision 8): the basis of the aggregate reading's sample the
+    /// line judged.
+    pub basis: Option<Basis>,
     pub verdict: Verdict,
     /// The `for` length of a held condition, in ns.
     pub hold: Option<u64>,
@@ -1156,6 +1179,9 @@ pub struct SafeEvent {
     /// `Done`, `AdapterRejected`, `NotSent` or `Unknown`.
     pub outcome: LineOutcome,
     pub channels: Vec<SafeChannelLine>,
+    /// Record version 7: the answers to the session entries of the stored plan, in its order.
+    /// Empty when it had none.
+    pub sessions: Vec<SafeSessionLine>,
     pub detail: Option<Detail>,
 }
 
@@ -1340,12 +1366,19 @@ pub enum ResourceOp {
     Start,
     Stop,
     Attach,
+    /// Record version 7 (ADR 0061): new arguments of a running session.
+    Update,
+    /// Record version 7 (ADR 0061): the end of a session the engine learned without asking: the
+    /// adapter's event, or a lost connection ([`ResourceOutcome::Unknown`]).
+    Ended,
 }
 
 spellings!(ResourceOp {
     Start => "start",
     Stop => "stop",
     Attach => "attach",
+    Update => "update",
+    Ended => "ended",
 });
 
 /// How a `resource` line ended.
@@ -1355,27 +1388,47 @@ pub enum ResourceOutcome {
     /// The handle was never started: its `start` did not end `done`.
     NotStarted,
     Failed,
+    /// Record version 7, a session's call: the device answered with a refusal.
+    DeviceRejected,
+    /// Record version 7, a session's call: the adapter refused before the device was touched.
+    AdapterRejected,
+    /// Record version 7, a session's call or end: nobody knows how it ended.
+    Unknown,
+    /// Record version 7, a session's call: the request did not reach the device.
+    NotSent,
+    /// Record version 7, a session's call: the guard refused it ([`SessionPart::refusal`]).
+    ///
+    /// [`SessionPart::refusal`]: crate::version7::SessionPart::refusal
+    Refused,
 }
 
 spellings!(ResourceOutcome {
     Done => "done",
     NotStarted => "not_started",
     Failed => "failed",
+    DeviceRejected => "device_rejected",
+    AdapterRejected => "adapter_rejected",
+    Unknown => "unknown",
+    NotSent => "not_sent",
+    Refused => "refused",
 });
 
-/// A `resource` line: `start`, `stop` or `attach` of a handle.
+/// A `resource` line: `start`, `update`, `stop` or `attach` of a handle, or the end of its session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceEvent {
-    /// The line that asked for it. `None` for a release by the engine.
+    /// The line that asked for it. `None` for a release by the engine and for a session's end.
     pub step: Option<StepRef>,
     pub op: ResourceOp,
     pub handle: Name,
     /// The role and the stream a `start` started (`start bus.log as trace`: `bus`, `log`).
     pub reading: Option<(Name, Name)>,
+    /// Record version 7 (ADR 0061): what the line says of the handle's session. `None` for a
+    /// stream's handle, and for a `stop` or `attach` of a handle that was never started.
+    pub session: Option<Box<SessionPart>>,
     pub outcome: ResourceOutcome,
     /// The engine released the handle at the end of a scope.
     pub engine_release: bool,
-    /// The attachment file, relative to the run folder, with `attach` only.
+    /// The attachment file, relative to the run folder, with a stream's `attach` only.
     pub path: Option<String>,
     /// The number of lines captured, with `stop` and `attach`.
     pub items: Option<u64>,
@@ -1430,6 +1483,8 @@ pub enum EventBody {
     /// Record version 6 (ADR 0067): a step's slot ended. It stands after the slot's verdict
     /// lines and right before the step's `leave`.
     Slot(crate::version6::SlotEvent),
+    /// Record version 7 (ADR 0061): what became of one declared artifact of one call.
+    Artifact(ArtifactEvent),
 }
 
 /// A session request has no authored step. Each outcome appends a new line.
@@ -1490,6 +1545,9 @@ pub struct Event {
     pub n: u64,
     /// The header's target. The writer stamps it.
     pub source: Source,
+    /// Record version 7 (ADR 0062): how many places of the line's texts the host masked, 1 or
+    /// more. `None`: none.
+    pub redacted: Option<u64>,
     pub body: EventBody,
 }
 

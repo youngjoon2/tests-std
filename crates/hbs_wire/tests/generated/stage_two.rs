@@ -658,6 +658,8 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 values,
                 detail,
                 args: named_values(g, 3),
+                handle: None,
+                basis: None,
             })
         }
         8 => {
@@ -703,6 +705,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 hold: g.maybe(Gen::u64),
                 through: g.maybe(|g| Nanos(g.u64())),
                 notes: g.list(1, |_| VerdictNote::StimulusUnconfirmed),
+                basis: None,
             })
         }
         10 => {
@@ -831,6 +834,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                     g.maybe(Gen::u64)
                 },
                 detail: detail(g),
+                session: None,
             })
         }
     }

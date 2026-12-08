@@ -42,7 +42,8 @@ pub struct RunSelection {
     selected: windows::Selected,
 }
 impl RunSelection {
-    /// Total bytes of the selected record and its owned attachments. Shared inputs live outside it.
+    /// Total bytes of the selected record, its attachments and its artifacts. Shared inputs live
+    /// outside it.
     pub fn owned_bytes(&self) -> Result<u64, CleanupError> {
         #[cfg(windows)]
         {

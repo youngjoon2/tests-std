@@ -321,6 +321,7 @@ fn evidence(value: &LineValue) -> c::EvidenceValue {
             unit: q.symbol.clone(),
         },
         LineValue::UnknownUnitValue { symbol } => c::EvidenceValue::Text(symbol.clone()),
+        LineValue::Secret(marker) => c::EvidenceValue::Text(marker.as_text()),
     }
 }
 
@@ -371,6 +372,8 @@ mod tests {
             values: vec![],
             detail: Some(reason.clone()),
             args: vec![],
+            handle: None,
+            basis: None,
         });
         let failed = monitor.record(&read, now, true).unwrap().unwrap();
         assert!(failed.console.is_empty() && failed.readings.is_empty());
@@ -462,6 +465,8 @@ mod tests {
             }],
             detail: None,
             args: vec![],
+            handle: None,
+            basis: None,
         });
         let batch = monitor.record(&read, at, true).unwrap().unwrap();
         assert_eq!(batch.session, c::MonitorSession::Run("00000001".into()));

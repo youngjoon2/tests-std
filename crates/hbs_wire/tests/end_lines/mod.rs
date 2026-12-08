@@ -43,6 +43,7 @@ fn a_test_left_unrun_by_any_end_reads_and_writes_as_its_hand_bytes() {
                 title: "Output is off".to_owned(),
                 reason,
             }),
+            redacted: None,
         };
         let read = decode_line(&line, &units).unwrap();
         assert_eq!(read.value, event, "{line}");
@@ -116,6 +117,7 @@ fn the_let_of_a_command_output_and_of_a_copy_read_and_write_as_their_hand_bytes(
             n: 4,
             source: Source::Bench,
             body: EventBody::Let(binding),
+            redacted: None,
         };
         let read = decode_line(&line, &units).unwrap();
         assert_eq!(read.value, event, "{line}");
@@ -189,6 +191,7 @@ fn a_let_without_one_source_or_without_its_origin_is_refused() {
             evidence: None,
             clock: None,
         }),
+        redacted: None,
     };
     assert!(matches!(
         encode_line(&measured, &units),

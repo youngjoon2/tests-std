@@ -84,6 +84,7 @@ fn verdict_line(
         hold: None,
         through: None,
         notes: Vec::new(),
+        basis: None,
     })
 }
 

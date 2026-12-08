@@ -37,6 +37,7 @@ pub(crate) fn numbered(bodies: Vec<EventBody>) -> Vec<Event> {
             n,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect()
 }
@@ -186,6 +187,7 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
         selection: RunSelection::default(),
         images: Vec::new(),
         suite: None,
+        secrets: None,
     })
 }
 
@@ -315,6 +317,8 @@ pub(crate) fn read(read: Read<'_>) -> EventBody {
         values: read.values,
         detail: read.detail,
         args: Vec::new(),
+        handle: None,
+        basis: None,
     })
 }
 
@@ -409,6 +413,7 @@ pub(crate) fn verdict(judged: Judged) -> EventBody {
         hold: None,
         through: None,
         notes: Vec::new(),
+        basis: None,
     })
 }
 
@@ -482,6 +487,7 @@ pub(crate) fn safe(
             .into_iter()
             .collect(),
         detail,
+        sessions: Vec::new(),
     })
 }
 

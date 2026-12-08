@@ -29,6 +29,7 @@ fn events() -> Vec<Event> {
                 at: Nanos(5),
                 clock: ClockName::Virtual,
             }),
+            redacted: None,
         },
         Event {
             n: 8,
@@ -39,6 +40,7 @@ fn events() -> Vec<Event> {
                 at: Nanos(9),
                 clock: ClockName::Virtual,
             }),
+            redacted: None,
         },
         Event {
             n: 9,
@@ -48,6 +50,7 @@ fn events() -> Vec<Event> {
                 title: "Output is off".to_owned(),
                 reason: NotRunReason::Stopped,
             }),
+            redacted: None,
         },
         Event {
             n: 10,
@@ -59,6 +62,7 @@ fn events() -> Vec<Event> {
                 at: Nanos(9),
                 clock: ClockName::Engine,
             }),
+            redacted: None,
         },
     ]
 }

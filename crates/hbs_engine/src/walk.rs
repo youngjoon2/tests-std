@@ -5496,6 +5496,7 @@ fn resource(out: &mut Vec<Effect>, line: Resource) {
             path: line.path,
             items: line.items,
             detail: line.detail,
+            session: None,
         }),
     );
 }
@@ -6114,6 +6115,7 @@ fn person_finished(
                     hold: None,
                     through: None,
                     notes: Vec::new(),
+                    basis: None,
                 }),
             );
             match answer.cut().filter(|_| ctx.part == Part::Setup) {

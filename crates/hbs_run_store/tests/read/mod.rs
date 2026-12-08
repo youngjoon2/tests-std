@@ -365,6 +365,7 @@ fn writer_rejects_an_oversize_encoded_record_before_publishing_any_bytes() {
             n: 0,
             source: Source::Simulated,
             body: base,
+            redacted: None,
         },
         &UnitTable::product(),
     )

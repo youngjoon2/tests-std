@@ -135,7 +135,7 @@ fn a_test_with_a_slot_runs_to_its_end_in_the_simulator() {
     assert_eq!(code, Some(0), "{out}");
     assert!(out.contains("[시뮬레이션 실행] 통과: 1\n"), "{out}");
     let lines = record(&folder);
-    assert_eq!(version(&lines), 6);
+    assert_eq!(version(&lines), 7);
     for line in [9, 11] {
         assert_eq!(verdict_at(&lines, line), "pass");
     }

@@ -70,6 +70,7 @@ fn a_person_line_reads_and_writes_as_its_hand_bytes() {
             } else {
                 EventBody::Operator(person)
             },
+            redacted: None,
         };
         let read = decode_line(&line, &units).unwrap();
         assert_eq!(read.value, event, "{line}");
@@ -158,6 +159,7 @@ fn with(events: &[Event], at: usize, lines: &[&str]) -> Vec<Event> {
             n,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect()
 }

@@ -268,6 +268,7 @@ fn example_header(
             input: digest_image_ecu_a(),
         }],
         suite: None,
+        secrets: None,
     })
 }
 
@@ -322,6 +323,7 @@ fn demo_header() -> EventBody {
         selection: RunSelection::default(),
         images: Vec::new(),
         suite: None,
+        secrets: None,
     })
 }
 

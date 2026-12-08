@@ -373,6 +373,8 @@ fn line_spelled(value: &hbs_record::LineValue) -> Result<hbs_wire::device::ArgVa
             None,
             Some(Known::Known(hbs_wire::device::ValueKind::Unit)),
         ),
+        // No value stands in a secret's place: its marker, as text.
+        LineValue::Secret(marker) => spelled(&hbs_schema::Value::Text(marker.as_text())),
     }
 }
 

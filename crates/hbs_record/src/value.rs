@@ -17,6 +17,8 @@
 
 use hbs_schema::{Decimal, LimitNote, Name, Quantity, Value};
 
+use crate::version7::SecretMarker;
+
 /// A quantity whose unit symbol is not in the unit table the record is read with ("이 버전이
 /// 모르는 값"): its number and its symbol as the line wrote them.
 ///
@@ -49,16 +51,21 @@ pub enum LineValue {
     /// write refuses one, and one the table holds (read back, it is that unit): written, either
     /// would not be read back as the same value (`hbs_record.md` 4.5).
     UnknownUnitValue { symbol: String },
+    /// A marker in the place of a secret or sensitive value (record version 7, ADR 0062): no
+    /// value. Nothing compares it, converts it or shows another value for it.
+    Secret(SecretMarker),
 }
 
 impl LineValue {
     /// The value, when this version reads it. `None` for a quantity in a unit it does not
-    /// know and for a unit value whose unit it does not know: the caller shows the text, it
+    /// know, for a unit value whose unit it does not know and for the marker of a secret: the caller shows the text, it
     /// does not stand in another value.
     pub fn known(&self) -> Option<&Value> {
         match self {
             LineValue::Known(value) => Some(value),
-            LineValue::UnknownUnit(_) | LineValue::UnknownUnitValue { .. } => None,
+            LineValue::UnknownUnit(_)
+            | LineValue::UnknownUnitValue { .. }
+            | LineValue::Secret(_) => None,
         }
     }
 }
