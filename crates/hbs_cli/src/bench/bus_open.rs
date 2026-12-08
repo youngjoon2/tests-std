@@ -253,7 +253,7 @@ pub(super) fn verify(
         let answer = hbs_link::reply::invoked(
             &message,
             hbs_engine::CallKind::Reading,
-            Some(&crate::link_schema::reading(confirm.reading())),
+            crate::link_schema::called(confirm.kind(), &confirm.reading().name).as_ref(),
             units,
         );
         let state = confirm.state(&answer, false);

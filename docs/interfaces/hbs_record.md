@@ -1774,7 +1774,7 @@ pub mod version6 {                                 // hbs_record::version6
 
 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 기록 몫이다. 3단계의 기록 변경(세션, 아티팩트, 집계의 근거, 비밀의 표지와 가림, 표 파일 입력)은 이 판 하나에 모인다(ADR 0061 결정 15. 판 6은 ADR 0067이 차지했다. 초안 DRAFT-3의 「판 5」는 그 뒤 두 판이 먼저 섰다). 바이트는 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진이 줄을 쓰는 차례는 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 아티팩트를 재는 규칙은 [hbs_run_store.md](hbs_run_store.md)의 「P3-C2」, 손 기준은 `fixtures/s15/record7/`이다.
 
-**판.** `RECORD_VERSION`은 7이다. 꾸러미 P3-N3R(P3-N3의 기록 몫)이 올렸다: `RECORD_VERSION = 7`(`version7::VERSION`), `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5, 6, 7]`, 판 고정 시험, 머리의 판을 견주는 시험 도움이 읽는 사례 파일(`fixtures/s15/record7/record-version.cases`: 판 6의 사례에 판 7의 머리 앞부분을 더한 것). 판 7의 줄을 쓰는 쪽은 아직 없다: 지금의 실행이 쓰는 기록은 머리의 `record`만 판 6과 다르다.
+**판.** `RECORD_VERSION`은 7이다. 꾸러미 P3-N3R(P3-N3의 기록 몫)이 올렸다: `RECORD_VERSION = 7`(`version7::VERSION`), `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5, 6, 7]`, 판 고정 시험, 머리의 판을 견주는 시험 도움이 읽는 사례 파일(`fixtures/s15/record7/record-version.cases`: 판 6의 사례에 판 7의 머리 앞부분을 더한 것). 판 7의 멤버 가운데 지금 실행이 쓰는 것은 집계의 `basis`다(꾸러미 P3-AGG). 집계를 읽지 않는 실행의 기록은 머리의 `record`만 판 6과 다르다.
 
 **판 1~6.** 기록과 기준 기록의 바이트는 그대로이고 지금처럼 접힌다. 판 7의 새 줄, 새 멤버, 새 철자는 판 1~6의 기록에 자리가 없다: `Misplaced`. 세션, 아티팩트, 집계, 비밀이 없는 판 7 기록의 본문 바이트는 판 6의 것과 같고 머리의 `record`만 다르다.
 

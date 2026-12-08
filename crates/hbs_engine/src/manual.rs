@@ -1,6 +1,7 @@
 //! Manual calls use the live session and the same single-use checked calls as authored work.
 use crate::{
     CallCause, CallReply, Effect, EngineError, guard,
+    resources::Received,
     run::{CallLine, Context, Pending, Run, Stage, record, unexpected},
     walk::{CommandAction, CommandProgress, Owner},
 };
@@ -196,7 +197,7 @@ impl Run {
     pub(crate) fn manual_answer(
         &mut self,
         cx: &Context,
-        reply: &CallReply,
+        received: &Received,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
         let mut active = self
@@ -204,7 +205,7 @@ impl Run {
             .take()
             .ok_or_else(|| unexpected("manual answer has no request"))?;
         if let Some(action) = &mut active.action {
-            match action.received(self, cx, reply, out)? {
+            match action.received(self, cx, received, out)? {
                 None => self.manual = Some(active),
                 Some(CallReply::Unknown { detail, .. } | CallReply::Failed { detail })
                     if active.event.effect != EffectClass::Observe =>

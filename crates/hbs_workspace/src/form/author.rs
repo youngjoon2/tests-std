@@ -1080,7 +1080,7 @@ impl FormSources {
             .diagnostics()
             .iter()
             // Contract change P3-C1 (package P3-N1): the stage refusal `not-in-this-stage` refuses
-            // to run a plan with a session, an aggregate or a secret; writing the line is allowed,
+            // to run a plan with a session or a secret; writing the line is allowed,
             // and the problem list shows the refusal (the exception SLOT-N1 had for slots).
             .filter(|d| {
                 !matches!(

@@ -71,7 +71,7 @@ pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Opti
 pub struct Observed { pub name: Name, pub value: Value, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }
 pub enum UnknownCause { Deadline, ReplyLost, AdapterSaidUnknown, Io, NotUnderstood }   // + Copy
 impl UnknownCause { pub fn as_str(&self) -> &'static str; }
-pub enum CallReply { Done { values: Vec<Observed> }, DeviceRejected { detail: Detail }, Failed { detail: Detail },
+pub enum CallReply { Done { values: Vec<Observed> }, Aggregate { values: Vec<Observed>, basis: hbs_record::version7::Basis } /* P3-AGG */, DeviceRejected { detail: Detail }, Failed { detail: Detail },
     AdapterRejected { detail: Detail }, NotSent { detail: Detail }, Unknown { cause: UnknownCause, detail: Detail } }
 pub enum ExchangeOutcome { Done, AdapterRejected { detail: Detail }, NotSent { detail: Detail },
     Unknown { cause: UnknownCause, detail: Detail } }
@@ -1792,8 +1792,7 @@ P3-C2가 둔 것(`hbs_engine::resources`):
 pub struct SessionSerial(pub u64);                    // + Copy, Hash, Ord. as_text: "r<n>" (진짜)
 pub const SAFE_PLAN_ENTRIES_MAX: usize = 128;         // 한 장치의 저장 안전 계획의 항목 상한(수정 회차 1)
 pub enum Cover { Judge, SamplesLost }                 // + Copy
-pub enum ResourceRuleError { NotInThisStage }         // P3-N2가 없앤다
-pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> Result<Cover, ResourceRuleError>;   // 골격
+pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> Cover;   // P3-AGG
 ```
 
 **P3-N2가 더하는 것.** 세션의 호출도 가드가 만든 `CheckedCall`이다: `CallKind`에 갈래 넷(`SessionStart`, `SessionUpdate`, `SessionRead`, `SessionStop`)과 그 호출이 지니는 세션 일련·세션 이름. 호스트의 입구는 지금처럼 `CheckedCall` 하나다(AGENTS 3절: 장비 링크는 가드가 만든 `CheckedCall`만 받는다). 답과 사건의 입력(`CallReply`의 세션 답과 근거, 세션 사건 `Input`), 저장 안전 계획 항목의 세션 갈래(`SafePlanLine`), 걷기의 세션 노드(`hbs_plan`의 `PlanNodeKind::StartSession`, `Update`, `ObservedSource::Handle`, P3-N1), 기록 판 7의 줄. 꼴은 P3-N2가 이 절의 규칙 안에서 정하고 보고한다.
@@ -1864,10 +1863,14 @@ pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> R
 - **규칙.** 집계 읽기의 답마다 `aggregate_cover(basis, W)`다. W는 그 읽기의 `over` 인자의 값(ns)이다. `lost` > 0이거나 `to − from` < W이면 `SamplesLost`, 아니면 `Judge`다. 구간의 길이만 견준다: 그 시각은 어댑터 시계이고 엔진의 시간 논리와 잇지 않는다. `basis`가 없거나 구간이 뒤집힌 답은 호스트가 알아듣지 못함으로 넘기므로(결과 `unknown`) 엔진에 그 근거가 오지 않는다.
 - **표본.** `SamplesLost`인 표본은 약한 표본과 같은 규칙으로 다룬다(5.3.1절): 참도 거짓도 아니고, 그 줄이 그 표본으로 끝나면 판정 불가이며 이유는 `samples_lost`(「표본 잃음」)다. 창 밖 `expect`는 그 한 번의 읽기가 `SamplesLost`이면 판정 불가다.
 - **기록.** 집계 읽기의 `read` 줄은 답의 근거를 `basis`로 싣고, 그 줄을 판정한 `verdict` 줄은 판정을 정한 표본의 근거를 싣는다(기록 판 7).
+- **구현(꾸러미 P3-AGG).** 호스트는 집계 읽기의 답을 `CallReply::Aggregate { values, basis }`로, 그 밖의 `done` 답을 `Done`으로 준다. 엔진은 답마다 그 호출의 `over` 인자(호출에 없으면 선언한 기본값)로 `aggregate_cover`를 본다. 집계에 근거 없는 `Done`이 오거나 집계가 아닌 읽기에 근거가 오면(호스트의 결함) 그 표본도 `SamplesLost`다.
+  - 판정 불가(표본 잃음)의 줄은 그 값과 근거를 보인다(`fixtures/s15/record7/v7.lines`). `wait until`의 시간 초과는 5.3.1절 그대로 실패다.
+  - 그런 표본의 값을 받은 이름(`let`, 그 복사, `for each`의 변수)과 그 이름을 인자로 준 계산(ADR 0059)의 조건도 판정 불가(표본 잃음)다. 이름을 판정한 줄에는 근거가 없다(읽기가 없다).
+  - 약한 표본처럼 가드에서도 증거가 아니다: `requires_fresh`의 읽기는 `origin_lowered`, 신원 읽기는 `origin_weak`, 안전 확인 읽기는 확인이 아니고, 코드 명령의 콜백이 읽은 값은 그 명령의 측정 출력을 받치지 않는다. 무장의 보호 되읽기는 집계를 받지 않는다(`protection_unconfirmed`).
 
 ### 단계 거부
 
-P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인자의 줄에 `not-in-this-stage`를 내는 동안 엔진의 맞춤도 그런 노드를 받지 않는다(`ContextMismatch`의 지금 갈래). P3-N2가 그 거부를 엔진 쪽 몫만큼 없앤다(비밀과 표 인자의 호스트 몫은 P3-N4, P3-N6).
+P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인자의 줄에 `not-in-this-stage`를 내는 동안 엔진의 맞춤도 그런 노드를 받지 않는다(`ContextMismatch`의 지금 갈래). P3-N2가 그 거부를 엔진 쪽 몫만큼 없앤다(비밀과 표 인자의 호스트 몫은 P3-N4, P3-N6). 집계 읽기의 몫은 꾸러미 P3-AGG가 없앴다.
 
 ### 손 기준과 시험
 
@@ -1876,7 +1879,8 @@ P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인
 | `fixtures/s15/aggregate/basis.cases` | `hbs-basis 1` | 답 하나마다 근거와 그 결과: 판정 셋(덮음, 창보다 긴 구간, 표본 없이 덮음), `samples_lost` 넷(잃음 하나, 짧은 구간, 세계가 늦게 시작함, 잃음과 짧음), 알아듣지 못함 둘(뒤집힌 구간, 근거 없음) |
 | `fixtures/s15/bundle_e/session.transcript`, `bench.transcript` | `hbs-transcript 1 bundle E …` | 계획의 저장이 시작보다 먼저인 차례, 세션 항목이 먼저인 계획, 안전의 `sessions`(`hbs_wire.md`의 「P3-C2」) |
 
-- 이 꾸러미(P3-C2)의 시험(`tests/resources`): `a_session_s_name_is_its_serial`, `the_record_s_session_words_are_the_registry_s`(기록의 `SessionWord`와 레지스트리의 `SessionState`가 같은 낱말, 같은 차례), `the_aggregate_rule_is_a_skeleton`, `the_hand_cases_keep_the_rule`(`basis.cases`가 위 규칙대로이고 세 결과에 사례가 있다).
+- 이 꾸러미(P3-C2)의 시험(`tests/resources`): `a_session_s_name_is_its_serial`, `the_record_s_session_words_are_the_registry_s`(기록의 `SessionWord`와 레지스트리의 `SessionState`가 같은 낱말, 같은 차례), `the_hand_cases_keep_the_rule`(`basis.cases`가 위 규칙대로이고 세 결과에 사례가 있다).
+- 꾸러미 P3-AGG의 시험(같은 폴더): `every_hand_case_is_judged_by_its_basis`, `a_sample_that_lost_items_is_neither_true_nor_false_in_any_line`, `a_name_of_a_sample_that_lost_items_judges_nothing`. 시뮬레이션 실행은 `hbs_cli`의 `tests/p3_agg`(`fixtures/s15/aggregate/project`)다.
 - P3-N2의 시험(주입 시계): 시작 전에 안전 계획의 저장이 답하고 그 뒤에만 시작이 나감(저장 실패면 시작 없음), 한 장치의 계획에서 세션 항목이 먼저이고 장비에 사는 세션이면 `stopped_by` 항목이 있음, 정지·끝남 뒤 항목이 빠진 새 판, 범위 끝의 해제가 새것부터이고 「엔진이 해제」, 위 표의 모든 종료 경로에서 세션이 멈추거나 `unknown`으로 남음, 잃은 세션은 `unknown`이고 `stopped`로 적지 않음, `h.state`가 사건으로 깨고 폴링하지 않음, `basis.cases`의 사례마다 `aggregate_cover`의 답, 근거를 잃은 집계의 판정 불가 `samples_lost`, 제품이 정의하지 않은 세션의 무장 등급. `hbs_sim`의 시험은 `hbs_sim.md`의 「P3-C1」이다(쌍둥이가 시간선의 호출마다 그 답과 사건을 냄).
 
 ## UXR-C4 · 멈춤의 이름과 멈춘 까닭 (계약 변경 UXR-C4, ADR 0072의 결정 2)

@@ -1,7 +1,7 @@
 //! The CLI selects catalog declarations; reply interpretation belongs to hbs_link.
 pub(crate) use hbs_link::reply::{
-    Advance, Closing, Opened, advanced, closed, initialized, marked, received, safe_done, stored,
-    subscribed,
+    Advance, Closing, Opened, advanced, closed, initialized, invoked, marked, received, safe_done,
+    stored, subscribed,
 };
 
 pub(crate) fn opened(
@@ -10,20 +10,6 @@ pub(crate) fn opened(
     units: &hbs_schema::UnitTable,
 ) -> Result<Opened, hbs_link::why::Why> {
     hbs_link::reply::opened(message, &crate::link_schema::device(kind), units)
-}
-
-pub(crate) fn invoked(
-    message: &hbs_rpc::Message,
-    kind: hbs_engine::CallKind,
-    reading: Option<&hbs_catalog::Reading>,
-    units: &hbs_schema::UnitTable,
-) -> hbs_engine::CallReply {
-    hbs_link::reply::invoked(
-        message,
-        kind,
-        reading.map(crate::link_schema::reading).as_ref(),
-        units,
-    )
 }
 
 #[cfg(test)]

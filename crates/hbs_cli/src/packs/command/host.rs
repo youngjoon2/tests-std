@@ -613,7 +613,7 @@ impl Host {
                         )
                         .map_err(|fault| fault.detail);
                 }
-                if let CallReply::Done { values } = &reply {
+                if let Some(values) = reply.values() {
                     if active.evidence.len().saturating_add(values.len()) > EVIDENCE_MAX {
                         return Err("command observation evidence limit".into());
                     }

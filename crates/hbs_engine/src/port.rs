@@ -5,6 +5,7 @@
 //! `now` and `at` of the inputs: the engine never reads time. Which input answers which effect,
 //! and what the engine records for each, is in the description document (sections 4 and 5).
 
+use hbs_record::version7::Basis;
 use hbs_record::{EventBody, LineThrough, SafePlanLine, StreamRef};
 use hbs_schema::{
     ClockName, Detail, Name, Nanos, Origin, Rating, StepRef, TimeInterval, TimeSpan, Value,
@@ -129,6 +130,11 @@ impl UnknownCause {
 pub enum CallReply {
     /// The call ended as asked. A verb gives no value; a reading gives its fields.
     Done { values: Vec<Observed> },
+    /// An aggregate reading ended as asked (ADR 0061 decision 8): its fields, and what the
+    /// adapter says they stand on. The host gives it for a reading whose type declares an
+    /// aggregate and for nothing else; an aggregate's answer without a basis, or with a span that
+    /// runs backwards, is one it does not understand.
+    Aggregate { values: Vec<Observed>, basis: Basis },
     /// The device answered with a refusal.
     DeviceRejected { detail: Detail },
     /// The device answered that it failed.
@@ -139,6 +145,24 @@ pub enum CallReply {
     NotSent { detail: Detail },
     /// Nobody knows how the call ended. Never `Failed`, never `Done`.
     Unknown { cause: UnknownCause, detail: Detail },
+}
+
+impl CallReply {
+    /// The values of a call that ended as asked; `None` for every other result.
+    pub fn values(&self) -> Option<&[Observed]> {
+        match self {
+            CallReply::Done { values } | CallReply::Aggregate { values, .. } => Some(values),
+            _ => None,
+        }
+    }
+
+    /// What an aggregate reading's values stand on.
+    pub fn basis(&self) -> Option<&Basis> {
+        match self {
+            CallReply::Aggregate { basis, .. } => Some(basis),
+            _ => None,
+        }
+    }
 }
 
 /// The result of storing a safe plan or of a safe request.

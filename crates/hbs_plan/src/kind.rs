@@ -266,7 +266,7 @@ kinds! {
         /// columns. On the path value.
         TableFileInvalid => "table-file-invalid",
         /// Contract change P3-C1, the stage refusal: a line that binds a session's `start`, an
-        /// `update`, a handle read, an aggregate read, a secret or a table argument, which the
+        /// `update`, a handle read, a secret, a sensitive read or a table argument, which the
         /// engine (P3-N2) and the hosts (P3-N4, P3-N6) do not run yet. On the line; no plan with
         /// one starts. The package that runs it removes the kind.
         NotInThisStage => "not-in-this-stage",
@@ -768,8 +768,8 @@ impl PlanKind {
                 "표 파일이 선언한 열과 맞지 않는다(머리 행, 칸, 행 수)",
             ),
             PlanKind::NotInThisStage => Phrase::new(
-                "Unavailable (not in this stage): the engine does not run sessions, aggregates or secrets yet. The plan starts on no target.",
-                "쓸 수 없음(이 단계에 없음): 엔진이 세션, 집계, 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다",
+                "Unavailable (not in this stage): the engine does not run sessions or secrets yet. The plan starts on no target.",
+                "쓸 수 없음(이 단계에 없음): 엔진이 세션과 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다",
             ),
         }
     }

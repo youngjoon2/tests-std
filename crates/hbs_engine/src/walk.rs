@@ -33,8 +33,8 @@ use hbs_record::{
     ResourceOp, ResourceOutcome, ScopeKind, StreamRef, SubscribeEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
-    ClockName, Detail, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg,
-    SkipReason, StepRef, TimeSpan, Value, Verdict,
+    ClockName, Detail, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg, SkipReason, StepRef,
+    TimeSpan, Value, Verdict,
 };
 use hbs_script::OnFail;
 
@@ -42,11 +42,12 @@ use crate::call::CallCause;
 use crate::engine::EngineError;
 use crate::fit::SafeFit;
 use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
-use crate::judge::{self, Against, Cadence, Judgement, Kind, Line, Sampled, Span, Valued};
+use crate::judge::{self, Against, Cadence, Ground, Judgement, Kind, Line, Sampled, Span, Valued};
 use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
+use crate::resources::Received;
 use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, unexpected};
 use crate::stream::{Derive, EventKind, EventLine, Outcome, Subscribed, Subscription};
-use crate::value::{self, Filled, Slot, Test, Unfilled};
+use crate::value::{self, Computed, Filled, Slot, Test, Unfilled};
 
 mod slots;
 use slots::{Chain, SlotLine, SlotPhase, SlotRun};
@@ -417,7 +418,7 @@ enum Work {
     /// An action on its way through the guard and the port.
     Acting(Box<Action>),
     /// The read of an `expect` outside a window is outstanding.
-    Checking(Box<(Test, Option<Origin>)>),
+    Checking(Box<(Test, Option<Ground>)>),
     /// The read of a `let` outside a window is outstanding.
     Letting,
     /// `wait D`.
@@ -432,7 +433,8 @@ enum Work {
     Looping {
         index: u32,
         count: u32,
-        values: Vec<Value>,
+        /// Each with whether an aggregate lost samples for it.
+        values: Vec<(Value, bool)>,
     },
     /// The windows of the node are open.
     Windows(Vec<OpenWindow>),
@@ -742,12 +744,12 @@ impl CommandAction {
         &mut self,
         run: &Run,
         cx: &Context,
-        reply: &CallReply,
+        received: &Received,
         out: &mut Vec<Effect>,
     ) -> Result<Option<CallReply>, EngineError> {
-        match action_reply(run, cx, &mut self.0, reply)? {
+        match action_reply(run, cx, &mut self.0, received)? {
             Replied::Again => Ok(None),
-            Replied::Sent => Ok(Some(reply.clone())),
+            Replied::Sent => Ok(Some(received.reply.clone())),
             Replied::Refused(error) => {
                 refused_action(out, cx, run.now, &self.0.line, error);
                 Ok(Some(crate::command::rejected(
@@ -783,7 +785,7 @@ struct Polled {
     field: Name,
     args: Vec<(Name, Value)>,
     test: Test,
-    weak: Option<Origin>,
+    weak: Option<Ground>,
     not_known: Vec<Name>,
     line: Line,
     /// The slot a `let` in a window fills.
@@ -2439,7 +2441,7 @@ fn arm(
             field: reading.field.clone(),
             args,
             test,
-            weak: weak_origin(weak, &run.slots, &observer.observation.test),
+            weak: operand_ground(weak, &run.slots, &observer.observation.test),
             not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
             line: Line::new(kind, period, cadence(cx), span, run.now),
             slot: None,
@@ -2566,6 +2568,7 @@ fn let_line(
             origin: Some(valued.origin),
             not_known: valued.not_known,
             inputs: None,
+            lost: valued.lost,
         }),
     );
     Ok(())
@@ -2699,7 +2702,7 @@ fn event_line(
     let not_known = not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
     let resolved = match test {
         Some(test) => value::resolve_test(test, &run.slots)
-            .map(|(resolved, weak)| (resolved, weak_origin(weak, &run.slots, test))),
+            .map(|(resolved, weak)| (resolved, operand_ground(weak, &run.slots, test))),
         None => Ok((Test::Occurs, None)),
     }
     .and_then(|(test, weak)| {
@@ -2997,8 +3000,13 @@ fn arming_step(
     Ok(false)
 }
 
-/// The origin to show when an operand of a test rests on a weak ground (X3, L5).
-fn weak_origin(weak: bool, slots: &value::Slots, test: &hbs_plan::PlanTestExpr) -> Option<Origin> {
+/// The ground of an operand of a test that makes the condition neither true nor false (X3, L5,
+/// an aggregate that lost samples).
+fn operand_ground(
+    weak: bool,
+    slots: &value::Slots,
+    test: &hbs_plan::PlanTestExpr,
+) -> Option<Ground> {
     if !weak {
         return None;
     }
@@ -3021,22 +3029,29 @@ fn weak_origin(weak: bool, slots: &value::Slots, test: &hbs_plan::PlanTestExpr) 
             },
             _ => None,
         })
-        .or(Some(Origin::Unknown))
+        .or(Some(Ground::weak(Origin::Unknown)))
 }
 
-/// The origin a weak name rests on: its own, or for a computed value (ADR 0059) its first weak
-/// input's (a weak origin, or a "not known" value, L5). A verdict line whose ground is an
+/// The ground a weak name rests on, with its own origin, or for a computed value (ADR 0059) its
+/// first weak input's (a weak origin, or a "not known" value, L5; the first input's when a value
+/// it rests on lost samples). A verdict line whose ground is an
 /// operand gives that origin and no inputs, so the origin `computed` never stands there without
 /// them (record version 5, rule 4).
-fn weak_ground(filled: &Filled) -> Origin {
-    let input = filled
-        .inputs
-        .as_ref()
-        .and_then(|inputs| inputs.iter().find(|input| value::weak_input(input)));
-    match (filled.origin, input) {
+fn weak_ground(filled: &Filled) -> Ground {
+    let input = filled.inputs.as_ref().and_then(|inputs| {
+        inputs
+            .iter()
+            .find(|input| filled.lost || value::weak_input(input))
+    });
+    let origin = match (filled.origin, input) {
         (Some(Origin::Computed), Some(input)) => input.origin,
+        (Some(Origin::Computed) | None, _) => Origin::Unknown,
         (Some(origin), _) => origin,
-        (None, _) => Origin::Unknown,
+    };
+    if filled.lost {
+        Ground::lost(origin)
+    } else {
+        Ground::weak(origin)
     }
 }
 
@@ -4498,7 +4513,7 @@ fn round(
     iters: &[Iter],
     index: u32,
     count: u32,
-    values: Vec<Value>,
+    values: Vec<(Value, bool)>,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let iter = Iter {
@@ -4519,7 +4534,7 @@ fn round(
     }
     let mut vars = Vec::new();
     if let PlanNodeKind::ForEach { slot, .. } = &node.kind {
-        let value = values
+        let (value, lost) = values
             .get(index.saturating_sub(1) as usize)
             .cloned()
             .ok_or_else(lost_place)?;
@@ -4530,6 +4545,7 @@ fn round(
                 origin: None,
                 not_known: false,
                 inputs: None,
+                lost,
             }),
         );
         vars.push((slot_name(cx, *slot)?, value.into()));
@@ -5021,12 +5037,12 @@ fn begin(
                 Ok(resolved) => resolved,
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
-            let weak = weak_origin(weak, &run.slots, &observation.test);
+            let weak = operand_ground(weak, &run.slots, &observation.test);
             match &observation.source {
                 ObservedSource::Code {
                     id, args, roles, ..
                 } => {
-                    let inputs = value::inputs_of(args, &run.slots);
+                    let computed = value::computed_of(args, &run.slots);
                     let (args, _) = match value::resolve_args(args, &run.slots) {
                         Ok(a) => a,
                         Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
@@ -5037,7 +5053,7 @@ fn begin(
                             id,
                             args,
                             roles,
-                            inputs,
+                            computed,
                         },
                         step,
                         ctx.owner,
@@ -5106,7 +5122,7 @@ fn begin(
                 return unfilled(run, cx, section, ctx, node, iters, why, out);
             }
             if let hbs_plan::CallOrigin::Code { id } = &call.origin {
-                let inputs = value::inputs_of(&call.args, &run.slots);
+                let computed = value::computed_of(&call.args, &run.slots);
                 let (args, _) = match value::resolve_args(&call.args, &run.slots) {
                     Ok(a) => a,
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
@@ -5127,7 +5143,7 @@ fn begin(
                         id,
                         args,
                         roles: &call.roles,
-                        inputs,
+                        computed,
                     },
                     step,
                     ctx.owner,
@@ -5178,7 +5194,7 @@ fn begin(
                 field: reading.field.clone(),
                 args,
                 test,
-                weak: weak_origin(weak, &run.slots, &observation.test),
+                weak: operand_ground(weak, &run.slots, &observation.test),
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
                 line: Line::new(Kind::Until, period, cadence(cx), span, run.now),
                 slot: None,
@@ -5191,7 +5207,7 @@ fn begin(
             ObservedSource::Code {
                 id, args, roles, ..
             } => {
-                let inputs = value::inputs_of(args, &run.slots);
+                let computed = value::computed_of(args, &run.slots);
                 let (args, _) = match value::resolve_args(args, &run.slots) {
                     Ok(a) => a,
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
@@ -5202,7 +5218,7 @@ fn begin(
                         id,
                         args,
                         roles,
-                        inputs,
+                        computed,
                     },
                     step,
                     ctx.owner,
@@ -5358,7 +5374,7 @@ fn begin(
             let mut resolved = Vec::with_capacity(values.len());
             for value in values {
                 match value::resolve(value, &run.slots) {
-                    Ok(value) => resolved.push(value.value),
+                    Ok(value) => resolved.push((value.value, value.lost)),
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
                 }
             }
@@ -5418,25 +5434,31 @@ fn start_node(
 
 /// The verdict of a check whose left side is a name the run filled: the value is held against
 /// the test at once, without a read.
-fn slot_check(slots: &value::Slots, slot: SlotId, test: &Test, weak: Option<Origin>) -> Judgement {
+fn slot_check(slots: &value::Slots, slot: SlotId, test: &Test, weak: Option<Ground>) -> Judgement {
     match slots.get(slot) {
         // A name that holds a computed value (ADR 0059): judged with the inputs it rests on.
         Slot::Filled(Filled {
             value,
             origin: Some(Origin::Computed),
             inputs: Some(inputs),
+            lost,
             ..
-        }) => judge::computed(value, inputs, test, weak),
+        }) => {
+            let rests = Computed {
+                inputs: inputs.clone(),
+                lost: *lost,
+            };
+            judge::computed(value, &rests, test, weak)
+        }
         Slot::Filled(filled) => {
             let weak = if filled.weak() {
                 Some(weak_ground(filled))
             } else {
                 weak
             };
-            if let Some(origin) = weak {
-                let mut judged =
-                    Judgement::bare(Verdict::Inconclusive(InconclusiveReason::WeakOrigin));
-                judged.origin = Some(origin);
+            if let Some(ground) = weak {
+                let mut judged = Judgement::bare(ground.verdict());
+                judged.origin = Some(ground.origin);
                 return judged;
             }
             let verdict = match judge::holds(test, &filled.value) {
@@ -5713,7 +5735,7 @@ fn open_windows(
             };
             let resolved = match test {
                 Some(test) => value::resolve_test(test, &run.slots)
-                    .map(|(resolved, weak)| (resolved, weak_origin(weak, &run.slots, test))),
+                    .map(|(resolved, weak)| (resolved, operand_ground(weak, &run.slots, test))),
                 None => Ok((Test::Occurs, None)),
             }
             .and_then(|(test, weak)| {
@@ -6002,12 +6024,12 @@ fn action_reply(
     run: &Run,
     cx: &Context,
     action: &mut Action,
-    reply: &CallReply,
+    received: &Received,
 ) -> Result<Replied, EngineError> {
     match std::mem::replace(&mut action.state, Acting::Sent) {
         Acting::Preconditioning(awaiting) => {
             let ask = cx.ask(&run.opened, run.session.as_ref(), &action.line.role)?;
-            match awaiting.judge(&ask, reply) {
+            match awaiting.judge(&ask, received) {
                 Ok(admitted) => {
                     action.state = Acting::Admitted(admitted);
                     Ok(Replied::Again)
@@ -6020,7 +6042,7 @@ fn action_reply(
             admitted,
             mut reads,
         } => {
-            reads.push(IdentityRead::Answered(reply.clone()));
+            reads.push(IdentityRead::Answered(received.clone()));
             action.state = Acting::Identifying { admitted, reads };
             Ok(Replied::Again)
         }
@@ -6166,7 +6188,7 @@ pub(crate) fn answered(
     run: &mut Run,
     cx: &Context,
     walk: &mut Walk,
-    reply: &CallReply,
+    received: &Received,
     at: TimeSpan,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
@@ -6198,7 +6220,7 @@ pub(crate) fn answered(
             test,
             weak_operand: *weak,
         };
-        let what = line.sample(instant, against, reply, at);
+        let what = line.sample(instant, against, received, at);
         return sampled(
             run,
             cx,
@@ -6226,7 +6248,7 @@ pub(crate) fn answered(
     };
     if let Some(releasing) = releasing {
         let mut action = releasing.action.take().ok_or_else(lost_place)?;
-        match action_reply(run, cx, &mut action, reply)? {
+        match action_reply(run, cx, &mut action, received)? {
             Replied::Again => releasing.action = Some(action),
             Replied::Refused(error) => refused_action(out, cx, run.now, &action.line, error),
             // A release that did not end `done` is a cleanup failure; the fold tells it.
@@ -6240,14 +6262,14 @@ pub(crate) fn answered(
         section.frames.last().map(|frame| &frame.work),
         Some(Work::EndReading(_))
     ) {
-        return slots::end_read_answered(section, reply, at);
+        return slots::end_read_answered(section, received, at);
     }
     let iters = iters(&section.frames);
     let frame = top(section)?;
     let nodes = block(cx, &frame.path)?;
     let node = nodes.get(frame.next).ok_or_else(lost_place)?;
     match std::mem::replace(&mut frame.work, Work::Start) {
-        Work::Acting(mut action) => match action_reply(run, cx, &mut action, reply)? {
+        Work::Acting(mut action) => match action_reply(run, cx, &mut action, received)? {
             Replied::Again => top(section)?.work = Work::Acting(action),
             Replied::Refused(error) => {
                 refused_action(out, cx, run.now, &action.line, error);
@@ -6258,13 +6280,13 @@ pub(crate) fn answered(
                     PlanNodeKind::Invoke(invoke) => invoke.windows.as_slice(),
                     _ => &[],
                 };
-                match reply {
-                    CallReply::Done { .. } if windows.is_empty() => done(section),
-                    CallReply::Done { .. } => {
+                match received.reply.values() {
+                    Some(_) if windows.is_empty() => done(section),
+                    Some(_) => {
                         let (s, d) = (at.start, at.end);
                         open_node_windows(run, cx, section, ctx, windows, (s, d), &iters, out)?;
                     }
-                    _ => not_done(run, cx, section, ctx, node, &iters, out)?,
+                    None => not_done(run, cx, section, ctx, node, &iters, out)?,
                 }
             }
         },
@@ -6283,7 +6305,7 @@ pub(crate) fn answered(
                 test: &test,
                 weak_operand: weak,
             };
-            let judged = judge::check(against, reply, at);
+            let judged = judge::check(against, received, at);
             let verdict_of = judged.verdict;
             verdict(out, cx, rewrite(&node.step, &iters), Mode::Expect, judged);
             judged_line(run, cx, section, ctx, verdict_of, out)?;
@@ -6296,7 +6318,7 @@ pub(crate) fn answered(
             else {
                 return Err(lost_place());
             };
-            match judge::field(reply, &reading.field) {
+            match judge::field(&received.reply, &reading.field) {
                 Some(seen) => {
                     let not_known =
                         not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
@@ -6323,6 +6345,7 @@ pub(crate) fn answered(
                             origin: Some(seen.origin),
                             not_known: judge::not_known(&seen.value, &not_known),
                             inputs: None,
+                            lost: received.lost,
                         }),
                     );
                     done(section);
@@ -6855,7 +6878,7 @@ pub(crate) fn command_ended(
     walk: &mut Walk,
     reply: &CallReply,
     at: TimeSpan,
-    computed: Option<&[ComputedInput]>,
+    computed: Option<&Computed>,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let (section, ctx) = section_of(&mut walk.at, walk.file, cx).ok_or_else(lost_place)?;
@@ -6863,7 +6886,7 @@ pub(crate) fn command_ended(
         f.scope.as_ref().is_some_and(|s| s.kind == ScopeKind::Call)
             && block(cx, &f.path).is_ok_and(<[PlanNode]>::is_empty)
     });
-    let success = matches!(reply, CallReply::Done { .. });
+    let success = reply.values().is_some();
     let stopped_child = if child {
         if success {
             return Ok(());
@@ -6893,7 +6916,7 @@ pub(crate) fn command_ended(
             | CallReply::AdapterRejected { detail }
             | CallReply::NotSent { detail }
             | CallReply::Failed { detail } => detail.clone(),
-            CallReply::Done { .. } => return Err(lost_place()),
+            CallReply::Done { .. } | CallReply::Aggregate { .. } => return Err(lost_place()),
         };
         record(
             out,
@@ -6927,8 +6950,8 @@ pub(crate) fn command_ended(
             let (test, weak) = *check;
             let judged = match computed {
                 // A computed output (ADR 0059): judged with the inputs it rests on, no device time.
-                Some(inputs) => match judge::field(reply, output) {
-                    Some(seen) => judge::computed(&seen.value, inputs, &test, weak),
+                Some(rests) => match judge::field(reply, output) {
+                    Some(seen) => judge::computed(&seen.value, rests, &test, weak),
                     None => errored(),
                 },
                 None => judge::check(
@@ -6938,7 +6961,7 @@ pub(crate) fn command_ended(
                         test: &test,
                         weak_operand: weak,
                     },
-                    reply,
+                    &Received::plain(reply.clone()),
                     at,
                 ),
             };
@@ -6956,9 +6979,10 @@ pub(crate) fn command_ended(
             if let Some(value) = judge::field(reply, output) {
                 let step = rewrite(&node.step, &iters);
                 let name = slot_name(cx, *slot)?;
+                let inputs = computed.map(|rests| rests.inputs.as_slice());
                 record(
                     out,
-                    output_let(step, name, id, value, at, cx.clock(), computed),
+                    output_let(step, name, id, value, at, cx.clock(), inputs),
                 );
                 run.slots.set(
                     *slot,
@@ -6966,7 +6990,8 @@ pub(crate) fn command_ended(
                         value: value.value.clone(),
                         origin: Some(value.origin),
                         not_known: false,
-                        inputs: computed.map(<[ComputedInput]>::to_vec),
+                        inputs: inputs.map(<[ComputedInput]>::to_vec),
+                        lost: computed.is_some_and(|rests| rests.lost),
                     }),
                 );
                 done(section);

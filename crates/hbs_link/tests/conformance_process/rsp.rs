@@ -118,6 +118,7 @@ fn debugger() -> TypeCase {
     let empty = ReadingDeclaration {
         fields: Vec::new(),
         origin: Origin::Acknowledged,
+        aggregate: false,
     };
     let verb = |text: &str, confirmed: bool| Verb {
         name: name(text),
@@ -153,6 +154,7 @@ fn debugger() -> TypeCase {
                     ),
                 }],
                 origin: Origin::Measured,
+                aggregate: false,
             },
         }],
         streams: Vec::new(),

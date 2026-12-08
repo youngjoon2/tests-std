@@ -531,7 +531,7 @@ fn precondition_causes_name_why_the_read_back_cannot_be_used() {
             Some(reply.clone()),
         );
         let (outcome, values, read_detail) = match &reply {
-            CallReply::Done { values } => (
+            CallReply::Done { values } | CallReply::Aggregate { values, .. } => (
                 LineOutcome::Done,
                 values
                     .iter()

@@ -18,7 +18,7 @@ use hbs_schema::{
 };
 use hbs_script::CompareOp;
 
-use crate::judge::{self, Holds, Judgement, Span, Valued};
+use crate::judge::{self, Ground, Holds, Judgement, Span, Valued};
 use crate::port::StreamItem;
 use crate::slot::{KeyedEvent, Placement, place_ordered};
 use crate::value::{Test, Unfilled};
@@ -102,7 +102,7 @@ pub(crate) enum EventKind {
 pub(crate) struct OrderedPart {
     pub(crate) step: StepRef,
     pub(crate) test: Test,
-    pub(crate) weak: Option<Origin>,
+    pub(crate) weak: Option<Ground>,
 }
 
 /// An item of an ordered expectation's key inside or across its judging interval: what the
@@ -163,7 +163,7 @@ enum Found {
         through: Option<Nanos>,
     },
     Valued(Valued),
-    Weak(Origin),
+    Weak(Ground),
 }
 
 /// The items of an armed line that came before its window opened (the end of the window is not
@@ -184,8 +184,8 @@ struct Early {
     at: Nanos,
     samples: u32,
     found: Option<Found>,
-    /// The origin of the last item that was neither true nor false for an `expect`.
-    weak: Option<Origin>,
+    /// The last item that was neither true nor false for an `expect`.
+    weak: Option<Ground>,
 }
 
 /// What a line's judging gave: its verdict line, or the value a `let` got, or the verdict lines
@@ -273,8 +273,8 @@ pub(crate) struct EventLine {
     /// equality.
     filters: Vec<(Name, Value)>,
     test: Test,
-    /// The origin of an operand that rests on a weak ground (X3).
-    weak: Option<Origin>,
+    /// An operand that rests on a weak ground (X3).
+    weak: Option<Ground>,
     /// The words the chosen field declares "not known" (L5).
     not_known: Vec<Name>,
     /// The slot a `let` fills.
@@ -310,7 +310,7 @@ pub(crate) struct EventLine {
     /// An `expect`: the origin of the last item inside or across its judging interval that was
     /// neither true nor false (FR judgment D-3, FX-ENG4). It ends nothing; at `je` without a
     /// match it makes the line inconclusive (weak evidence) with that origin.
-    weak_seen: Option<Origin>,
+    weak_seen: Option<Ground>,
     /// A derived reading's line: how it takes its items from the reading it subscribes.
     derive: Option<Derive>,
     /// The last item after the barrier whose value the extractor could not read.
@@ -356,7 +356,7 @@ impl EventLine {
         field: Name,
         filters: Vec<(Name, Value)>,
         test: Test,
-        weak: Option<Origin>,
+        weak: Option<Ground>,
         not_known: Vec<Name>,
         slot: Option<SlotId>,
         notes: Vec<VerdictNote>,
@@ -756,7 +756,7 @@ impl EventLine {
         if let Some(early) = &mut self.early {
             early.samples = samples;
             match found {
-                Some(Found::Weak(origin)) => early.weak = Some(origin),
+                Some(Found::Weak(ground)) => early.weak = Some(ground),
                 found => early.found = found,
             }
         }
@@ -877,9 +877,9 @@ impl EventLine {
                     judged.samples = 1;
                     match (&keyed.value, part.weak) {
                         (None, _) => judged.verdict = Verdict::Error,
-                        (Some(_), Some(origin)) => {
-                            judged.verdict = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
-                            judged.origin = Some(origin);
+                        (Some(_), Some(ground)) => {
+                            judged.verdict = ground.verdict();
+                            judged.origin = Some(ground.origin);
                         }
                         (Some(value), None) => {
                             let verdict = match judge::holds(&part.test, value) {
@@ -982,6 +982,7 @@ impl EventLine {
                     origin: item.origin,
                     evidence,
                     not_known: judge::not_known(value, &self.not_known),
+                    lost: false,
                 }));
             }
             return Some(judged(edge, Some(evidence), None, None, *samples));
@@ -989,17 +990,19 @@ impl EventLine {
         // L5 and X3: a condition over a "not known" word, or with an operand on a weak ground,
         // is neither true nor false. It makes a `never` inconclusive there; an `expect` goes on,
         // and a match after it still passes (FR judgment D-3 on event lines, FX-ENG4).
-        let weak = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
+        let left = |ground: Ground, samples| {
+            if self.kind == EventKind::Expect {
+                return Found::Weak(ground);
+            }
+            judged(ground.verdict(), None, None, Some(ground.origin), samples)
+        };
         let neither = if judge::not_known(value, &self.not_known) {
-            Some(item.origin)
+            Some(Ground::weak(item.origin))
         } else {
             self.weak
         };
-        if let Some(origin) = neither {
-            if self.kind == EventKind::Expect {
-                return Some(Found::Weak(origin));
-            }
-            return Some(judged(weak, None, None, Some(origin), *samples));
+        if let Some(ground) = neither {
+            return Some(left(ground, *samples));
         }
         let matched = match &self.test {
             Test::Occurs => true,
@@ -1017,10 +1020,7 @@ impl EventLine {
         // E8: a matching item of a weak origin would decide the line: a `never` is inconclusive;
         // an `expect` goes on to the next item (FR judgment D-3 on event lines, FX-ENG4).
         if item.origin.is_weak() {
-            if self.kind == EventKind::Expect {
-                return Some(Found::Weak(item.origin));
-            }
-            return Some(judged(weak, None, None, Some(item.origin), *samples));
+            return Some(left(Ground::weak(item.origin), *samples));
         }
         if across {
             return Some(judged(edge, Some(evidence), None, None, *samples));
@@ -1060,8 +1060,8 @@ impl EventLine {
                     self.judged(verdict, evidence, value, origin, through, at),
                 ))
             }
-            Found::Weak(origin) => {
-                self.weak_seen = Some(origin);
+            Found::Weak(ground) => {
+                self.weak_seen = Some(ground);
                 None
             }
         }
@@ -1094,12 +1094,10 @@ impl EventLine {
         // An `expect` without a match that held an item neither true nor false (D-3, FX-ENG4).
         let weak = self.weak_seen.filter(|_| self.kind == EventKind::Expect);
         let verdict = if covered {
-            match self.kind {
-                EventKind::Never => Verdict::Pass,
-                EventKind::Expect if weak.is_some() => {
-                    Verdict::Inconclusive(InconclusiveReason::WeakOrigin)
-                }
-                EventKind::Expect | EventKind::Let | EventKind::Ordered => Verdict::Fail,
+            match (self.kind, weak) {
+                (EventKind::Never, _) => Verdict::Pass,
+                (EventKind::Expect, Some(ground)) => ground.verdict(),
+                (EventKind::Expect | EventKind::Let | EventKind::Ordered, _) => Verdict::Fail,
             }
         } else if !self.seen && !risen {
             Verdict::Inconclusive(InconclusiveReason::NoSample)
@@ -1111,7 +1109,8 @@ impl EventLine {
         // first is a fail, the second no fail.
         let (value, unread) = self.unread_inside(span, verdict);
         let origin = weak
-            .filter(|_| verdict == Verdict::Inconclusive(InconclusiveReason::WeakOrigin))
+            .filter(|ground| verdict == ground.verdict())
+            .map(|ground| ground.origin)
             .or(unread);
         Some(Outcome::Judged(
             self.judged(verdict, None, value, origin, shown, span.end),
@@ -1174,6 +1173,7 @@ impl EventLine {
             notes,
             ordinal: None,
             read_late: None,
+            basis: None,
         }
     }
 }

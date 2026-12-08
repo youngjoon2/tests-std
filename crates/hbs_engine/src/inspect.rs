@@ -407,6 +407,7 @@ mod tests {
             origin: Some(Origin::Measured),
             not_known: true,
             inputs: None,
+            lost: false,
         });
         assert_eq!(
             binding_state(false, &filled, false),

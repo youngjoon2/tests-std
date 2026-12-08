@@ -26,6 +26,7 @@ mod mapping {
     ) -> hbs_engine::CallReply {
         let reading = reading.map(|reading| hbs_link::ReadingDeclaration {
             origin: reading.origin,
+            aggregate: false,
             fields: reading
                 .fields
                 .iter()

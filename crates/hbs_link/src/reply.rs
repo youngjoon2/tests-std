@@ -63,11 +63,29 @@ fn understood<T: Body>(raw: &RawValue) -> Option<T> {
     received.unknown_fields.is_empty().then_some(received.value)
 }
 
-/// The result of a call with no member this host does not understand. An aggregate's basis and a
-/// call's artifacts answer what this host does not ask for yet (bundle E): nothing would read
-/// them, so a result that holds one is not understood.
+/// The result of a call with no member this host does not understand. A call's artifacts answer
+/// what this host does not ask for yet (bundle E): nothing would read them, so a result that
+/// holds some is not understood. A result other than `done` holds nothing but its outcome.
 pub(crate) fn call_body(raw: &RawValue) -> Option<Invoked> {
-    understood::<Invoked>(raw).filter(|body| body.basis.is_none() && body.artifacts.is_none())
+    understood::<Invoked>(raw).filter(|body| {
+        let done = matches!(body.outcome, Known::Known(Outcome::Done));
+        body.artifacts.is_none() && (done || body.basis.is_none())
+    })
+}
+
+/// What the values of an aggregate reading stand on (`hbs_wire.md`, "P3-C2"). `None` for a span
+/// that runs backwards and a clock this version does not know: the answer is not understood.
+fn basis_of(basis: &hbs_wire::session::Basis) -> Option<hbs_record::version7::Basis> {
+    let Known::Known(clock) = basis.clock else {
+        return None;
+    };
+    (basis.from_ns <= basis.to_ns).then_some(hbs_record::version7::Basis {
+        samples: basis.samples,
+        lost: basis.lost,
+        from: Nanos(basis.from_ns),
+        to: Nanos(basis.to_ns),
+        clock,
+    })
 }
 
 /// The result of `device.safe`, likewise: the plans this host stores name no session, so a
@@ -489,7 +507,8 @@ fn call_unknown(message: &Message) -> CallReply {
 /// The reply to `device.invoke` (`hbs_cli.md` 11.1). `kind` says whether the call was a verb
 /// or a reading; `reading` is the declaration of the reading (`None` when the type of the role
 /// has none of that name: then no reply of it is understood), `units` the unit table its values
-/// are read with.
+/// are read with. The answer to an aggregate reading holds the basis its values stand on, and no
+/// other answer holds one.
 pub fn invoked(
     message: &Message,
     kind: CallKind,
@@ -509,10 +528,16 @@ pub fn invoked(
                             reading.and_then(|reading| observed(&body.values, reading, units))
                         }
                     };
-                    match values {
-                        Some(values) => CallReply::Done { values },
-                        None => call_unknown(message),
-                    }
+                    let aggregate = kind == CallKind::Reading
+                        && reading.is_some_and(|reading| reading.aggregate);
+                    let done = match (values, aggregate, &body.basis) {
+                        (Some(values), false, None) => Some(CallReply::Done { values }),
+                        (Some(values), true, Some(basis)) => {
+                            basis_of(basis).map(|basis| CallReply::Aggregate { values, basis })
+                        }
+                        _ => None,
+                    };
+                    done.unwrap_or_else(|| call_unknown(message))
                 }
                 Known::Known(Outcome::Rejected) if body.values.is_empty() => {
                     CallReply::DeviceRejected {
@@ -757,6 +782,7 @@ mod tests {
                 value_type: ValueType::Int,
             }],
             origin,
+            aggregate: false,
         };
         let units = UnitTable::product();
         let taken = observed(&reply(Origin::Measured), &reading(Origin::Measured), &units);

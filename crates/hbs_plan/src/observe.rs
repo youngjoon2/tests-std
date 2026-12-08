@@ -90,9 +90,8 @@ impl<'a> Binder<'a> {
                 let written: Vec<&'a Argument> = args.iter().collect();
                 let found =
                     self.reading_source(ctx, bound, reading, field.as_ref(), written, token)?;
-                // An aggregate reading and a sensitive one are not run yet (P3-N2, P3-N4).
-                let aggregate = bound.kind.resources.aggregate(&reading.value).is_some();
-                if aggregate || found.sensitive {
+                // A sensitive reading is not run yet (P3-N4).
+                if found.sensitive {
                     self.stage_refuse(ctx);
                 }
                 Some(found)

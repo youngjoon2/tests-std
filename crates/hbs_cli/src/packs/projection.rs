@@ -176,6 +176,7 @@ pub(super) fn kind(
                     confirmed_by: verb.confirmed_by.clone(),
                     output: ReadingDeclaration {
                         origin: Origin::Acknowledged,
+                        aggregate: false,
                         fields: verb
                             .outputs
                             .iter()
