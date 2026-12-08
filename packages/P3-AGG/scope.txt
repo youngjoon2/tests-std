@@ -21,3 +21,5 @@ crate hbs_plan
 crate hbs_cli
 crate hbs_workspace
 crate hbstudio
+path docs/interfaces/hbs_wire.md
+path docs/interfaces/hbs_sim.md
