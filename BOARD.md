@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-08 | main: P3-SES(시뮬레이션 테스트의 세션)와 정리 병합, 전체 gate 뒤 push | 도는 것: 전체 gate
+updated: 2026-12-08 | main@ece81c605: 시뮬레이션 테스트의 세션(P3-SES)과 전체 정리까지, 전체 gate PASS, push함 | 도는 것 없음. 소유자의 다음 지시를 기다림
 
 앞의 판과 지운 꾸러미 폴더는 `coord` 가지의 git 이력(`eaf05c33`까지)에 있다.
 
@@ -18,7 +18,7 @@ updated: 2026-12-08 | main: P3-SES(시뮬레이션 테스트의 세션)와 정�
 - 외부 패키지는 저장소의 `vendor\`에, 오프라인 빌드.
 
 ## 소유자에게 있는 것
-- 화면 확인(ACC-7.39, ACC-7.51, ACC-7.22): 앱 `D:\hbstudio\target\app\hbstudio.exe`(main a03dd733). 목록은 `docs/spec/ux.md` 12절.
+- 화면 확인(ACC-7.39, ACC-7.51, ACC-7.22): 앱 `D:\hbstudio\target\app\hbstudio.exe`(main a03dd733. 그 뒤의 집계와 세션은 다시 지어야 보인다). 목록은 `docs/spec/ux.md` 12절.
 - 3단계를 어디까지 할지(권장: P3-SES까지 하고 앱을 먼저 써 봄). 장비 목록(O1), 실장비 확인, 순서 기대의 가정 A1~A8.
 
 ## 남은 일 (소유자가 고른 뒤에)
@@ -28,5 +28,5 @@ updated: 2026-12-08 | main: P3-SES(시뮬레이션 테스트의 세션)와 정�
 
 ## 이 PC
 - 전체 gate: `.\ops\env.ps1` 뒤 같은 호출에서 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full *> D:\hbstudio\target\lead\<이름>.txt`(10~12분). 도는 동안 `D:\hbstudio`에 병합하지 않는다.
-- worktree: g1, g2(gpui, 따뜻함), n1. `ops\worktree.ps1 -Action Switch -Lane g1 -Package <id> -Base <40hex>`. cargo는 `.\tools\cargo.ps1`(빌드 자리 둘, `-j 4`).
+- worktree: g1(gpui, 따뜻함). `ops\worktree.ps1 -Action Switch -Lane g1 -Package <id> -Base <40hex>`. cargo는 `.\tools\cargo.ps1`(빌드 자리 둘, `-j 4`).
 - 앱 다시 짓기 `ops\build-app.ps1`(소유자가 앱을 쓰는 동안은 하지 않는다). 소유자의 앱 자료와 실제 포트에 닿지 않는다. 우리 것이 아닌 프로세스를 끝내지 않는다.
