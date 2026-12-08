@@ -1,7 +1,0 @@
-# S1-2 hbs_schema implementation
-base 7b751309092a4f1cb2d7895851af5f74762c08a4
-path crates/hbs_schema/src/*.rs
-path crates/hbs_schema/tests/**
-crate hbs_script
-crate hbs_catalog
-crate hbs_bench

@@ -1,8 +1,0 @@
-# S1-G5 stage review fixes, G lane
-base d65d898dfd33444319f4c65540d8f541808128f4
-path crates/hbs_workspace/tests/**
-path crates/hbs_ui/src/*.rs
-path crates/hbs_ui/src/editor/**
-path crates/hbs_ui/examples/gallery/editor.rs
-path crates/hbs_ui/tests/editor/**
-crate hbs_shell

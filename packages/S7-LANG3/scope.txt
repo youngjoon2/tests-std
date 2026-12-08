@@ -1,4 +1,0 @@
-# S7-LANG3: the remaining screen crates' Korean-only text (ACC-7.5), and the debug strip's Stop after the second stop (S3-C decisions 93.3)
-base 74a706c5282f7e8ed69bda41335166dc312e7f58
-path crates/**
-path docs/interfaces/**

@@ -1,5 +1,0 @@
-# S2-AG stage-2 ACC test gap (G lane)
-base d53d22f618d2514c82532d0a493be3973440e4b6
-path crates/hbstudio/tests/**
-path crates/hbstudio/src/**
-path docs/interfaces/hbstudio.md

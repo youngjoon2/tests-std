@@ -1,4 +1,0 @@
-# S7-LANG4: defaults that pick Korean, and two out-of-screen errors that reach the screen (ACC-7.5)
-base dbe32d1439daa14d764a560b4b419dab622a15a6
-path crates/**
-path docs/interfaces/**

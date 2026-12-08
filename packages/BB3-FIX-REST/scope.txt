@@ -1,8 +1,0 @@
-# BB3-FIX-REST: run panel scrollbars and plan word, the View Source menu name (J102), example comment
-base fddf8d785a931149c449dba6d3f98df12986d8ce
-path crates/hbs_view_run/**
-path crates/hbstudio/**
-path docs/interfaces/hbs_view_run.md
-path docs/interfaces/hbstudio.md
-path docs/spec/ux.md
-protected crates/hbstudio/Cargo.toml

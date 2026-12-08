@@ -1,6 +1,0 @@
-# S7-T: the gate keeps no exception for legacy\ (ACC-7.1, S3-C decisions 74.7, 85.3, 91.10)
-base 78281db22c970fff4f5bbe61ec658ee14f61a05b
-protected tools/gate.ps1
-protected tools/test-gate.ps1
-protected tools/README.md
-protected tools/policy/names.json

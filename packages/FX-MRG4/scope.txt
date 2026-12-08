@@ -1,7 +1,0 @@
-# FX-MRG4: the engine tests after merging FX-GEN2 and FX-BENCH (FR judgment 96)
-base 9c87637fc3fc21d88ff0ebd60b25ba38b7a527f8
-path crates/hbs_engine/tests/**
-path crates/hbs_plan/tests/**
-path crates/hbs_cli/tests/**
-crate hbs_engine
-crate hbs_cli

@@ -1,9 +1,0 @@
-# LB-G: local bench layer in the app (station sends the local layer, layer shown per value, This PC section, wizard ignore line), ADR 0057
-base 9b230f7c4ea796c673e9d971b26f78c2c6ea7839
-path crates/**
-path fixtures/**
-path templates/**
-path docs/interfaces/**
-path docs/spec/**
-path docs/manual/**
-path docs/architecture/code-map/**

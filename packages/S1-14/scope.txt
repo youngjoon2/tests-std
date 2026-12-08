@@ -1,5 +1,0 @@
-# S1-14 hbs_simhost implementation
-base 49f9e9cdb08e6d4da18f5336fd597aea0b1f95b8
-path crates/hbs_simhost/src/*.rs
-path crates/hbs_simhost/tests/**
-crate hbs_cli

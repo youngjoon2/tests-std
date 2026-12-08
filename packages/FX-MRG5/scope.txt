@@ -1,4 +1,0 @@
-# FX-MRG5: record version 3 and the transport crate's pin test (FR judgment 96)
-base 81fe55422561d132ff1ffc7a04b84794751356f2
-path crates/hbs_wire/tests/pin/**
-crate hbs_wire

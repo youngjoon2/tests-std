@@ -1,8 +1,0 @@
-# S1-4 hbs_script implementation
-base 0cd8e3db33da9c1b7b0a66bad11c891e7e38bf33
-path crates/hbs_script/src/*.rs
-path crates/hbs_script/tests/**
-crate hbs_catalog
-crate hbs_bench
-crate hbs_plan
-path crates/hbs_bench/tests/kind/mod.rs

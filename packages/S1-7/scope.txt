@@ -1,5 +1,0 @@
-# S1-7 hbs_files implementation
-base 0cd8e3db33da9c1b7b0a66bad11c891e7e38bf33
-path crates/hbs_files/src/*.rs
-path crates/hbs_files/tests/**
-crate hbs_run_store

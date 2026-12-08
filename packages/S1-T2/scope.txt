@@ -1,5 +1,0 @@
-# S1-T2 tools: self-tests independent of the repository lists
-base 7c71a739503073f36cadfdcc38c07cd3152a97f8
-protected tools/test-gate.ps1
-protected tools/gate.ps1
-protected tools/README.md

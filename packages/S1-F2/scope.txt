@@ -1,4 +1,0 @@
-# S1-F2 stage-end test follow-ups
-base 92bb6c4ec9019d2bc099529540625c085152e9cf
-path crates/hbs_cli/tests/**
-path crates/hbs_wire/tests/**

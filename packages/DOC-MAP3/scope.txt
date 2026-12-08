@@ -1,3 +1,0 @@
-# DOC-MAP3: code map of the model crates, the UI crates and the app assembly (docs only, N)
-base 20eff4853b89b09e859867a6f6a6d360df6ab875
-path docs/architecture/code-map/app.md

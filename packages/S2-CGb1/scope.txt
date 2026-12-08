@@ -1,7 +1,0 @@
-# S2-CGb1 stage-2 G contract 27 row a: hbs_workspace part-1 surface
-base 27ca717eeb91ba5662563d1a4e6623537c0419b6
-path crates/hbs_workspace/src/**
-path crates/hbs_workspace/tests/**
-path docs/interfaces/hbs_workspace.md
-protected crates/hbs_workspace/Cargo.toml
-protected Cargo.lock

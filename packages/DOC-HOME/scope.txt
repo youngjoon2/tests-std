@@ -1,8 +1,0 @@
-# DOC-HOME: the repository's front page README (English and Korean), the docs map, a stale status line in the design index (docs only, N)
-base f2c5b157482df14c7550eef9f81076fae5c2e7a7
-path README.md
-path README.ko.md
-path docs/README.md
-path docs/README.ko.md
-path docs/assets/**
-protected docs/design/README.md

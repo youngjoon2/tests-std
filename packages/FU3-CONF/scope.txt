@@ -1,8 +1,0 @@
-# FU3-CONF: conformance tests against the product driver whose verdict the gate's parallel load flips (judgments J78, J82); tests only
-base 76d88d55d4885b4a2b0b038840f943ff359ccf9b
-path crates/hbs_cli/tests/**
-path crates/hbs_link/tests/**
-path crates/hbs_testkit/**
-path docs/interfaces/hbs_cli.md
-path docs/interfaces/hbs_link.md
-path docs/interfaces/hbs_testkit.md

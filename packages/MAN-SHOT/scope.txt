@@ -1,8 +1,0 @@
-# MAN-SHOT: the nine user-manual photos from the merged overhaul screens (owner answer 2026-11-30 "re-shoot and adopt"), their alt texts and the README pair (docs only, G lane reused, no GUI launch)
-base 6217106616950bb28352b72fa572f8eec2c417c4
-path docs/manual/README.md
-path docs/manual/images/**
-path README.md
-path README.ko.md
-path docs/README.md
-path docs/README.ko.md

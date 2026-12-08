@@ -1,5 +1,0 @@
-# S1-14b hbs_simhost follow-up: one stderr line and long refusals
-base aa0f33fa620566da8bede0385d0d686872d60121
-path crates/hbs_simhost/src/*.rs
-path crates/hbs_simhost/tests/**
-crate hbs_cli

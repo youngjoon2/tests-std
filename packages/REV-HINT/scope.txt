@@ -1,9 +1,0 @@
-# REV-HINT: next step in pack install, enable and test refusals (R-11, J157)
-base a56b2e76240b104c6e38830bd7904810c797f26e
-path crates/hbs_cli/**
-path crates/hbs_files/**
-path docs/interfaces/hbs_cli.md
-path docs/interfaces/hbs_files.md
-path docs/manual/**
-path docs/spec/functional-spec.md
-path docs/architecture/code-map/io.md

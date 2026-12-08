@@ -1,6 +1,0 @@
-# S2-N5 stage-2 wave 1c: hbs fmt
-base 037a3bbe3294db6df70e6e63b5ca7188f8d389f9
-path crates/hbs_cli/src/*.rs
-path crates/hbs_cli/tests/**
-path docs/interfaces/hbs_cli.md
-crate hbs_testkit

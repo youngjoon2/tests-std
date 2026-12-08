@@ -1,6 +1,0 @@
-# S2-D2 stage-2 document package: ux.md differences and starting points, interfaces 4.4 and 4.10, settings key names
-base 4cc3f38f34255827e3857ff27b23bd5447f6f557
-path docs/spec/ux.md
-path docs/architecture/interfaces.md
-path docs/architecture/quality-rules.md
-protected docs/design/10-ui.md

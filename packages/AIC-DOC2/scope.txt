@@ -1,5 +1,0 @@
-# AIC-DOC2: the manual and ux.md after AIC-TGL, AIC-STALE, AIC-CLI; the toggle's line in hbs_ui NOTICE.md (docs only, N)
-base f2c5b157482df14c7550eef9f81076fae5c2e7a7
-path docs/manual/README.md
-path docs/spec/ux.md
-path crates/hbs_ui/NOTICE.md

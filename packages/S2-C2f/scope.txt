@@ -1,7 +1,0 @@
-# S2-C2f stage-2 fix: hbs_workspace after the TomlError widening of S2-C2
-base 78149aa84272118829d86ef6c2a324c22ab2e085
-path crates/hbs_workspace/src/*.rs
-crate hbs_view_settings
-crate hbs_view_explorer
-crate hbs_view_source
-crate hbstudio

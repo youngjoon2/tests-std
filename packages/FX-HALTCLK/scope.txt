@@ -1,6 +1,0 @@
-# FX-HALTCLK: a simulated run's halt stops virtual time; level watches take no samples while halted (FX-LIVE request 2)
-base 8914bce1089c43bb0ee3b2ab330902b21a0f6c94
-path crates/hbs_engine/src/**
-path crates/hbs_engine/tests/**
-path docs/interfaces/hbs_engine.md
-protected docs/design/08-debugging.md

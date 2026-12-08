@@ -1,8 +1,0 @@
-# AIC-M: operation server and pipe (AI operation channel, wave 2, N)
-base 79b9e61ab26b679d1a76c76fe80289acf819c64f
-path crates/hbs_control_mcp/**
-path docs/interfaces/hbs_control_mcp.md
-path docs/architecture/dependencies.md
-protected crates/hbs_control_mcp/Cargo.toml
-protected Cargo.lock
-crate hbs_assist

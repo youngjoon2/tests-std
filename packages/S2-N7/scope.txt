@@ -1,9 +1,0 @@
-# S2-N7 stage-2 wave 2a: hbs_bench
-base 78149aa84272118829d86ef6c2a324c22ab2e085
-path crates/hbs_bench/src/*.rs
-path crates/hbs_bench/tests/**
-path docs/interfaces/hbs_bench.md
-crate hbs_plan
-crate hbs_sim
-crate hbs_files
-crate hbs_cli

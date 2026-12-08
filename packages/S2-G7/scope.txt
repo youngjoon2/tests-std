@@ -1,8 +1,0 @@
-# S2-G7 stage-2 G wave 2 (last): hbstudio assembly part 1
-base a1b38412091b66f2f47a9fe29e485c526cbac488
-path crates/hbstudio/src/*.rs
-path crates/hbstudio/tests/start/**
-path crates/hbstudio/tests/finder/**
-path crates/hbstudio/tests/hbstudio.rs
-path docs/interfaces/hbstudio.md
-path docs/spec/ux.md

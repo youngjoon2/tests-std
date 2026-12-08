@@ -1,9 +1,0 @@
-# S3-N9p stage-3 wave 1: hbs_plan bodies of the contract 25 widening (form values, projection, reached pack group files, settings/target check against the driver parameter schema)
-base BASE
-path crates/hbs_plan/src/*.rs
-path crates/hbs_plan/tests/**
-# stub and stage sentences this package ends, and the readings it decides (S2-C decisions 17)
-path docs/interfaces/hbs_plan.md
-# no src/fixtures, no fixtures/ (hand values and references are the contract's, S3-C4p)
-# no protected path: no manifest, lock or policy change (ADR 0032 A)
-# no further crate: the existing surface does not change (N plan 7.4); G readers are seen by the lead's full gate

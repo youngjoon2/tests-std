@@ -1,5 +1,0 @@
-# S1-8 hbs_plan implementation
-base 20f441927fa40aaaa88ba30309cb19fff5aef36a
-path crates/hbs_plan/src/*.rs
-path crates/hbs_plan/tests/**
-crate hbs_engine

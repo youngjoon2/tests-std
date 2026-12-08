@@ -1,8 +1,0 @@
-# DOC-TIDY: stale status lines found by DOC-HOME (requirements 0 and 3, quality-rules head, O1's passed deadline, stage 4-7 "provisional") (docs only, N)
-base ffaca1bd35ccc8e453ceef2cfd6f120c524f801d
-path docs/spec/requirements.md
-path docs/architecture/quality-rules.md
-path docs/architecture/overview.md
-protected docs/design/README.md
-protected docs/design/00-conclusion-and-decisions.md
-protected docs/process/setup.md

@@ -1,3 +1,0 @@
-# DOC-MAP2: code map of the IO crates, the windowless executables, the test kit and the data folders (docs only, N)
-base 20eff4853b89b09e859867a6f6a6d360df6ab875
-path docs/architecture/code-map/io.md

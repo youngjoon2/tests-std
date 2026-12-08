@@ -1,4 +1,0 @@
-# S1-G4 contract change: the status-word table test reads a word list
-base 9977f9fd3dac4662117776cb85794864e189e8d0
-path crates/hbs_ui/tests/fixture/kit.rs
-crate hbs_shell

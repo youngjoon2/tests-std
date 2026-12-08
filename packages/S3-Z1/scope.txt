@@ -1,3 +1,0 @@
-# S3-Z1 Zed reference: stage-3 screen sections
-base 220a49f5bc0de5bef225d1b75dd35ac3e111f805
-path docs/spec/zed-reference.md

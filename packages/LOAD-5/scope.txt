@@ -1,6 +1,0 @@
-# LOAD-5: hbs_cli tests that fail under load (peer, bench rehearsal, J165 five)
-base d29a2b4ea497106da845e4926403dc32971c8f24
-path crates/hbs_cli/**
-path crates/hbs_testkit/**
-path docs/interfaces/hbs_cli.md
-path docs/interfaces/hbs_testkit.md

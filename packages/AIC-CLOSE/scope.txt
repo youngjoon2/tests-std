@@ -1,9 +1,0 @@
-# AIC-CLOSE: a close of the conversation's channel that does not take it, so a blocked reply ends when the app closes the conversation (contract 59 section 10 change, G, separate review)
-base f2c5b157482df14c7550eef9f81076fae5c2e7a7
-path crates/hbs_control_mcp/src/**
-path crates/hbs_control_mcp/tests/**
-path crates/hbs_assist/src/**
-path crates/hbs_assist/tests/**
-path docs/interfaces/hbs_control_mcp.md
-path docs/interfaces/hbs_assist.md
-crate hbstudio

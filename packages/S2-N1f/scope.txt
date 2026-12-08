@@ -1,4 +1,0 @@
-# S2-N1f stage-2 fix: hbs_schema tolerance property test and legitimate overflow
-base e0bfce4e937ccb17bd62bc4fb9f1c3c5e80ccb03
-path crates/hbs_schema/tests/tolerance/**
-path docs/interfaces/hbs_schema.md
