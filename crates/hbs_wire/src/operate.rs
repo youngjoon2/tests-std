@@ -132,7 +132,9 @@ pub struct OperationSpec {
     pub description: &'static str,
 }
 
+#[cfg(test)]
 const NO_APPROVAL: &str = "No approval.";
+#[cfg(test)]
 const WAITS: &str = "Waits for the person's approval unless approval is off.";
 
 macro_rules! spec {

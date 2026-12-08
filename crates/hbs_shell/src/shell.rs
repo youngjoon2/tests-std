@@ -8,7 +8,7 @@
 // `shell_panel.rs`.
 use crate::{
     Command, DialogId, FinderId, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region,
-    Registry, RejectedState, ShellNotice, StateError, SubviewFrame, TabId, TabInfo, Visibility,
+    Registry, RejectedState, ShellNotice, SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
