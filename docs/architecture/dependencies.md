@@ -42,7 +42,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 지켜야 할 것:
 
 - 모든 `Cargo.toml`, `Cargo.lock`, `deny.toml`은 보호 경로다. 판 변경과 기능 추가도 매니페스트 변경이다.
-- 크레이트를 작업공간에 넣는 일(뿌리 매니페스트, lock 파일, gate의 계층 정책)은 계약을 병합하는 커밋이 한다. 병렬 worktree는 그 파일들을 건드리지 않는다([설계 12장](../design/12-migration.md)). 그 파일들(뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`)을 크레이트를 들일 때 고치는 것은 계약 꾸러미의 에이전트다. 그 꾸러미의 범위 파일이 이 파일들을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 그런 꾸러미는 한 번에 하나만 돈다. 크레이트를 들이지 않는 정책 조정은 주도 세션이 직접 커밋한다([lead.md](../process/lead.md) 10절).
+- 크레이트를 작업공간에 넣는 일(뿌리 매니페스트, lock 파일, gate의 계층 정책)은 계약을 병합하는 커밋이 한다. 병렬 worktree는 그 파일들을 건드리지 않는다(설계 12장). 그 파일들(뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`)을 크레이트를 들일 때 고치는 것은 계약 꾸러미의 에이전트다. 그 꾸러미의 범위 파일이 이 파일들을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 그런 꾸러미는 한 번에 하나만 돈다. 크레이트를 들이지 않는 정책 조정은 주도 세션이 직접 커밋한다([lead.md](../process/lead.md) 10절).
 - lock 파일이 충돌하면 손으로 합치지 않고 다시 생성한다.
 - `Cargo.lock`의 변경이 제품 실행 파일이 링크하는 패키지나 그 판을 바꾸면, 같은 꾸러미가 `tools\third-party.ps1`로 `third-party/`를 다시 짓는다. 그러지 않으면 gate의 `layers` 단계가 실패한다(5장). 그 꾸러미의 범위 파일은 `path third-party/**`를 적는다.
 - gpui 고정 커밋은 단계 경계에서만 올린다. 올릴 때마다 3장의 patch 항목을 다시 대조하고 IME 시험을 회귀 기준으로 쓴다.
@@ -54,7 +54,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 |---|---|---|
 | gpui를 쓰는 데 더 필요한 크레이트 | 필요해질 때 | 직접 의존은 gpui, gpui_platform 둘로 충분했다. 창의 Win32 핸들을 얻는 `raw-window-handle`은 꾸러미 WIN-CORNER가 2장 절차로 받았다(1장 표, ADR 0049). 더 필요해지면 2장 절차로 받는다 |
 | Zed `[patch.crates-io]` 복제 | 복제 0건으로 시작했다 | 고정 커밋의 patch는 gpui를 git 의존으로 쓰는 쪽에 자동 적용되지 않는다. Windows 그래프에 들어오는 대상은 async-task 하나이고 crates.io의 판이 쓰였다. Zed의 async-task fork에는 waker 관련 수정이 있다. 실행기 이상이 보이면 이 patch를 먼저 의심한다 |
-| 벤더 통신 라이브러리 | 필요한 장비가 나올 때 | VISA, USB-TMC, HiSLIP은 첫 릴리스에 없다. 대비책은 사용자의 VISA DLL을 어댑터에서 적재하는 것이고 크레이트가 아니다([설계 12장](../design/12-migration.md) 4단계) |
+| 벤더 통신 라이브러리 | 필요한 장비가 나올 때 | VISA, USB-TMC, HiSLIP은 첫 릴리스에 없다. 대비책은 사용자의 VISA DLL을 어댑터에서 적재하는 것이고 크레이트가 아니다(설계 12장 4단계) |
 
 자산(크레이트가 아닌 것):
 

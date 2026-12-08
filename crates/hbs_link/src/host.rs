@@ -935,16 +935,6 @@ impl EndpointHost {
         self.receive(|| Ok(now), limit, |_, _| Poll::Pending)
     }
 
-    /// Wait on console/control, endpoint IO and the earliest outstanding reply deadline together.
-    pub fn next_controlled(
-        &mut self,
-        limit: Duration,
-        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<Input>,
-    ) -> Result<Option<LinkEvent>, LinkError> {
-        let epoch = self.epoch;
-        self.receive(|| elapsed(epoch), limit, signal)
-    }
-
     fn receive(
         &mut self,
         clock: impl Fn() -> Result<Nanos, LinkError>,
@@ -956,23 +946,6 @@ impl EndpointHost {
             limit,
             |now, cx| signal(now, cx).map(LinkEvent::Engine),
             std::convert::identity,
-            |_| Poll::Pending,
-        )
-    }
-    /// Wait for the session's control mailbox, an endpoint event or a device deadline.
-    /// The caller supplies a common output type for its two event sources.
-    pub fn next_with<T>(
-        &mut self,
-        limit: Duration,
-        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
-        endpoint: impl Fn(LinkEvent) -> T,
-    ) -> Result<Option<T>, LinkError> {
-        let epoch = self.epoch;
-        self.receive_with(
-            || elapsed(epoch),
-            limit,
-            signal,
-            endpoint,
             |_| Poll::Pending,
         )
     }

@@ -8,7 +8,7 @@
 - **구현된 것만 적었다.** 기능마다 구현 크레이트를 코드에서 확인했다. 요구에 있으나 구현되지 않은 것은 1절에 없고 2절이나 4절에 있다.
 - **영역.** [요구 1장](requirements.md#1-요구사항)의 열다섯 영역을 그대로 쓴다. 명령줄의 공통 몫(도움말, 사용법 오류, `--lang`)은 ENG, 화면 언어는 UI, CSV 형식과 명령을 치지 않고 쓰기는 EDT, AI 조작은 AST에 넣었다. 새 영역은 없다.
 - **ID.** `FS-<영역>-<번호>`는 이 문서가 붙였다. 한 번 붙인 번호는 바꾸거나 다시 쓰지 않는다. 기능을 더하면 그 영역의 다음 번호를 쓴다. 기능이 없어지면 번호를 남기고 "없앰"과 그 커밋을 적는다.
-- **코드 지도.** 크레이트 이름은 크레이트 안의 파일 지도로 간다: 순수 계층은 [`pure.md`](../architecture/code-map/pure.md), IO 계층과 창 없는 실행 파일과 시험 도구는 [`io.md`](../architecture/code-map/io.md), 모델·UI·조립은 [`app.md`](../architecture/code-map/app.md), 색인은 [`README.md`](../architecture/code-map/README.md)다. 색인의 「기능에서 코드로」가 이 문서의 영역과 `FS-…` ID로 주된 파일을 가리킨다.
+- **코드 지도.** 크레이트 이름은 크레이트 안의 파일 지도로 간다: 순수 계층은 `pure.md`, IO 계층과 창 없는 실행 파일과 시험 도구는 `io.md`, 모델·UI·조립은 `app.md`, 색인은 `README.md`다. 색인의 「기능에서 코드로」가 이 문서의 영역과 `FS-…` ID로 주된 파일을 가리킨다.
 
 기능마다 아래 칸이 있다.
 
@@ -46,7 +46,7 @@
 - **입구.** gate의 `scans` 단계. 정책은 `tools/policy/names.json`이다.
 - **규칙과 한계.** 추적되는 모든 텍스트 파일과 그 경로를 훑는다. 예외는 정책 파일 자신과 폴더 하나 `vendor\`다. `legacy\`는 지웠다. `vendor\`는 외부 패키지의 소스를 저자의 글 그대로 담으므로 훑지 않고, gate의 `vendor` 단계가 따로 본다(꾸러미 VENDOR, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md), [FS-QLT-1](#fs-qlt-1)). 작업공간 크레이트는 그 폴더의 파일을 자기 소스로 쓸 수 없다: 크레이트 밖을 가리키는 `#[path]`·`include!`는 `layers` 단계가, 훑기가 보지 않는 파일의 컴파일은 `clippy` 단계의 컴파일된 파일 검사가 실패시킨다([`tools/README.md`](../../tools/README.md#gate-stages)의 Gate stages).
 - **검증.** ACC-0.2, ACC-7.1 자동 시험으로 확인.
-- **근거.** PRD-2, PRD-3, D1. 설계 [12장](../design/12-migration.md). [`tools/README.md`](../../tools/README.md)의 Scans.
+- **근거.** PRD-2, PRD-3, D1. 설계 12장. [`tools/README.md`](../../tools/README.md)의 Scans.
 - **크레이트.** 없음(`tools/gate.ps1`).
 
 ### 1.2 장비 타입과 드라이버 (TYP)
@@ -80,7 +80,7 @@
 - **입구.** `templates/`의 여덟 폴더: `ascii_relay`, `hex_relay`, `hid_relay`, `modbus_relay`, `modbus_tcp_supply`, `scpi_serial_supply`, `scpi_supply`, `slcan_can`. 팩 작성자가 복사해 자기 장비에 맞춘다.
 - **규칙과 한계.** 아무도 실장비로 만져 보지 않았다. 근거는 공개 설명서뿐이다. 다이제스트는 `fixtures/s4/transport/templates.digests`가 고정한다. 소유자 장비의 기술 파일은 장비 목록이 없어 쓰지 않았다(4.3절).
 - **검증.** ACC-3.9 자동 시험으로 확인. ACC-4.3 실장비 미검증.
-- **근거.** TYP-10. 설계 [4장](../design/04-packs.md), [16장](../design/16-stages-3-to-7.md) 4.2절.
+- **근거.** TYP-10. 설계 [4장](../design/04-packs.md), 16장 4.2절.
 - **크레이트.** [`hbs_driver_std`], [`hbs_files`].
 
 #### FS-TYP-4
@@ -244,7 +244,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 - **입구.** 없음(엔진과 어댑터 사이의 통로).
 - **규칙과 한계.** 모든 호출에 기한이 있다. 안전 계획, credit 안의 스트림, 장벽과 워터마크, 우선순위 있는 칸이 있다. 원격 측정이 안전 연결의 받는 큐를 넘치게 하지 못한다. 전송 필드 이름은 `hbs_wire`에만 있다(gate). 공개 안정 선언은 아직이다(4.3절).
 - **검증.** ACC-1.3, ACC-1.8, ACC-2.8, ACC-3.13, ACC-3.19, ACC-3.30 자동 시험으로 확인. ACC-5.5 동결.
-- **근거.** PCK-6. 설계 [4장](../design/04-packs.md). [`hbs_wire.md`](../interfaces/hbs_wire.md), [`hbs_rpc.md`](../interfaces/hbs_rpc.md). [접점 등록부](../architecture/interfaces.md) 5절.
+- **근거.** PCK-6. 설계 [4장](../design/04-packs.md). [`hbs_wire.md`](../interfaces/hbs_wire.md), [`hbs_rpc.md`](../interfaces/hbs_rpc.md). 접점 등록부 5절.
 - **크레이트.** [`hbs_wire`], [`hbs_rpc`], [`hbs_link`], [`hbs_adapter`].
 
 #### FS-PCK-7
@@ -274,7 +274,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 - **입구.** 시험 fixture(`fixtures/s2/demo/`)와 계약 [`demo-pack.md`](../interfaces/demo-pack.md).
 - **규칙과 한계.** 제품 소스와 std 팩은 그 팩의 이름을 쓰지 않는다(gate의 `proofPack` 규칙). 그 팩의 타입, 그룹, 기술 파일 드라이버, 코드 명령이 든다.
 - **검증.** ACC-2.6, ACC-3.9, ACC-5.3 자동 시험으로 확인.
-- **근거.** PCK-11, PCK-2. 설계 [12장](../design/12-migration.md).
+- **근거.** PCK-11, PCK-2. 설계 12장.
 - **크레이트.** 없음(팩 파일 폴더). 시험은 [`hbs_cli`], [`hbs_catalog`], [`hbs_link`].
 
 #### FS-PCK-10
@@ -711,7 +711,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 - **입구.** 실행 설정 화면의 「대상 · 벤치 실행」(연결된 벤치가 있을 때), 명령줄 `hbs run … --bench <file> --arm <permit id>`.
 - **규칙과 한계.** 안전 관문을 통과한 커밋이 켰다. 사전 점검은 모든 역할의 배선을 요구한다. 결과에 원천 「벤치 드라이버」(검증 수준과 함께)와 끝 상태표가 붙는다. 프로필은 하나다. 실제 시간으로 돈다. 명령줄 벤치 실행에는 앱의 확인 창이 없고 무장은 미리 발급한 허가로 한다.
 - **검증.** ACC-3.13 자동 시험으로 확인(관문을 통과한 커밋이 켬). 실물은 ACC-4.4 소유자 확인 필요(장비 없음).
-- **근거.** ENG-13, PRD-1. 설계 [12장](../design/12-migration.md) 안전 관문. [`hbs_cli.md`](../interfaces/hbs_cli.md) 「벤치 실행과 단독 명령」.
+- **근거.** ENG-13, PRD-1. 설계 12장 안전 관문. [`hbs_cli.md`](../interfaces/hbs_cli.md) 「벤치 실행과 단독 명령」.
 - **크레이트.** [`hbs_cli`], [`hbs_engine`], [`hbs_link`], [`hbs_runs`], [`hbs_station`].
 
 ### 1.8 시뮬레이션 (SIM)
@@ -1480,7 +1480,7 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 
 - **입구.** 모든 화면. 개발 전용 견본 창 `crates/hbs_ui/examples/gallery/`. 개발용 조립 장면 창은 `crates/hbstudio/examples/uix/`에 있다.
 - **규칙과 한계.** 기계 검사(테마 토큰, 라벨의 아이콘과 글자, 키)와 gpui 단계마다의 소유자 화면 확인표로 확인한다. 모서리는 [ADR 0046](../adr/0046-square-corners.md)이 정한다. 예외는 토글의 스위치(바탕과 손잡이)이고 모서리가 조금 둥글다: 바탕 0.25 rem, 손잡이 0.125 rem이고 UI 글꼴 크기를 따른다([ADR 0050](../adr/0050-rounded-toggle-switch.md)). 두 반경은 키트에서 스위치를 그리는 한 자리(`hbs_ui`의 `toggle.rs`)의 비공개 상수이고, 토글과 트리 행의 스위치가 그것을 쓴다. 창의 바깥 모서리도 각지다(main `076b1d2`, [ADR 0049](../adr/0049-square-window-corners.md)): 그 모서리는 Windows 11의 창 관리자(DWM)가 그리므로, 앱이 여는 모든 창(주 창, 설정 창)이 창을 여는 한 곳 `app_window::open`(`hbstudio`)에서 DWM 속성 "둥글게 하지 않음"을 받는다. 바꾸는 것은 모서리뿐이고, 그 호출이 거절되거나 속성을 모르는 OS(Windows 10)에서도 창은 그대로 열린다. 내용이 넘치는 영역은 넘친 방향에 키트의 공용 스크롤 막대를 보인다([ux.md 4절](ux.md#4-테스트-편집기), 판정 J57). 검토 BB3-UI의 F1로 막대를 더한 곳(꾸러미 BB3-FIX-UI, BB3-FIX-REST): 변경 검토의 바뀐 줄 목록(세로와 가로)과 상세, 벤치 패널과 벤치 설정의 본문, 모니터의 상세와 관측 목록, CSV 상세, 환영 쪽, 새 프로젝트 마법사의 단계, 상태 표시줄(가로), 팔레트·고르기 목록, 콤보 상자의 후보, 편집기의 완성 메뉴, 단계 보기의 레인 칸과 역할 목록, 설정의 모르는 키 목록, 실행 패널의 출력 탭과 실행 전 확인의 줄 목록. 다이어그램 범례는 높이 제한 없는 줄 바꿈 행이라 넘치지 않고 둘레의 정보 영역이 막대와 함께 넘긴다.
-- **검증.** 넘치는 영역의 막대는 창 없는 시험이 치수로 본다(예: `crates/hbs_view_review/src/tests.rs`의 `overflowing_fragment_lines_and_a_low_detail_show_the_kit_bars`, `crates/hbs_view_run/tests/run/uxr_w3l.rs`의 `every_kept_line_is_in_the_list_and_only_those_in_view_are_drawn`, `crates/hbs_view_run/tests/run/fx_ui2.rs`의 `accepted_lines_taller_than_their_box_show_the_kit_bar`. 목록은 [코드 지도](../architecture/code-map/app.md)의 각 크레이트 절). 실제 막대의 모양은 소유자 확인 필요. 소유자 확인표: ACC-2.9, ACC-3.14, ACC-4.5, ACC-5.6, ACC-6.6 소유자 확인 필요. 모서리는 수용 항목 없음. 시험: `crates/hbs_ui/tests/corners/mod.rs`, `crates/hbstudio/tests/ui_corner/`. 토글 스위치의 반경은 `crates/hbs_ui/tests/toggle/mod.rs`(네 상태, UI 글꼴 셋)와 `crates/hbs_ui/tests/tree/switches.rs`가 보고, 실물의 모양은 소유자 확인 필요. 창의 바깥 모서리도 수용 항목 없음. 시험: `crates/hbstudio/tests/win_corner/mod.rs`(창을 여는 자리가 하나), `crates/hbstudio/src/app_window.rs`의 단위 시험(준 속성과 값). 창 없는 시험에는 Win32 창이 없어 실물 창의 모서리는 소유자 확인 필요(J16, [이어받기 안내](../process/handover.md#31-소유자-확인화면-실제-프로그램) 3.1절).
+- **검증.** 넘치는 영역의 막대는 창 없는 시험이 치수로 본다(예: `crates/hbs_view_review/src/tests.rs`의 `overflowing_fragment_lines_and_a_low_detail_show_the_kit_bars`, `crates/hbs_view_run/tests/run/uxr_w3l.rs`의 `every_kept_line_is_in_the_list_and_only_those_in_view_are_drawn`, `crates/hbs_view_run/tests/run/fx_ui2.rs`의 `accepted_lines_taller_than_their_box_show_the_kit_bar`. 목록은 코드 지도의 각 크레이트 절). 실제 막대의 모양은 소유자 확인 필요. 소유자 확인표: ACC-2.9, ACC-3.14, ACC-4.5, ACC-5.6, ACC-6.6 소유자 확인 필요. 모서리는 수용 항목 없음. 시험: `crates/hbs_ui/tests/corners/mod.rs`, `crates/hbstudio/tests/ui_corner/`. 토글 스위치의 반경은 `crates/hbs_ui/tests/toggle/mod.rs`(네 상태, UI 글꼴 셋)와 `crates/hbs_ui/tests/tree/switches.rs`가 보고, 실물의 모양은 소유자 확인 필요. 창의 바깥 모서리도 수용 항목 없음. 시험: `crates/hbstudio/tests/win_corner/mod.rs`(창을 여는 자리가 하나), `crates/hbstudio/src/app_window.rs`의 단위 시험(준 속성과 값). 창 없는 시험에는 Win32 창이 없어 실물 창의 모서리는 소유자 확인 필요(J16, 이어받기 안내 3.1절).
 - **근거.** UI-1, UI-11, UI-12, D5. [ux.md 2절](ux.md#2-화면과-zed-본보기), [9절](ux.md#9-스타일-기준), [12절](ux.md#12-기계-검사와-소유자-확인). [zed-reference.md](zed-reference.md). [`hbstudio.md`](../interfaces/hbstudio.md#창의-바깥-모서리-꾸러미-win-corner-adr-0049)의 「창의 바깥 모서리」.
 - **크레이트.** [`hbs_ui`], [`hbs_shell`], [`hbstudio`].
 
@@ -1732,7 +1732,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | FS-DEB-5 | 벤치 값은 「검증 수준 알 수 없음」. 종류마다 8줄까지. 실장비 벤치의 멈춤은 확인하지 않았다 | 설명서 |
 | FS-PCK-11 | 적합성 시험을 멈추는 길이 없다. 세션이 끝나도 표준 입력의 끝을 무시하는 팩 프로그램은 남고, 끊긴 시험의 작업 폴더가 PC 저장소 아래에 남을 수 있다. 실패 원인 가운데 `hbs_link`의 준비·벡터·판정 거부는 한 언어다 | `hbs_link.md`의 「꾸러미 UXR-W3O」 |
 | FS-DEB-9 | 순서 기대의 멈춤은 그 기대의 머리 줄로 적힌다 | `hbs_engine.md`의 「꾸러미 UXR-W3J」 |
-| FS-DUT-9 | 드라이버 프로세스는 끝났으나 그 Job의 구성원이 남은 때, 남긴 장비 잠금이 같은 엔진의 다음 연결을 막지 못한다(코드로만 봄, 실장비 전에 정한다) | [이어받기 안내](../process/handover.md) 3.2절, `hbs_machine_store.md`의 「같은 엔진의 잠금」 |
+| FS-DUT-9 | 드라이버 프로세스는 끝났으나 그 Job의 구성원이 남은 때, 남긴 장비 잠금이 같은 엔진의 다음 연결을 막지 못한다(코드로만 봄, 실장비 전에 정한다) | 이어받기 안내 3.2절, `hbs_machine_store.md`의 「같은 엔진의 잠금」 |
 | FS-HBT-9 | 물음은 실행·디버그 패널 맨 위에만 선다. 시뮬레이션에서 일시 정지 뒤 다시 물은 줄은 한계를 처음부터 잰다. 실장비 벤치에서 묻는 동안의 모습은 확인하지 않았다 | 설명서 |
 | FS-DEB-3 | 시뮬레이션의 멈춤에 걸친 창도 판정 불가(창 안에서 일시 정지)다. 카운트다운은 기한 있는 벤치 일시 정지에만 있다 | 설명서 |
 | FS-EXE-7 | watch를 닫는 동안 온 끝은 정리 실패로 세지 않는다 | 설명서 |

@@ -4,7 +4,7 @@
 
 - **한국어 낱말**은 문서와 UI에서 쓰는 이름이다. 같은 뜻에 다른 낱말을 쓰지 않는다.
 - **영어 식별자**는 파일의 키, 프로토콜 필드, 코드에서 그 개념을 가리키는 낱말이다. `코드 글꼴`은 설계에 글자 그대로 나오는 것이다(키워드, 파일 이름, 키, 필드 값). 코드 글꼴이 아닌 것은 설명용 영어이고, 그 개념의 계약이 병합되면 계약의 이름으로 고친다. 타입 이름을 미리 정하는 것이 아니다.
-- **정의**는 설계의 장이다: 1장 [01](../design/01-product-and-principles.md), 2장 [02](../design/02-domain-model.md), 3장 [03](../design/03-device-types.md), 4장 [04](../design/04-packs.md), 5장 [05](../design/05-command-model.md), 6장 [06](../design/06-script-format.md), 7장 [07](../design/07-engine.md), 8장 [08](../design/08-debugging.md), 9장 [09](../design/09-ai.md), 10장 [10](../design/10-ui.md), 11장 [11](../design/11-modules.md), 12장 [12](../design/12-migration.md).
+- **정의**는 설계의 장이다: 1장 [01](../design/01-product-and-principles.md), 2장 [02](../design/02-domain-model.md), 3장 [03](../design/03-device-types.md), 4장 [04](../design/04-packs.md), 5장 [05](../design/05-command-model.md), 6장 [06](../design/06-script-format.md), 7장 [07](../design/07-engine.md), 8장 [08](../design/08-debugging.md), 9장 [09](../design/09-ai.md), 10장 [10](../design/10-ui.md), 11장 [11](../design/11-modules.md), 12장 12.
 
 ## 1. 도메인 모델
 
@@ -258,7 +258,7 @@
 | 검토 에이전트 | review agent | 구현자와 다른 에이전트. 계약과 차이를 읽는다. 장비 안전과 프로토콜에 닿는 크레이트의 꾸러미와 단계 전체의 검토에만 붙는다 | 12장, [ADR 0026](../adr/0026-light-process-and-stage-3-first.md) |
 | 꾸러미 | package, `pkg/<id>` | 작업 단위. 지시, 범위 파일, 보고서, 검토가 한 폴더에 있다 | 12장 |
 | 범위 파일 | `scope.txt` | 꾸러미가 고칠 수 있는 경로를 기계가 읽게 적은 파일 | 12장 |
-| 계약 | contract | 병렬 작업 전에 병합하는 크레이트 사이의 약속. 컴파일되는 골격과 fixture로 낸다 | 12장, [interfaces.md](../architecture/interfaces.md) |
+| 계약 | contract | 병렬 작업 전에 병합하는 크레이트 사이의 약속. 컴파일되는 골격과 fixture로 낸다 | 12장, interfaces.md |
 | 골격 | skeleton | 타입과 trait만 있는 계약의 코드. 본문 자리는 "이 단계에 없음" 오류다 | 12장 |
 | 물결 | wave | 단계 안의 병합 순서. 상류가 병합된 뒤에 하류가 시작한다 | 12장 |
 | 차선 | lane N, lane G | N은 gpui 없는 크레이트, G는 gpui 크레이트의 worktree 줄 | 12장 |

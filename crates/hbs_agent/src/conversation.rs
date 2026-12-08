@@ -454,16 +454,6 @@ impl Conversation {
         })
     }
 
-    pub fn resume_turn(&mut self) -> Result<Turn<'_>, TurnStartError> {
-        if self.pending.is_none() {
-            return Err(TurnStartError::NoPendingTurn);
-        }
-        Ok(Turn {
-            conversation: self,
-            completed: None,
-        })
-    }
-
     fn forget_failure(&mut self, name: &str) {
         self.failed_preparations.retain(|path, _| {
             !path.file_name().is_some_and(|actual| {
@@ -492,7 +482,7 @@ impl Conversation {
 }
 
 /// Exclusive borrow serializes resync/collect/cleanup. Dropping this handle does
-/// not abandon the pending response: use resume_turn, or close the conversation.
+/// not abandon the pending response: close the conversation.
 pub struct Turn<'a> {
     conversation: &'a mut Conversation,
     completed: Option<TurnReport>,

@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 승인. 구현과 문서는 꾸러미 GATE-JOBS | 2026-12-07 | 소유자(결정 1~5), 주도 세션(결정 4의 예외와 `paths` 확인, 결정 6) | 소유자의 말 「gate 너무 오래걸려」, 「프로세스 개선이 필요할듯」과 두 답 「1,2,3 진행」, 「셋다 진행」(모두 2026-12-07). 지시 `D:\hbstudio-wt\coord\packages\GATE-JOBS\brief.md` |
 
-관련: [ADR 0017](0017-single-lead-session.md)(빌드 토큰, 자동 검증), [ADR 0026](0026-light-process-and-stage-3-first.md)(별도 검토와 수정 회차), [ADR 0044](0044-build-from-cmd.md)(두 쪽의 빌드 자리), [workflow.md](../process/workflow.md) 1·7·8절, [lead.md](../process/lead.md) 5·8·9·10·16절.
+관련: [ADR 0017](0017-single-lead-session.md)(빌드 토큰, 자동 검증), [ADR 0026](0026-light-process-and-stage-3-first.md)(별도 검토와 수정 회차), [ADR 0044](0044-build-from-cmd.md)(두 쪽의 빌드 자리), workflow.md 1·7·8절, [lead.md](../process/lead.md) 5·8·9·10·16절.
 
 ## 맥락
 

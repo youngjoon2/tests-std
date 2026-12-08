@@ -2,7 +2,7 @@
 
 main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다. 독립 리뷰 FU3-REVIEW 뒤의 고침 FU3-CONF, FU3-FIX-B, FU3-FIX-C, FU3-FIX-A의 몫은 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄다. 외부 패키지의 소스를 저장소에 담은 꾸러미 VENDOR의 몫(6.3절, 6.4절)은 꾸러미 VENDOR-DOC가 main `6288a539`로 맞췄다. 벤치의 로컬 층을 앱이 보내고 쓰는 꾸러미 LB-G의 몫(4.5절, 5.1절)은 문서 정리 꾸러미 DOC-REV가 main `e69884a4`의 코드로 맞췄다. UI/UX 리뷰(UXR) 물결 2와 3의 몫은 꾸러미 UXR-DOC2가 main `9531520`의 코드로 맞췄다).
 
-지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 [code-map/pure.md](code-map/pure.md), [code-map/io.md](code-map/io.md), [code-map/app.md](code-map/app.md)이고, 그 색인은 [code-map/README.md](code-map/README.md)다.
+지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 code-map/pure.md, code-map/io.md, code-map/app.md이고, 그 색인은 code-map/README.md다.
 
 파일 경로는 크레이트 폴더에서의 상대 경로다(`hbs_cli`의 `src/run.rs`는 `crates/hbs_cli/src/run.rs`). 처음 읽는 사람은 1절과 2절을 읽고, 고칠 동작의 흐름(4절)과 그 흐름이 링크한 계약으로 간다.
 
@@ -106,7 +106,7 @@ flowchart TD
 
 - 엔진 쪽: `hbs_link`가 `hbs_rpc::connect_device`로 잇고 접속점마다 작업 스레드 하나(`src/worker.rs`의 `Worker`)를 둔다. 벤치는 `src/host.rs`의 `EndpointHost`, 시뮬레이션은 `src/session.rs`의 `session::Link`가 그 위에 있다. 상대 쪽: 제품 드라이버는 `hbs_adapter`의 런타임(`serve`), 시뮬레이터는 `hbs_simhost` `src/serve.rs`다.
 - 악수는 `initialize`이고 프로토콜 판 `PROTOCOL`(1)과 `manifest_sha256`을 맞춘다. 수는 십진 문자열로 다닌다.
-- 묶음은 넷이고 모두 동결했다([interfaces.md 5절](interfaces.md#5-프로토콜-묶음과-동결-시점)). A: `initialize`, `device.open`, `device.safe_plan`, `device.invoke`, `device.safe`, `device.close`, `shutdown`과 가상 시간의 `sim.advance`. B: `device.subscribe`, `device.mark`, `device.credit`, `device.event`. C: `device.cancel`, `device.kick`, `device.health`, 적합성 터널의 `tunnel.write`·`tunnel.read`, 4단계의 `driver.discover`. D: `command.run`과 그 안의 `host.invoke`, `host.wait`, `host.record`. 어댑터의 `log` 알림은 손실 허용이다.
+- 묶음은 넷이고 모두 동결했다(interfaces.md 5절). A: `initialize`, `device.open`, `device.safe_plan`, `device.invoke`, `device.safe`, `device.close`, `shutdown`과 가상 시간의 `sim.advance`. B: `device.subscribe`, `device.mark`, `device.credit`, `device.event`. C: `device.cancel`, `device.kick`, `device.health`, 적합성 터널의 `tunnel.write`·`tunnel.read`, 4단계의 `driver.discover`. D: `command.run`과 그 안의 `host.invoke`, `host.wait`, `host.record`. 어댑터의 `log` 알림은 손실 허용이다.
 - 보내는 칸: safe는 `Urgent`, kick은 `Kick`, cancel과 credit은 `Flow`, 나머지는 `Normal`이다. 접속점의 작업 큐는 칸마다 1, 8, 8, 16이다(`hbs_link` `src/worker.rs`의 `CAPACITY`). 한 접속점의 막힌 IO가 다른 접속점의 안전 요청을 막지 않는다([hbs_link.md 3절](../interfaces/hbs_link.md#3-큐와-받기)).
 - 받는 칸: 엔진은 `device.event`만 `Normal`로 받고 `log`, 모르는 알림, 어댑터의 요청은 `Lossy`(압력 아래에서 버리고 센다)로 받는다. 예비 칸은 `hbs_link`의 `RECEIVE_RESERVE`(8)다. 어댑터 쪽의 분류는 `hbs_adapter` `src/classification.rs`(예비 칸 4), 시뮬레이터 쪽은 `hbs_simhost` `src/serve.rs`의 `policy`(예비 칸 0)다.
 - 한도: 접속점 `ENDPOINTS_MAX`(16), 연결의 스트림 `STREAM_BUDGET`(8), 구독마다 credit `STREAM_CREDIT`(1). 스트림은 credit 안에서만 오고 credit은 항목이 아니라 메시지를 센다. 일반 응답의 한도는 10 s이고, 요청은 다시 보내지 않는다(I7).
@@ -166,7 +166,7 @@ flowchart TD
 
 ## 4. 주요 흐름
 
-흐름마다 지나는 크레이트를 차례대로 적는다. 크레이트와 대표 파일까지만 적고, 크레이트 안의 지도는 code-map에 있다(예: [io.md의 hbs_link](code-map/io.md#hbs_link), [app.md의 hbstudio](code-map/app.md#hbstudio), [pure.md의 hbs_engine](code-map/pure.md#hbs_engine)). "검증"은 [requirements.md 4장](../spec/requirements.md#4-수용-체크리스트)의 항목과 그 상태다.
+흐름마다 지나는 크레이트를 차례대로 적는다. 크레이트와 대표 파일까지만 적고, 크레이트 안의 지도는 code-map에 있다(예: io.md의 hbs_link, app.md의 hbstudio, pure.md의 hbs_engine). "검증"은 [requirements.md 4장](../spec/requirements.md#4-수용-체크리스트)의 항목과 그 상태다.
 
 ### 4.1 폴더 열기와 분석
 

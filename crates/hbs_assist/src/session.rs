@@ -348,9 +348,6 @@ impl Assist {
         cx.emit(AssistEvent::ConversationChanged);
         cx.notify();
     }
-    pub fn failed_turn(&mut self, turn: &Turn, why: String, cx: &mut Context<Self>) {
-        self.failed_host_turn(turn, HostMessage::render(|_| why.clone()), cx);
-    }
     pub fn failed_host_turn(&mut self, turn: &Turn, why: HostMessage, cx: &mut Context<Self>) {
         if !self.has_turn(turn) {
             return;

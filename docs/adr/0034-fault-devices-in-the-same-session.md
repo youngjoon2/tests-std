@@ -2,7 +2,7 @@
 
 - 상태: 승인(소유자 지시, 2026-11-22)
 - 대체: [ADR 0033](0033-codex-session-for-stage-3.md)의 결정 3
-- 관련: [lead.md](../process/lead.md) 3절(결함 장치의 독립), [설계 12장](../design/12-migration.md)의 안전 관문
+- 관련: [lead.md](../process/lead.md) 3절(결함 장치의 독립), 설계 12장의 안전 관문
 
 ## 맥락
 

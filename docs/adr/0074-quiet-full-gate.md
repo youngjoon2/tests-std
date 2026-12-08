@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 승인. 문서는 꾸러미 GATE-DOC | 2026-12-07 | 주도 세션 | 조율 가지의 `packages/UXR-W/judgment.md`(「바로잡음」과 그 뒤), 소유자의 2026-12-02 답 「제안한대로 진행」(조율 가지의 `BOARD.md`). 지시 `D:\hbstudio-wt\coord\packages\GATE-DOC\brief.md` |
 
-관련: [ADR 0073](0073-faster-package-checks.md)(꾸러미의 확인), [ADR 0017](0017-single-lead-session.md)(빌드 토큰), [lead.md](../process/lead.md) 5·7·10절, [workflow.md](../process/workflow.md) 1·8절.
+관련: [ADR 0073](0073-faster-package-checks.md)(꾸러미의 확인), [ADR 0017](0017-single-lead-session.md)(빌드 토큰), [lead.md](../process/lead.md) 5·7·10절, workflow.md 1·8절.
 
 ## 맥락
 

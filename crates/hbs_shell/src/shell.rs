@@ -816,23 +816,6 @@ impl Shell {
             self.changed(cx);
         }
     }
-    pub fn set_preferred(
-        &mut self,
-        region: Region,
-        value: PreferredSize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), StateError> {
-        let mut proposed = self.state.clone();
-        proposed.regions[region.index()].preferred = value;
-        proposed.validate()?;
-        if proposed != self.state {
-            self.state = proposed;
-            self.refresh(window, cx, None);
-            self.changed(cx);
-        }
-        Ok(())
-    }
     fn changed(&self, cx: &mut Context<Self>) {
         cx.emit(LayoutChanged {
             state: self.state.clone(),

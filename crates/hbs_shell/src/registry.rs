@@ -364,14 +364,6 @@ impl Registry {
     ) -> Result<(), RegistrationError> {
         self.add_menu_labels(None, label.into(), None, callback)
     }
-    pub fn add_translated_menu(
-        &mut self,
-        english: &'static str,
-        korean: &'static str,
-        callback: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Result<(), RegistrationError> {
-        self.add_menu_labels(Some(english.into()), korean.into(), None, callback)
-    }
     /// A menu entry in both languages that does what the command `command` does (the
     /// callback runs it): while that command cannot run, the entry is shown disabled with
     /// its reason, as the palette shows it (`ux.md` 3, FR-UXA-18). The command is looked up

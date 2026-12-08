@@ -370,10 +370,6 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
     ),
 ];
 
-/// The two sentences that end every description: the look and safe-side grades, and the
-/// grades that wait for approval.
-pub const DESCRIPTION_ENDINGS: [&str; 2] = [NO_APPROVAL, WAITS];
-
 /// The spec of the operation named `name`, if the table holds one.
 pub fn spec_named(name: &str) -> Option<&'static OperationSpec> {
     OPERATIONS.iter().find(|spec| spec.name == name)
@@ -698,16 +694,6 @@ impl Approval {
         }
     }
 
-    /// The record's approval of a run this operation started (8): none for `None`.
-    pub fn of_record(self) -> Option<hbs_record::started_by::AgentApproval> {
-        use hbs_record::started_by::AgentApproval;
-        match self {
-            Approval::None => None,
-            Approval::Asked => Some(AgentApproval::Asked),
-            Approval::KindAllowed => Some(AgentApproval::KindAllowed),
-            Approval::WithoutApproval => Some(AgentApproval::WithoutApproval),
-        }
-    }
 }
 
 /// Who or what refused an operation (6.4, `refused.by`).

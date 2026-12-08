@@ -723,20 +723,6 @@ impl ExplorerView {
             .collect()
     }
 
-    /// Chooses the item labelled `label` (in the window's language) of the context menu of the
-    /// row whose tree id is `id`, as a press on it does: an item that is off does nothing.
-    pub fn choose_menu_item(&mut self, id: &str, label: &str, cx: &mut Context<Self>) -> bool {
-        let Some(index) = self
-            .menu_labels(id)
-            .iter()
-            .position(|(item, _)| item.as_ref() == label)
-        else {
-            return false;
-        };
-        self.menu_chosen(id, index, cx);
-        true
-    }
-
     /// What the view holds now and what its tree last painted (49.7).
     pub fn frame(&self, cx: &App) -> ExplorerFrame {
         ExplorerFrame {

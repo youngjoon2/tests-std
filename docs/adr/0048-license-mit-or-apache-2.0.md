@@ -9,7 +9,7 @@
 ## 맥락
 
 - 저장소에 라이선스가 없었다. 뿌리에 `LICENSE` 파일이 없었고, 뿌리 README 두 파일의 라이선스 배지와 절은 "정해지지 않음"이었고, `deny.toml`의 `[licenses.private]` 주석은 "Product licensing is not decided yet"이었다.
-- 제품 팩 std의 매니페스트(`packs/std/pack.toml`)의 `license`는 자리표시 `LicenseRef-hbstudio`였다([ADR 0032](0032-stage-3-contract-decisions.md)의 S: 답이 오기 전에는 자리표시 그대로). [설계 16장](../design/16-stages-3-to-7.md)은 그것을 공개 전 소유자 물음(OD-7.12)으로 두었다. 팩의 라이선스는 팩 대화상자가 사람에게 보이는 값이다([설계 4장](../design/04-packs.md)).
+- 제품 팩 std의 매니페스트(`packs/std/pack.toml`)의 `license`는 자리표시 `LicenseRef-hbstudio`였다([ADR 0032](0032-stage-3-contract-decisions.md)의 S: 답이 오기 전에는 자리표시 그대로). 설계 16장은 그것을 공개 전 소유자 물음(OD-7.12)으로 두었다. 팩의 라이선스는 팩 대화상자가 사람에게 보이는 값이다([설계 4장](../design/04-packs.md)).
 - 주도 세션이 물으며 적은 사실: 의존성은 모두 허용형이다(gpui Apache-2.0, Lucide ISC, One Dark MIT). 묶어 싣는 글꼴은 없다.
 - 주도 세션이 적은 권장의 이유: Rust 생태계의 표준 이중 라이선스, 상업적 사용 가능, Apache 쪽의 특허 허락, 팩과 드라이버를 만드는 사람이 쓰기 쉬움.
 - 소유자의 답(2026-11-29, 말 그대로): "MIT OR Apache-2.0(권장)".
@@ -38,7 +38,7 @@
   - 뿌리 `README.md`, `README.ko.md`: 라이선스 배지와 「License」·「라이선스」 절. 감사의 말과 제3자 자료의 글은 그대로다.
   - `packs/std/pack.toml`: `version = "0.7.1"`, `license = "MIT OR Apache-2.0"`. 그 판과 팩 다이제스트를 아는 곳이 함께 바뀌었다: `hbs_files`의 기대 표(`crates/hbs_files/src/product.rs`, [`hbs_files.md`](../interfaces/hbs_files.md) 33절), 손 다이제스트 `fixtures/s7/csv/std.digests`, 지금 제품 std를 인용하는 손 기준 기록 셋의 머리(`fixtures/s9/operator/answered.run.jsonl`, `fixtures/s10/control/agent-started.run.jsonl`, `fixtures/s9/measurements/group_fail.run.jsonl`), 그 값을 보는 시험. 값과 계산 방법은 `hbs_catalog.md` 17.7절과 [`fixtures/README.md`](../../fixtures/README.md)의 `s7/csv` 절이다. 0.7.0을 싣는 설치는 이 판에서 `ProductUnverified`다.
   - `deny.toml`의 `[licenses.private]` 주석. 정책 값은 그대로다.
-  - 설계 16장의 OD-7.12와 std 팩 라이선스의 행에 「뒤에 바뀜」, [`docs/process/handover.md`](../process/handover.md) 3.3절의 소유자 결정.
+  - 설계 16장의 OD-7.12와 std 팩 라이선스의 행에 「뒤에 바뀜」, `docs/process/handover.md` 3.3절의 소유자 결정.
 - **그대로인 것.** 동결 입력 std 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 `license = "LicenseRef-hbstudio"`와 그것을 보는 fixture와 시험(`hbs_catalog::fixtures::std_pack_entry()` 같은 것). 옛 판의 사실이다. 템플릿 팩 아홉의 `MIT`. 크레이트 매니페스트와 `Cargo.lock`.
 - **이 기록이 정하지 않는 것.** OD-7.12의 다른 몫인 한글 글꼴의 라이선스. 묶어 싣는 글꼴은 없다(맥락).
 

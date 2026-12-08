@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 승인 | 2026-11-19 | A는 소유자(무엇을 지울지는 주도 세션이 그 답을 읽은 것이다). B~K는 주도 세션 | 소유자의 답(2026-11-19). 0단계 문서 검토의 지적. 설계 [0장](../design/00-conclusion-and-decisions.md), [6.7절](../design/06-script-format.md#67-판정과-실패-처리), [7장](../design/07-engine.md), [12장](../design/12-migration.md), [15장](../design/15-owner-decisions.md) |
+| 승인 | 2026-11-19 | A는 소유자(무엇을 지울지는 주도 세션이 그 답을 읽은 것이다). B~K는 주도 세션 | 소유자의 답(2026-11-19). 0단계 문서 검토의 지적. 설계 [0장](../design/00-conclusion-and-decisions.md), [6.7절](../design/06-script-format.md#67-판정과-실패-처리), [7장](../design/07-engine.md), 12장, [15장](../design/15-owner-decisions.md) |
 
 ## 맥락
 

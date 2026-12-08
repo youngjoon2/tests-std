@@ -2,7 +2,7 @@
 
 트리마다 어디서 시작하는지(0절), 개발 PC에 무엇이 어디에 있는지, 저장소 밖에 있어 다시 만들어야 하는 상태가 무엇인지, 꾸러미 worktree를 어떻게 만들고 지우는지 적는다. 주도 세션이 고친다.
 
-- 절차는 [lead.md](lead.md), 꾸러미의 흐름은 [workflow.md](workflow.md), 도구의 동작은 [tools/README.md](../../tools/README.md)에 있다.
+- 절차는 [lead.md](lead.md), 도구의 동작은 [tools/README.md](../../tools/README.md)에 있다.
 - 날짜가 붙은 값은 그날 이 PC에서 확인한 것이다. 날짜가 없는 명령은 `tools`와 `ops`의 스크립트가 받는 꼴 그대로다.
 - 이 문서에는 사용자 프로필 아래의 실제 경로를 적지 않는다. `%USERPROFILE%`처럼 변수로 적는다.
 

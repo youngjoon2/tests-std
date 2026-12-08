@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 승인 | 2026-11-20 | 주도 세션 | 1단계 G 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S1-CG\plan.md`(7.1절의 열린 결정 GD-1~GD-30, 3.8절의 Zed와의 차이)와 주도 세션의 답 `D:\hbstudio-wt\coord\packages\S1-CG\decisions.md`. 설계 [10장](../design/10-ui.md), [12장](../design/12-migration.md). [ux.md](../spec/ux.md). Zed 기준 참고서 [zed-reference.md](../spec/zed-reference.md) 8~11절 |
+| 승인 | 2026-11-20 | 주도 세션 | 1단계 G 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S1-CG\plan.md`(7.1절의 열린 결정 GD-1~GD-30, 3.8절의 Zed와의 차이)와 주도 세션의 답 `D:\hbstudio-wt\coord\packages\S1-CG\decisions.md`. 설계 [10장](../design/10-ui.md), 12장. [ux.md](../spec/ux.md). Zed 기준 참고서 [zed-reference.md](../spec/zed-reference.md) 8~11절 |
 
 ## 맥락
 

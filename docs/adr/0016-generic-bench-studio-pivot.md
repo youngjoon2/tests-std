@@ -4,7 +4,7 @@ hbstudio가 무엇을 하는 제품인지, 전환으로 무엇이 없어졌는�
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 승인 | 2026-11-19 | 소유자 | 소유자 결정(2026-11-19)과 확정된 결정 D1, D4. 설계 [0장](../design/00-conclusion-and-decisions.md), [1장](../design/01-product-and-principles.md), [12장](../design/12-migration.md) |
+| 승인 | 2026-11-19 | 소유자 | 소유자 결정(2026-11-19)과 확정된 결정 D1, D4. 설계 [0장](../design/00-conclusion-and-decisions.md), [1장](../design/01-product-and-principles.md), 12장 |
 
 ## 맥락
 

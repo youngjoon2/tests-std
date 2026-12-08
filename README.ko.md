@@ -300,10 +300,9 @@ ops\build-app.cmd dev
 | 테스트 쓰기 | 설명서의 작성, 프로필, 판정 장과 [설계 6장](docs/design/06-script-format.md)(`.hbt` 형식) |
 | 설계 이해하기 | [`docs/design/README.md`](docs/design/README.md), 그다음 0, 1, 2장 |
 | 왜 그런지 알기 | 결정 기록 [`docs/adr/README.md`](docs/adr/README.md) |
-| 코드 고치기 | [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/process/workflow.md`](docs/process/workflow.md), [`tools/README.md`](tools/README.md), [`AGENTS.md`](AGENTS.md) |
+| 코드 고치기 | [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/process/lead.md`](docs/process/lead.md), [`tools/README.md`](tools/README.md), [`AGENTS.md`](AGENTS.md) |
 | 앱이 지금 무엇을 하는지 알기 | 기능 사양서 [`docs/spec/functional-spec.md`](docs/spec/functional-spec.md): 구현된 기능마다 입구, 한계, 검증 수준 |
-| 코드가 어디 있는지 찾기 | 코드 지도 [`docs/architecture/code-map/README.md`](docs/architecture/code-map/README.md)(크레이트, 기능에서 코드로, 자주 하는 변경을 고치는 법)와 실행 구조 [`docs/architecture/runtime.md`](docs/architecture/runtime.md)(프로세스, 통로, 스레드, 흐름) |
-| 일을 이어받기 | [`docs/process/handover.md`](docs/process/handover.md): 누가 무엇을 먼저 읽는지, 기준 커밋에서 끝난 것과 열린 것, 처음 할 명령 |
+| 코드가 어디 있는지 찾기 | [`docs/architecture/overview.md`](docs/architecture/overview.md)와 실행 구조 [`docs/architecture/runtime.md`](docs/architecture/runtime.md)(프로세스, 통로, 스레드, 흐름) |
 
 ## 저장소 구성
 
@@ -323,7 +322,7 @@ tools/         gate, 빌드 자리를 지키는 cargo 래퍼, 계층과 훑기 �
 
 ## 개발 방식
 
-설계가 먼저이고 글로 남습니다: [`docs/design/`](docs/design)이 규범 설계이고, 설계를 바꿀 때마다 [`docs/adr/`](docs/adr)에 결정 기록이 남습니다. 일은 꾸러미로 나뉩니다: 계약(설명 문서, 컴파일되는 골격, 손으로 만든 fixture)이 구현보다 먼저 병합되고, 구현 에이전트는 범위 파일 안에서 자기 worktree로 일하며, 꾸러미마다 gate를 통과해야 병합됩니다([`docs/process/workflow.md`](docs/process/workflow.md)). [`AGENTS.md`](AGENTS.md)가 그 에이전트들의 규칙입니다.
+설계가 먼저이고 글로 남습니다: [`docs/design/`](docs/design)이 규범 설계이고, 설계를 바꿀 때마다 [`docs/adr/`](docs/adr)에 결정 기록이 남습니다. 일은 꾸러미로 나뉩니다: 계약(설명 문서, 컴파일되는 골격, 손으로 만든 fixture)이 구현보다 먼저 병합되고, 구현 에이전트는 범위 파일 안에서 자기 worktree로 일하며, 꾸러미마다 gate를 통과해야 병합됩니다([`docs/process/lead.md`](docs/process/lead.md)). [`AGENTS.md`](AGENTS.md)가 그 에이전트들의 규칙입니다.
 
 ## 라이선스
 

@@ -12,8 +12,8 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 |---|---|---|
 | **사용자**(앱을 쓰는 사람) | [사용 설명서](manual/README.md)의 [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어), 그다음 [빠른 시작](manual/README.md#빠른-시작) | 하려는 일의 장, [상태 낱말](manual/README.md#상태-낱말), [문제 해결](manual/README.md#문제-해결), [지금 판의 한계](manual/README.md#지금-판의-한계) |
 | **테스트 작성자** | 설명서의 [명령을 치지 않고 쓰기](manual/README.md#명령을-치지-않고-쓰기), [DUT 프로필과 상속](manual/README.md#dut-프로필과-상속), [멀티 프로필로 보드 계열 짜기](manual/README.md#멀티-프로필로-보드-계열-짜기), [판정 읽는 법](manual/README.md#판정-읽는-법), [명령줄과 종료 코드](manual/README.md#명령줄과-종료-코드) | [설계 6장](design/06-script-format.md)(`.hbt` 형식), [14장](design/14-example.md)(전체 예제), [용어집](spec/glossary.md), 따라 하기 [scenario-and-export.md](spec/scenario-and-export.md) |
-| **기여자** | [process/handover.md](process/handover.md)(끝난 것과 열린 것, 처음 할 명령), [design/README.md](design/README.md), 그다음 설계 [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md), [2](design/02-domain-model.md)장 | [architecture/overview.md](architecture/overview.md), 코드 지도 [architecture/code-map/README.md](architecture/code-map/README.md), [architecture/runtime.md](architecture/runtime.md), [spec/functional-spec.md](spec/functional-spec.md), [architecture/quality-rules.md](architecture/quality-rules.md), 접점 등록부 [architecture/interfaces.md](architecture/interfaces.md), [process/workflow.md](process/workflow.md), [tools/README.md](../tools/README.md) |
-| **에이전트**(구현, 검토) | [AGENTS.md](../AGENTS.md)와 꾸러미의 `brief.md`: 둘이 역할 문서 전부입니다 | 지시가 필독으로 적은 문서, 그리고 코드가 어디 있는지는 코드 지도 [architecture/code-map/README.md](architecture/code-map/README.md). 누가 무엇을 먼저 읽는지는 [process/handover.md](process/handover.md)에 있습니다. [CLAUDE.md](../CLAUDE.md)는 주도 세션만의 것입니다 |
+| **기여자** | [design/README.md](design/README.md), 그다음 설계 [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md), [2](design/02-domain-model.md)장 | [architecture/overview.md](architecture/overview.md), 코드 지도 architecture/code-map/README.md, [architecture/runtime.md](architecture/runtime.md), [spec/functional-spec.md](spec/functional-spec.md), [architecture/quality-rules.md](architecture/quality-rules.md), 접점 등록부 architecture/interfaces.md, process/lead.md, [tools/README.md](../tools/README.md) |
+| **에이전트**(구현, 검토) | [AGENTS.md](../AGENTS.md)와 꾸러미의 `brief.md`: 둘이 역할 문서 전부입니다 | 지시가 필독으로 적은 문서, 그리고 코드가 어디 있는지는 코드 지도 architecture/code-map/README.md. 누가 무엇을 먼저 읽는지는 process/handover.md에 있습니다. [CLAUDE.md](../CLAUDE.md)는 주도 세션만의 것입니다 |
 
 ## 폴더 일곱
 
@@ -24,8 +24,8 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [`adr/`](#adr-결정-기록) | 결정 기록과 그 이유 | 왜 그런지 묻는 누구나 | [adr/README.md](adr/README.md) |
 | [`spec/`](#spec-요구와-화면-기준) | 요구, 수용 체크리스트, 화면 기준, 낱말, 기능 사양서 | 기여자, 검토자. 낱말은 테스트 작성자도 | [spec/requirements.md](spec/requirements.md) |
 | [`architecture/`](#architecture-계층-규칙-계약) | 계층, 규칙, 허용 의존성, 접점 등록부, 실행 구조, 코드 지도 | 기여자, 에이전트 | [architecture/overview.md](architecture/overview.md) |
-| [`interfaces/`](#interfaces-계약) | 크레이트 사이의 계약 문서 | 크레이트를 맡은 기여자와 에이전트 | [architecture/interfaces.md](architecture/interfaces.md) |
-| [`process/`](#process-일하는-방식) | 이어받기, 꾸러미의 흐름, 주도 세션, 이 PC | 기여자, 주도 세션 | [process/workflow.md](process/workflow.md) |
+| [`interfaces/`](#interfaces-계약) | 크레이트 사이의 계약 문서 | 크레이트를 맡은 기여자와 에이전트 | architecture/interfaces.md |
+| [`process/`](#process-일하는-방식) | 이어받기, 꾸러미의 흐름, 주도 세션, 이 PC | 기여자, 주도 세션 | process/lead.md |
 
 [`assets/`](assets)에는 README 파일의 그림(로고)이 있습니다.
 
@@ -47,12 +47,12 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [0](design/00-conclusion-and-decisions.md) | 결론과 확정된 결정 | [9](design/09-ai.md) | AI 지원 |
 | [1](design/01-product-and-principles.md) | 제품 정의와 원칙 | [10](design/10-ui.md) | UI |
 | [2](design/02-domain-model.md) | 도메인 모델 | [11](design/11-modules.md) | 모듈 지도 |
-| [3](design/03-device-types.md) | 장비 타입 | [12](design/12-migration.md) | 이행 계획과 안전 관문 |
+| [3](design/03-device-types.md) | 장비 타입 | 12 | 이행 계획과 안전 관문 |
 | [4](design/04-packs.md) | 팩 구조 | [13](design/13-risks-and-exclusions.md) | 위험과 제외 |
 | [5](design/05-command-model.md) | 명령 모델 | [14](design/14-example.md) | 예제 |
 | [6](design/06-script-format.md) | 스크립트 형식(`.hbt`) | [15](design/15-owner-decisions.md) | 남은 소유자 결정 |
-| [7](design/07-engine.md) | 실행 엔진 | [16](design/16-stages-3-to-7.md) | 3~7단계 |
-| [8](design/08-debugging.md) | 디버깅 | [A](design/appendix-a-reuse-map.md), [B](design/appendix-b-format-candidates.md), [C](design/appendix-c-critique-changes.md) | 부록 |
+| [7](design/07-engine.md) | 실행 엔진 | 16 | 3~7단계 |
+| [8](design/08-debugging.md) | 디버깅 | A, B, C | 부록 |
 
 - **시작할 곳:** [design/README.md](design/README.md)(목차와 소유자 결정 D1~D5), 그다음 0, 1, 2장, 그다음 작업이 가리키는 장.
 - **고치는 사람:** 이 폴더는 주도 세션만 고치고, 고칠 때마다 `adr/`에 결정 기록이 남습니다.
@@ -87,18 +87,15 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [overview.md](architecture/overview.md) | 텍스트에서 장비까지 하나뿐인 경로, 계층, 의존 규칙 DR-1~DR-8, 불변식 I1~I15 |
 | [quality-rules.md](architecture/quality-rules.md) | 모든 변경이 지키고 검토가 인용하는, ID가 붙은 규칙 |
 | [dependencies.md](architecture/dependencies.md) | 쓸 수 있는 외부 크레이트, 라이선스, git 출처, 기각한 것 |
-| [interfaces.md](architecture/interfaces.md) | 접점 등록부: 계약마다 번호, 크레이트, 문서, 상태, 그리고 프로토콜 묶음마다 동결한 때 |
 | [runtime.md](architecture/runtime.md) | 실행 구조: 프로세스와 띄우는 자리, 통로, 스레드, 주요 흐름, 디스크 위의 상태, 빌드와 설치 배치, 시계 |
-| [code-map/README.md](architecture/code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 54개, 기능에서 코드로, 자주 하는 변경을 고치는 법 |
-| [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | 크레이트마다 파일별 코드 지도: 순수 크레이트, IO 크레이트·창 없는 실행 파일·시험 도구·데이터 폴더, 모델·UI·조립 |
 
-- **시작할 곳:** [overview.md](architecture/overview.md), 그다음 [code-map/README.md](architecture/code-map/README.md).
+- **시작할 곳:** [overview.md](architecture/overview.md).
 
 ### `interfaces/`: 계약
 
 - **읽는 사람:** 크레이트를 맡은 기여자와 에이전트.
 - **든 것:** 크레이트 사이의 계약마다의 설명 문서입니다. 대부분 크레이트마다 하나(`hbs_<크레이트>.md`, `hbstudio.md`)이고, 그 밖에 넷이 있습니다: [safety-gate.md](interfaces/safety-gate.md)(3단계 안전 관문의 항목과 시험), [conformance.md](interfaces/conformance.md)(적합성 벡터와 판정), [demo-pack.md](interfaces/demo-pack.md)(fixture로 쓰는 바깥 팩), [scenario-csv.md](interfaces/scenario-csv.md)(테스트 문서의 CSV 형식).
-- **시작할 곳:** 등록부 [architecture/interfaces.md](architecture/interfaces.md), 그다음 그 크레이트의 문서.
+- **시작할 곳:** 등록부 architecture/interfaces.md, 그다음 그 크레이트의 문서.
 - **고치는 사람:** 병합된 계약은 계약 변경 꾸러미로만 바뀝니다([AGENTS.md](../AGENTS.md) 10절).
 
 ### `process/`: 일하는 방식
@@ -107,12 +104,10 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 
 | 파일 | 든 것 |
 |---|---|
-| [workflow.md](process/workflow.md) | 꾸러미가 지시에서 병합까지 가는 길, 파일 형식(`brief.md`, `scope.txt`, `report.md`, `review.md`, `fix.md`), gate |
 | [lead.md](process/lead.md) | 주도 세션의 절차 |
 | [setup.md](process/setup.md) | 개발 PC: 배치, 저장소 밖의 상태, 툴체인, 커밋 hook, 빌드 자리, 꾸러미 worktree, 명령 프롬프트만 있는 PC |
-| [handover.md](process/handover.md) | 저장소 이어받기: 누가 무엇을 먼저 읽는지, 기준 커밋의 상태와 그 근거, 열린 일, 처음 할 명령 |
 
-- **시작할 곳:** 이어받을 때는 [handover.md](process/handover.md), 그 밖에는 [workflow.md](process/workflow.md).
+- **시작할 곳:** [lead.md](process/lead.md).
 - **고치는 사람:** 주도 세션입니다. 에이전트에게 `docs/process/`, `docs/design/`, `docs/adr/`는 보호 경로입니다([AGENTS.md](../AGENTS.md) 7절).
 
 ## `docs/` 밖

@@ -372,11 +372,6 @@ impl Menu {
         self.select_group(0, window, cx);
     }
 
-    /// Whether this is a context menu without a trigger ([`Menu::context`]).
-    pub fn is_context(&self) -> bool {
-        self.context
-    }
-
     /// Starts each title-bar group at the given top-level entry index.
     pub fn with_groups(mut self, groups: Vec<(crate::UiPhrase, usize)>) -> Self {
         self.group_bounds = groups.iter().map(|_| Rc::new(Cell::new(None))).collect();

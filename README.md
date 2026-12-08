@@ -299,10 +299,9 @@ Most documents are written in Korean. [`tools/README.md`](tools/README.md) and t
 | Write tests | The manual's chapters on writing, profiles and verdicts, and [design chapter 6](docs/design/06-script-format.md), the `.hbt` format |
 | Understand the design | [`docs/design/README.md`](docs/design/README.md), then chapters 0, 1 and 2 |
 | Know why something is so | The decision records, [`docs/adr/README.md`](docs/adr/README.md) |
-| Change the code | [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/process/workflow.md`](docs/process/workflow.md), [`tools/README.md`](tools/README.md) and [`AGENTS.md`](AGENTS.md) |
+| Change the code | [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/process/lead.md`](docs/process/lead.md), [`tools/README.md`](tools/README.md) and [`AGENTS.md`](AGENTS.md) |
 | Know what the app does now | The functional specification [`docs/spec/functional-spec.md`](docs/spec/functional-spec.md): every implemented feature with its entry points, limits and verification level |
-| Find where the code is | The code map [`docs/architecture/code-map/README.md`](docs/architecture/code-map/README.md) (crates, features to code, how to make common changes) and the runtime structure [`docs/architecture/runtime.md`](docs/architecture/runtime.md) (processes, channels, threads, flows) |
-| Take over the work | [`docs/process/handover.md`](docs/process/handover.md): who reads what first, what is done and open at a base commit, the first commands |
+| Find where the code is | [`docs/architecture/overview.md`](docs/architecture/overview.md) and the runtime structure [`docs/architecture/runtime.md`](docs/architecture/runtime.md) (processes, channels, threads, flows) |
 
 ## Repository layout
 
@@ -321,7 +320,7 @@ tools/         the gate, the cargo wrappers with build slots, layer and scan pol
 
 ## How it is built
 
-The design comes first and is written down: [`docs/design/`](docs/design) is the normative design, and each change of it has a decision record in [`docs/adr/`](docs/adr). The work goes in packages: contracts (documents, compiling skeletons, hand-written fixtures) merge before their implementations, an implementation agent works in its own worktree within a scope file, and every package passes the gate before it merges ([`docs/process/workflow.md`](docs/process/workflow.md)). [`AGENTS.md`](AGENTS.md) is the rule sheet for those agents.
+The design comes first and is written down: [`docs/design/`](docs/design) is the normative design, and each change of it has a decision record in [`docs/adr/`](docs/adr). The work goes in packages: contracts (documents, compiling skeletons, hand-written fixtures) merge before their implementations, an implementation agent works in its own worktree within a scope file, and every package passes the gate before it merges ([`docs/process/lead.md`](docs/process/lead.md)). [`AGENTS.md`](AGENTS.md) is the rule sheet for those agents.
 
 ## License
 
