@@ -12,8 +12,8 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 |---|---|---|
 | **사용자**(앱을 쓰는 사람) | [사용 설명서](manual/README.md)의 [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어), 그다음 [빠른 시작](manual/README.md#빠른-시작) | 하려는 일의 장, [상태 낱말](manual/README.md#상태-낱말), [문제 해결](manual/README.md#문제-해결), [지금 판의 한계](manual/README.md#지금-판의-한계) |
 | **테스트 작성자** | 설명서의 [명령을 치지 않고 쓰기](manual/README.md#명령을-치지-않고-쓰기), [DUT 프로필과 상속](manual/README.md#dut-프로필과-상속), [멀티 프로필로 보드 계열 짜기](manual/README.md#멀티-프로필로-보드-계열-짜기), [판정 읽는 법](manual/README.md#판정-읽는-법), [명령줄과 종료 코드](manual/README.md#명령줄과-종료-코드) | [설계 6장](design/06-script-format.md)(`.hbt` 형식), [14장](design/14-example.md)(전체 예제), [용어집](spec/glossary.md), 따라 하기 [scenario-and-export.md](spec/scenario-and-export.md) |
-| **기여자** | [design/README.md](design/README.md), 그다음 설계 [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md), [2](design/02-domain-model.md)장 | [architecture/overview.md](architecture/overview.md), 코드 지도 architecture/code-map/README.md, [architecture/runtime.md](architecture/runtime.md), [spec/functional-spec.md](spec/functional-spec.md), [architecture/quality-rules.md](architecture/quality-rules.md), 접점 등록부 architecture/interfaces.md, process/lead.md, [tools/README.md](../tools/README.md) |
-| **에이전트**(구현, 검토) | [AGENTS.md](../AGENTS.md)와 꾸러미의 `brief.md`: 둘이 역할 문서 전부입니다 | 지시가 필독으로 적은 문서, 그리고 코드가 어디 있는지는 코드 지도 architecture/code-map/README.md. 누가 무엇을 먼저 읽는지는 process/handover.md에 있습니다. [CLAUDE.md](../CLAUDE.md)는 주도 세션만의 것입니다 |
+| **기여자** | [design/README.md](design/README.md), 그다음 설계 [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md), [2](design/02-domain-model.md)장 | [architecture/overview.md](architecture/overview.md), [architecture/runtime.md](architecture/runtime.md), [spec/functional-spec.md](spec/functional-spec.md), [architecture/quality-rules.md](architecture/quality-rules.md), process/lead.md, [tools/README.md](../tools/README.md) |
+| **에이전트**(구현, 검토) | [AGENTS.md](../AGENTS.md)와 띄우는 글 | 지시가 필독으로 적은 문서. [CLAUDE.md](../CLAUDE.md)는 주도 세션만의 것입니다 |
 
 ## 폴더 일곱
 
