@@ -135,6 +135,8 @@ pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
             I::ObservationGap => lang.label("Observation gap", "관측 공백").to_owned(),
             I::TooFewSamples => lang.label("Insufficient samples", "표본 부족").to_owned(),
             I::WeakOrigin => lang.label("Weak evidence", "약한 근거").to_owned(),
+            // An aggregate reading's basis (record version 7, ADR 0061).
+            I::SamplesLost => lang.label("Samples lost", "표본 잃음").to_owned(),
             // A person line without an answer (FX-ASK1, FX-ASK2; ux 3's fixed words).
             I::NoOperator => W::NoOperator.text(lang).to_owned(),
             I::OperatorTimeout => W::OperatorDidNotAnswerInTime.text(lang).to_owned(),

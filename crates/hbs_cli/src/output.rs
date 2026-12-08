@@ -63,6 +63,8 @@ fn inconclusive(reason: InconclusiveReason) -> &'static str {
             crate::presentation::label("Insufficient samples", "표본 부족")
         }
         InconclusiveReason::WeakOrigin => crate::presentation::label("Weak evidence", "약한 근거"),
+        // An aggregate reading's basis (record version 7, ADR 0061).
+        InconclusiveReason::SamplesLost => crate::presentation::label("Samples lost", "표본 잃음"),
         // The person lines (record version 4, FX-ASK1): the fixed words of ux 3.
         InconclusiveReason::NoOperator => {
             StatusWord::NoOperator.text(crate::presentation::language())
@@ -732,6 +734,10 @@ mod tests {
             (
                 Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
                 "판정 불가(약한 근거)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::SamplesLost),
+                "판정 불가(표본 잃음)",
             ),
             (
                 Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),

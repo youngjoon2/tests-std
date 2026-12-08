@@ -9,7 +9,9 @@
 //! [`Header::secrets`](crate::Header::secrets), [`Event::redacted`](crate::Event::redacted)) and the
 //! fold rules (`fold.rs`); the bytes are `hbs_wire`'s.
 
-use hbs_schema::{ClockName, Detail, Digest, Name, Nanos, StepRef, TimeSpan};
+use hbs_schema::{
+    ClockName, Detail, Digest, InconclusiveReason, Name, Nanos, StepRef, TimeSpan, Verdict,
+};
 
 use crate::spelling::spellings;
 use crate::{
@@ -19,11 +21,6 @@ use crate::{
 
 /// The record version of this contract: the version this crate writes.
 pub const VERSION: u32 = 7;
-
-/// The inconclusive reason of an aggregate whose basis lost samples or does not cover its window
-/// (ADR 0061 decision 8): `hbs_schema::InconclusiveReason`'s spelling, added with that label by
-/// package P3-N2 (`표본 잃음` / `Samples lost`).
-pub const SAMPLES_LOST: &str = "samples_lost";
 
 /// A session's state as a record line writes it (ADR 0061 decision 2): the five words of
 /// `hbs_catalog::session::SessionState`, held here because the record is read without a
@@ -312,7 +309,11 @@ pub(crate) fn only_here(body: &EventBody) -> bool {
                 || any_marker(read.values.iter().map(|value| &value.value))
                 || outcome_marker(&read.outcome)
         }
-        EventBody::Verdict(verdict) => verdict.basis.is_some() || any_marker(verdict.value.iter()),
+        EventBody::Verdict(verdict) => {
+            verdict.basis.is_some()
+                || any_marker(verdict.value.iter())
+                || verdict.verdict == Verdict::Inconclusive(InconclusiveReason::SamplesLost)
+        }
         EventBody::Safe(safe) => !safe.sessions.is_empty(),
         EventBody::Enter(enter) => enter.iter.as_ref().is_some_and(|i| named_marker(&i.vars)),
         EventBody::Action(action) => named_marker(&action.args) || outcome_marker(&action.outcome),

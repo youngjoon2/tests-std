@@ -185,6 +185,7 @@ fn reasons_have_their_spellings() {
         (InconclusiveReason::WeakOrigin, "weak_origin"),
         (InconclusiveReason::NoOperator, "no_operator"),
         (InconclusiveReason::OperatorTimeout, "operator_timeout"),
+        (InconclusiveReason::SamplesLost, "samples_lost"),
     ];
     for (label, spelling) in inconclusive {
         assert_eq!(label.as_str(), spelling);
@@ -231,7 +232,7 @@ fn reasons_have_their_spellings() {
 }
 
 /// Every verdict with its word and the spelling of its reason.
-fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 29] {
+fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 30] {
     [
         (Verdict::Pass, VerdictKind::Pass, None),
         (Verdict::Fail, VerdictKind::Fail, None),
@@ -274,6 +275,11 @@ fn verdicts() -> [(Verdict, VerdictKind, Option<&'static str>); 29] {
             Verdict::Inconclusive(InconclusiveReason::OperatorTimeout),
             VerdictKind::Inconclusive,
             Some("operator_timeout"),
+        ),
+        (
+            Verdict::Inconclusive(InconclusiveReason::SamplesLost),
+            VerdictKind::Inconclusive,
+            Some("samples_lost"),
         ),
         (
             Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
@@ -430,7 +436,7 @@ fn a_verdict_is_a_key_with_its_reason_and_a_copy_is_the_same_verdict() {
         .into_iter()
         .map(|(verdict, _, _)| verdict)
         .collect();
-    assert_eq!(keys.len(), 29);
+    assert_eq!(keys.len(), 30);
     for (verdict, _, _) in verdicts() {
         let copy = verdict;
         assert_eq!(copy, verdict);

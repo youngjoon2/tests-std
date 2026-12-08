@@ -705,7 +705,7 @@ flowchart TD
 
 ### 주의
 
-- 판: `RECORD_VERSION`(6), 읽는 판 `RECORD_VERSIONS_READ`(1, 2, 3, 4, 5, 6), `EXPORT_VERSION`(3), `LINE_EXPORT_VERSION`(2). 동결한 묶음이 자라는 규칙은 멤버와 줄을 더할 뿐 판을 올리지 않는다([interfaces.md](../interfaces.md#5-프로토콜-묶음과-동결-시점) 5절). 기준 기록을 다시 만드는 것은 계약 변경 꾸러미뿐이다(TS-15).
+- 판: `RECORD_VERSION`(7), 읽는 판 `RECORD_VERSIONS_READ`(1, 2, 3, 4, 5, 6, 7), `EXPORT_VERSION`(3), `LINE_EXPORT_VERSION`(2). 동결한 묶음이 자라는 규칙은 멤버와 줄을 더할 뿐 판을 올리지 않는다([interfaces.md](../interfaces.md#5-프로토콜-묶음과-동결-시점) 5절). 기준 기록을 다시 만드는 것은 계약 변경 꾸러미뿐이다(TS-15).
 - 상한: `MAX_RECORD_LINES`(1,000,000), `MAX_RECORD_LINE_BYTES`(4 MiB), `MAX_SCOPE_DEPTH`(64). `hbs_engine`의 `lib.rs`가 `MAX_SCOPE_DEPTH`를 컴파일 때 단언한다.
 - 없는 값은 없다고 보인다. 표에 없는 단위는 `UnknownUnit`, 기록에 없는 값은 빈 칸이다(I4, 정직성 규칙 6).
 - 머리의 `target`(`Source`)이 실행이 몬 대상이고, 기록의 모든 줄이 그것을 원천으로 진다(`Header`의 문서, I13). 판정은 기록에서만 접는다.

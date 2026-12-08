@@ -1475,6 +1475,7 @@ impl Folder {
                 scope.setup_failed |= left.setup_failed;
                 scope.cleanup_failed |= left.cleanup_failed;
                 scope.engine_released |= left.engine_released;
+                scope.slot_overruns.extend(left.slot_overruns);
                 scope.session_ends.extend(left.session_ends);
                 scope.artifacts.extend(left.artifacts);
                 if let Some(setup) = left.setup {
@@ -1592,10 +1593,11 @@ impl Folder {
 
     /// An `artifact` line (record version 7, rule 4): with a step it has the place of its step,
     /// without one it stands anywhere. It belongs to the open test or file scope, or to the run,
-    /// and gives no verdict.
+    /// and gives no verdict. Outside every open scope a step is that of a release by the engine
+    /// of what a file's or a run suite's scope held: the artifact is that scope's.
     fn artifact(&mut self, artifact: &ArtifactEvent) -> Result<(), Refusal> {
-        if let Some(step) = &artifact.step {
-            self.open()?.place(step)?;
+        if let (Some(step), Some(open)) = (&artifact.step, &self.open) {
+            open.place(step)?;
         }
         if artifact.outcome == ArtifactOutcome::Saved
             && let Some(handle) = &artifact.handle
@@ -1607,12 +1609,20 @@ impl Folder {
                 session.saved.push(artifact.path.clone());
             }
         }
-        match &mut self.open {
-            Some(open) => match &mut open.outer {
+        if let Some(open) = &mut self.open {
+            match &mut open.outer {
                 Outer::Test(test) => &mut test.artifacts,
                 Outer::File(file) => &mut file.result.artifacts,
-            },
-            None => &mut self.artifacts,
+            }
+        } else if let Some(step) = &artifact.step {
+            // As for the release itself, no file's comes after the suite's teardown began.
+            if self.suite_closed {
+                return Err(Refusal::Misplaced);
+            }
+            let scope = self.released_outside(step).ok_or(Refusal::Misplaced)?;
+            &mut scope.artifacts
+        } else {
+            &mut self.artifacts
         }
         .push(artifact.clone());
         Ok(())
@@ -1685,6 +1695,7 @@ impl Folder {
                 file.setup_failed |= left.setup_failed;
                 file.cleanup_failed |= left.cleanup_failed;
                 file.engine_released |= left.engine_released;
+                file.slot_overruns.extend(left.slot_overruns);
                 file.session_ends.extend(left.session_ends);
                 file.artifacts.extend(left.artifacts);
                 if let Some(setup) = left.setup {

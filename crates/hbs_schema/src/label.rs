@@ -186,6 +186,9 @@ pub enum InconclusiveReason {
     /// An `ask` no person answered within the limit (record version 4): 운영자 응답 시간 넘김 /
     /// Operator did not answer in time.
     OperatorTimeout,
+    /// An aggregate reading whose basis lost samples or does not cover its window (record version
+    /// 7, ADR 0061 decision 8): 표본 잃음 / Samples lost.
+    SamplesLost,
 }
 
 spellings!(InconclusiveReason {
@@ -197,6 +200,7 @@ spellings!(InconclusiveReason {
     WeakOrigin => "weak_origin",
     NoOperator => "no_operator",
     OperatorTimeout => "operator_timeout",
+    SamplesLost => "samples_lost",
 });
 
 /// Why a judging line was not evaluated.

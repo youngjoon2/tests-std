@@ -159,6 +159,7 @@ fn failures_and_inconclusive_tests_are_1() {
         InconclusiveReason::ObservationGap,
         InconclusiveReason::TooFewSamples,
         InconclusiveReason::WeakOrigin,
+        InconclusiveReason::SamplesLost,
     ] {
         assert_eq!(
             exit_code(&run(vec![

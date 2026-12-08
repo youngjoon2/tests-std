@@ -9,7 +9,7 @@ use hbs_record::{
     Event, EventBody, InputKind, LineValue, RefusalError, ResourceEvent, ResourceOp,
     ResourceOutcome,
 };
-use hbs_schema::{ClockName, Name, Nanos, UnitTable};
+use hbs_schema::{ClockName, InconclusiveReason, Name, Nanos, UnitTable, Verdict};
 use hbs_wire::WireError;
 use hbs_wire::record::{decode_line, encode_line};
 use serde_json::{Map, Value};
@@ -257,10 +257,6 @@ fn no_line_holds_a_secret_s_value() {
     assert!(markers >= 4);
 }
 
-/// The line of the schema's reason this version does not read yet: `hbs_schema`'s label
-/// `samples_lost` comes with the engine's aggregate judgment (package P3-N2).
-const SAMPLES_LOST: &str = "\"reason\":\"samples_lost\"";
-
 fn decoded(line: &str) -> Event {
     let read = decode_line(line, &UnitTable::product())
         .unwrap_or_else(|error| panic!("{error:?}: {line}"));
@@ -284,22 +280,12 @@ fn hand(n: u64) -> &'static str {
 /// written in another place, dropped on reading or left unknown, and a line read as another kind.
 #[test]
 fn every_line_of_version_7_reads_and_writes_as_its_hand_bytes() {
-    let mut waiting = 0;
     for line in LINES.lines().skip(1) {
-        if line.contains(SAMPLES_LOST) {
-            assert_eq!(
-                decode_line(line, &UnitTable::product()),
-                Err(WireError::WrongType { field: "reason" })
-            );
-            waiting += 1;
-            continue;
-        }
         let event = decoded(line);
         let written = encode_line(&event, &UnitTable::product())
             .unwrap_or_else(|error| panic!("{error:?}: {line}"));
         assert_eq!(written, line);
     }
-    assert_eq!(waiting, 1);
 }
 
 fn resource(n: u64) -> ResourceEvent {
@@ -361,6 +347,13 @@ fn the_lines_of_version_7_read_as_their_values() {
         panic!("a verdict");
     };
     assert_eq!(verdict.basis, Some(basis));
+    let EventBody::Verdict(verdict) = decoded(hand(9)).body else {
+        panic!("a verdict");
+    };
+    assert_eq!(
+        verdict.verdict,
+        Verdict::Inconclusive(InconclusiveReason::SamplesLost)
+    );
 
     let stored = LineValue::Secret(SecretMarker::Stored(name("diag_key")));
     let sensitive = LineValue::Secret(SecretMarker::Sensitive {

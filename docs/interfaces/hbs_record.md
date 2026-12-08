@@ -1788,7 +1788,7 @@ pub mod version6 {                                 // hbs_record::version6
 | `SessionWord`(새 라벨) | `running finished failed stopped unknown` | 세션의 상태. `hbs_catalog::session::SessionState`의 낱말 그대로다(기록은 레지스트리 없이 읽으므로 표를 따로 지니고, `hbs_engine`의 시험이 두 표를 견준다) |
 | `ArtifactOutcome`(새 라벨) | `saved not_produced missing mismatch too_large incomplete` | 아티팩트 하나의 결과(아래). `ux.md`의 고정 낱말 차례(저장됨, 없음(선언만), 파일 없음, 해시 불일치, 한도 초과, 미완)다. 「저장됨」의 철자가 `stored`가 아닌 것은 `stored`가 안전 계획 답의 멤버 이름이라 `tools/policy/wire-fields.txt`가 `hbs_wire` 밖의 글자 값으로 막기 때문이다 |
 | `SecretStore`(새 라벨) | `read not_read` | 실행이 이 PC의 비밀 저장소를 읽었는가 |
-| `InconclusiveReason`(`hbs_schema`) | `samples_lost`(`version7::SAMPLES_LOST`) | 집계가 잃었거나 창을 덮지 못함: 「표본 잃음」. `hbs_schema`의 라벨에 P3-N2가 더한다 |
+| `InconclusiveReason`(`hbs_schema`) | `samples_lost` | 집계가 잃었거나 창을 덮지 못함: 「표본 잃음」 / Samples lost |
 
 `artifact` 줄의 `detail.kind`는 닫힌 표가 아니라 지금의 `Detail`이고 이 판이 쓰는 낱말은 여섯이다: `max_bytes`, `run_total`(한도 초과의 까닭), `not_a_file`(파일 없음: 그 이름에 폴더, 링크, 재분석 지점이 있음), `outside_run_folder`(파일 없음: 실행 폴더 아래 경로의 마디에 링크나 재분석 지점이 있음, 수정 회차 1), `not_reported`, `read_failed`(미완의 까닭. `read_failed`의 `text`는 시스템의 글). `resource` 줄 `ended`의 `detail.kind`: `port_lost`, `adapter_restarted`, `event_gap`, `not_understood`(알아듣지 못한 세션 사건, 수정 회차 1)(세션 사건의 빈 번호, `hbs_wire.md`의 「P3-C2」).
 
@@ -1850,7 +1850,7 @@ pub mod version6 {                                 // hbs_record::version6
 1. 세션의 `start`, `update`, `stop`, `attach` 줄은 그 단계의 자리에 선다(판 6의 단계 있는 `resource` 줄과 같다). `ended` 줄과 단계 없는 `artifact` 줄은 머리와 꼬리 사이 어디든 서고(규칙 7) 판정 후보를 주지 않는다.
 2. 결과가 `done`이 아닌 세션의 `start`, `update`, 명시한 `stop`은 같은 결과의 동작 줄처럼 접는다(판 6의 명시한 `start`의 규칙을 넓힌다): 준비에서는 준비 오류, 본문에서는 오류 판정, 정리에서는 정리 실패.
 3. `ended` 줄의 `state`가 `failed`나 `unknown`이면 결과의 경고 「세션 끝」(`TestResult::session_ends`, 그 줄이 선 가장 안쪽의 열린 테스트. 테스트 밖이면 `FileResult`)이다. 판정은 바꾸지 않는다: 세션의 실패가 판정에 닿는 길은 테스트가 쓴 핸들 읽기(`h.state`)와 그 기대뿐이다. 실행의 끝에 남은 세션은 아래 「세션 끝」이 종료 코드에 넣는다. 열린 범위가 없으면 그 세션을 시작한 파일의(묶음의 범위가 시작했으면 묶음의) `FileResult`이고, 그런 범위가 없으면 `RunResult::session_warnings`다.
-4. `artifact` 줄은 판정 후보를 주지 않는다. 결과는 그 줄을 단계의 범위(그 테스트, 파일, 실행)의 아티팩트로 지닌다(`TestResult::artifacts`, `FileResult::artifacts`, `RunResult::artifacts`). 단계 없는 줄은 그 줄이 선 열린 테스트나 파일의 것이고 열린 것이 없으면 실행의 것이다. 결과 낱말은 지운 것 없이 그대로 실린다: `saved`가 아닌 것을 통과로 보이지 않는다.
+4. `artifact` 줄은 판정 후보를 주지 않는다. 결과는 그 줄을 단계의 범위(그 테스트, 파일, 실행)의 아티팩트로 지닌다(`TestResult::artifacts`, `FileResult::artifacts`, `RunResult::artifacts`). 단계 없는 줄은 그 줄이 선 열린 테스트나 파일의 것이고 열린 것이 없으면 실행의 것이다. 열린 범위 밖의 단계 있는 줄은 엔진이 파일이나 묶음의 범위를 놓은 줄(그 `setup`의 단계)의 것이고 그 파일이나 묶음의 아티팩트다. 다른 단계는 `Misplaced`다. 결과 낱말은 지운 것 없이 그대로 실린다: `saved`가 아닌 것을 통과로 보이지 않는다.
 5. 판정 줄의 `basis`, 줄의 `redacted`, 머리의 `secrets`는 접기가 읽지 않는다(값을 읽지 않는 지금 규칙). 결과는 머리의 `secrets`를 그대로 싣는다.
 6. 표지는 값이 아니다. 표지가 선 자리의 값을 견주거나 0이나 빈 글로 바꾸지 않는다.
 
@@ -1863,7 +1863,6 @@ pub mod version6 {                                 // hbs_record::version6
 ```rust
 pub mod version7 {                                 // hbs_record::version7
     pub const VERSION: u32 = 7;
-    pub const SAMPLES_LOST: &str;
     pub enum SessionWord { Running, Finished, Failed, Stopped, Unknown }              // + Copy, Hash, ALL, as_str, parse
     pub enum ArtifactOutcome { Saved, NotProduced, Missing, Mismatch, TooLarge, Incomplete }   // + Copy, Hash, ALL, as_str, parse
     pub struct ArtifactReport { pub bytes: u64, pub digest: Digest }
@@ -1884,7 +1883,7 @@ pub mod version7 {                                 // hbs_record::version7
 }
 ```
 
-**P3-N3R이 더한 것.** `ResourceOp::{Update, Ended}`, `ResourceOutcome`의 다섯 갈래, `InputKind::Table`, `ResourceEvent::session: Option<Box<SessionPart>>`(`SessionPart { session: Option<(Name, Name)>, session_id: Option<String>, args: Vec<(Name, LineValue)>, t: Option<TimeSpan>, at: Option<Nanos>, clock: Option<ClockName>, refusal: Option<RefusalError>, state: Option<SessionWord>, values: Vec<ReadValue> }`. 세션의 멤버가 하나도 없는 줄은 `None`이다: 스트림 핸들의 줄과, 시작하지 않은 핸들의 `stop`·`attach`), `EventBody::Artifact(ArtifactEvent)`, `ReadEvent::handle: Option<Name>`, `ReadEvent::basis`·`VerdictEvent::basis: Option<Basis>`, `Header::secrets: Option<SecretsHeader>`, `LineValue::Secret(SecretMarker)`, `Event::redacted: Option<u64>`, `SafeEvent::sessions: Vec<SafeSessionLine>`, 결과의 `TestResult::session_ends`·`FileResult::session_ends: Vec<SessionEndWarning>`, `RunResult::session_ends: Vec<SessionEndRow>`·`session_warnings: Vec<SessionEndWarning>`·`secrets`, 세 결과의 `artifacts: Vec<ArtifactEvent>`, 위의 접기 규칙. 세션의 `attach`가 넣는 것은 그 세션의 `saved` 아티팩트의 경로이고(`RunResult::attachments`) `attach` 줄 뒤에 온 것도 든다. `artifact` 줄에는 세션의 이름이 없으므로 그 핸들의 마지막 세션 줄이 부른 세션의 것으로 본다. `hbs_schema::InconclusiveReason::SamplesLost`는 P3-N2다: 그때까지 판정의 까닭 `samples_lost`가 든 줄은 읽히지 않는다(`WrongType { field: "reason" }`).
+**P3-N3R이 더한 것.** `ResourceOp::{Update, Ended}`, `ResourceOutcome`의 다섯 갈래, `InputKind::Table`, `ResourceEvent::session: Option<Box<SessionPart>>`(`SessionPart { session: Option<(Name, Name)>, session_id: Option<String>, args: Vec<(Name, LineValue)>, t: Option<TimeSpan>, at: Option<Nanos>, clock: Option<ClockName>, refusal: Option<RefusalError>, state: Option<SessionWord>, values: Vec<ReadValue> }`. 세션의 멤버가 하나도 없는 줄은 `None`이다: 스트림 핸들의 줄과, 시작하지 않은 핸들의 `stop`·`attach`), `EventBody::Artifact(ArtifactEvent)`, `ReadEvent::handle: Option<Name>`, `ReadEvent::basis`·`VerdictEvent::basis: Option<Basis>`, `Header::secrets: Option<SecretsHeader>`, `LineValue::Secret(SecretMarker)`, `Event::redacted: Option<u64>`, `SafeEvent::sessions: Vec<SafeSessionLine>`, 결과의 `TestResult::session_ends`·`FileResult::session_ends: Vec<SessionEndWarning>`, `RunResult::session_ends: Vec<SessionEndRow>`·`session_warnings: Vec<SessionEndWarning>`·`secrets`, 세 결과의 `artifacts: Vec<ArtifactEvent>`, 위의 접기 규칙. 세션의 `attach`가 넣는 것은 그 세션의 `saved` 아티팩트의 경로이고(`RunResult::attachments`) `attach` 줄 뒤에 온 것도 든다. `artifact` 줄에는 세션의 이름이 없으므로 그 핸들의 마지막 세션 줄이 부른 세션의 것으로 본다. `hbs_schema::InconclusiveReason::SamplesLost`도 이 꾸러미가 더했다.
 
 **손 기준.**
 

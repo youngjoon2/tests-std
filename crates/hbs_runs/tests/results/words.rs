@@ -101,6 +101,11 @@ fn every_verdict_has_its_words_and_its_reason() {
             "판정 불가(약한 근거)",
         ),
         (
+            Verdict::Inconclusive(I::SamplesLost),
+            "Indeterminate (Samples lost)",
+            "판정 불가(표본 잃음)",
+        ),
+        (
             Verdict::NotEvaluated(N::EarlierFailure),
             "Not evaluated (Previous failure)",
             "미평가(앞의 실패)",

@@ -13,7 +13,9 @@ use hbs_record::{
     ResourceOutcome, RunResult, ScopeKind, exit_code, fold,
 };
 use hbs_schema::fixtures::{digest, name, step};
-use hbs_schema::{ClockName, Detail, EffectClass, Nanos, ScopeSeg, Source, StepRef, Verdict};
+use hbs_schema::{
+    ClockName, Detail, EffectClass, InconclusiveReason, Nanos, ScopeSeg, Source, StepRef, Verdict,
+};
 
 use crate::support::record::{
     act, enter, file, header_of, header_version, in_body, in_setup, in_teardown, judged, leave,
@@ -471,6 +473,76 @@ fn artifacts_are_kept_where_they_stand() {
     );
 }
 
+/// The engine releases what a file's or a run suite's setup held after the last test, outside every
+/// open scope, at the setup's step: the artifacts of that release stand right after it and are the
+/// scope's (rule 4). At another step they have no place there. Catches a record that does not fold
+/// because a release made an artifact, and an artifact kept by the run instead of its scope.
+#[test]
+fn the_artifacts_of_a_release_outside_every_scope_are_the_scope_s() {
+    for (root, kind) in [
+        (ScopeSeg::File, ScopeKind::FileSetup),
+        (ScopeSeg::Suite, ScopeKind::SuiteSetup),
+    ] {
+        let at = step(&file(), 2, &[root, ScopeSeg::Setup]);
+        let EventBody::Header(mut header) = header_version(RECORD_VERSION) else {
+            panic!("a header");
+        };
+        header.suite = Some(hbs_record::version5::SuiteHeader {
+            name: name("nightly"),
+            input: digest('9'),
+            stop_on: Vec::new(),
+        });
+        let EventBody::Action(mut release) = act(
+            at.clone(),
+            hbs_record::ActionOutcome::Issued(LineOutcome::Done),
+        ) else {
+            panic!("an action");
+        };
+        release.engine_release = true;
+        let folded = |made: StepRef| {
+            let mut bodies = vec![
+                EventBody::Header(header.clone()),
+                EventBody::Enter(Enter {
+                    step: at.clone(),
+                    scope: kind,
+                    title: None,
+                    at: Nanos(0),
+                    clock: ClockName::Virtual,
+                    iter: None,
+                }),
+                EventBody::Leave(Leave {
+                    step: at.clone(),
+                    scope: kind,
+                    flow: Flow::RanToEnd,
+                    at: Nanos(0),
+                    clock: ClockName::Virtual,
+                    reason: None,
+                }),
+            ];
+            bodies.extend(in_test(vec![judged(in_body(1, 1), Verdict::Pass)]));
+            bodies.extend([
+                EventBody::Action(release.clone()),
+                artifact(Some(made.clone()), false, "c1", ArtifactOutcome::Saved),
+                artifact(Some(made), false, "c1", ArtifactOutcome::NotProduced),
+                EventBody::Tail,
+            ]);
+            fold(&numbered(bodies))
+        };
+        let run = folded(at.clone()).unwrap_or_else(|error| panic!("{root:?}: {error:?}"));
+        let scope = run.suite_scope.as_ref().or(run.files.first());
+        let kept: Vec<ArtifactOutcome> = scope
+            .map(|scope| scope.artifacts.iter().map(|a| a.outcome).collect())
+            .unwrap_or_default();
+        assert_eq!(
+            kept,
+            [ArtifactOutcome::Saved, ArtifactOutcome::NotProduced],
+            "{root:?}"
+        );
+        assert!(run.artifacts.is_empty() && run.tests[0].artifacts.is_empty());
+        assert_eq!(folded(in_body(1, 1)), Err(FoldError::Misplaced { n: 7 }));
+    }
+}
+
 /// An `attach` of a session makes its saved artifacts attachments of the result, those recorded
 /// after it too, and only its own: not another session's of the same handle name, nor one that
 /// was not saved. Catches an attach that attaches nothing, one that names a file that is not
@@ -587,6 +659,7 @@ fn nothing_of_version_7_stands_in_an_earlier_record() {
         read_with(&|line| line.args.push((name("key"), marker()))),
         judged_with(&|line| line.basis = Some(basis)),
         judged_with(&|line| line.value = Some(marker())),
+        judged_with(&|line| line.verdict = Verdict::Inconclusive(InconclusiveReason::SamplesLost)),
         EventBody::Safe(safed),
         secret_argument,
         unfit,

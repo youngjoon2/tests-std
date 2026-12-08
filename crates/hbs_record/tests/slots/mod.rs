@@ -493,3 +493,75 @@ fn an_overran_slot_is_a_warning_in_both_reports() {
         rows[3]
     );
 }
+
+/// The overran slots of a file's setup and of its teardown are both warnings of the file, in record
+/// order, and so are a run suite's. Catches the teardown's warnings lost where the teardown joins
+/// the setup's result (package P3-N3R).
+#[test]
+fn the_overran_slots_of_a_teardown_join_those_of_its_setup() {
+    let part = |root: ScopeSeg, scope: ScopeKind, seg: ScopeSeg, line: u32| -> Vec<EventBody> {
+        let outer = step(&file(), line, &[root, seg]);
+        let inner = |line| step(&file(), line, &[root, seg, ScopeSeg::Step(1)]);
+        let enter = |step: StepRef, scope, title| {
+            EventBody::Enter(Enter {
+                step,
+                scope,
+                title,
+                at: Nanos(0),
+                clock: ClockName::Virtual,
+                iter: None,
+            })
+        };
+        let leave = |step: StepRef, scope| {
+            EventBody::Leave(Leave {
+                step,
+                scope,
+                flow: Flow::RanToEnd,
+                at: Nanos(0),
+                clock: ClockName::Virtual,
+                reason: None,
+            })
+        };
+        let late = SlotEvent {
+            step: inner(line + 2),
+            ..slot(None, Some(late_lines()))
+        };
+        vec![
+            enter(outer.clone(), scope, None),
+            enter(inner(line + 1), ScopeKind::Step, Some("s".to_owned())),
+            EventBody::Slot(late),
+            leave(inner(line + 1), ScopeKind::Step),
+            leave(outer, scope),
+        ]
+    };
+    for (root, setup, teardown) in [
+        (
+            ScopeSeg::File,
+            ScopeKind::FileSetup,
+            ScopeKind::FileTeardown,
+        ),
+        (
+            ScopeSeg::Suite,
+            ScopeKind::SuiteSetup,
+            ScopeKind::SuiteTeardown,
+        ),
+    ] {
+        let mut header = header_of_this_version();
+        header.suite = Some(hbs_record::version5::SuiteHeader {
+            name: hbs_schema::fixtures::name("nightly"),
+            input: file(),
+            stop_on: Vec::new(),
+        });
+        let mut bodies = vec![EventBody::Header(header)];
+        bodies.extend(part(root, setup, ScopeSeg::Setup, 2));
+        bodies.extend([enter(1), leave(1, Flow::RanToEnd)]);
+        bodies.extend(part(root, teardown, ScopeSeg::Teardown, 90));
+        bodies.push(EventBody::Tail);
+        let run = fold(&numbered(bodies)).unwrap_or_else(|error| panic!("{error:?}"));
+        let scope = run.suite_scope.as_ref().or(run.files.first());
+        let lines: Vec<u32> = scope
+            .map(|scope| scope.slot_overruns.iter().map(|(at, _)| at.line).collect())
+            .unwrap_or_default();
+        assert_eq!(lines, [4, 92], "{root:?}");
+    }
+}
