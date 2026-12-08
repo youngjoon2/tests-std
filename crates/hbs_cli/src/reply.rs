@@ -1,7 +1,7 @@
 //! The CLI selects catalog declarations; reply interpretation belongs to hbs_link.
 pub(crate) use hbs_link::reply::{
-    Advance, Closing, Opened, advanced, closed, initialized, invoked, marked, received, safe_done,
-    stored, subscribed,
+    Advance, Closing, Opened, advanced, closed, initialized, invoked, marked, received,
+    safe_planned, session, stored, subscribed,
 };
 
 pub(crate) fn opened(

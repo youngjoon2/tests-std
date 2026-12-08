@@ -223,6 +223,7 @@ fn declared_release_is_stored_before_on_and_kept_until_a_successful_release() {
                         Effect::Safe { role } => {
                             safed = true;
                             Some(Input::SafeResult {
+                                sessions: Vec::new(),
                                 role,
                                 outcome: ExchangeOutcome::Done,
                                 channels: vec![SafeChannelResult {

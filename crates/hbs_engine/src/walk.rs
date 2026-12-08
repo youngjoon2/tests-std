@@ -22,11 +22,13 @@
 //! answer, section 16.3).
 
 use hbs_catalog::ReadingClass;
+use hbs_plan::session::HandleField;
 use hbs_plan::{
     MAX_REPEAT, ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep,
     PlanTest, PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
 };
 use hbs_record::version5::{ComputedInput, SuiteStopEvent};
+use hbs_record::version7::SessionPart;
 use hbs_record::{
     Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LetSource,
     LineOutcome, Mode, NotRunReason, OperatorAnswer, ReadCause, RefusalError, ResourceEvent,
@@ -44,7 +46,8 @@ use crate::fit::SafeFit;
 use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
 use crate::judge::{self, Against, Cadence, Ground, Judgement, Kind, Line, Sampled, Span, Valued};
 use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
-use crate::resources::Received;
+use crate::live::{self, SessionLine};
+use crate::resources::{Received, SessionSerial};
 use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, unexpected};
 use crate::stream::{Derive, EventKind, EventLine, Outcome, Subscribed, Subscription};
 use crate::value::{self, Computed, Filled, Slot, Test, Unfilled};
@@ -74,7 +77,7 @@ pub(crate) struct Held {
     /// The line that took it: the action or the `start`, its rounds written in. `None` for a
     /// manual call's holding (FX-LIVE: the inspection of a halt names it).
     step: Option<StepRef>,
-    /// The role and stream a handle's `start` started (FX-LIVE).
+    /// The role and stream (or session) a handle's `start` started (FX-LIVE).
     stream: Option<(Name, Name)>,
 }
 
@@ -90,9 +93,30 @@ enum Holding {
         verb: Name,
     },
     Handle(SlotId),
+    /// A session a `start` took (ADR 0061).
+    Session(SessionSerial),
 }
 
 impl Held {
+    /// The session `serial` of `of` (its role and declared session), taken at `step`.
+    pub(crate) fn session(
+        owner: Owner,
+        serial: SessionSerial,
+        step: StepRef,
+        of: (Name, Name),
+    ) -> Held {
+        Held {
+            owner,
+            what: Holding::Session(serial),
+            step: Some(step),
+            stream: Some(of),
+        }
+    }
+
+    pub(crate) fn holds_session(&self, serial: SessionSerial) -> bool {
+        self.what == Holding::Session(serial)
+    }
+
     /// Whether this is a holding of a state pair of `role`.
     pub(crate) fn ended_by(&self, role: &Name, verb: &Name, safe: bool) -> bool {
         match &self.what {
@@ -101,7 +125,7 @@ impl Held {
                 role: held,
                 verb: release,
             } => held == role && release == verb,
-            Holding::Handle(_) => false,
+            Holding::Handle(_) | Holding::Session(_) => false,
         }
     }
 
@@ -109,14 +133,27 @@ impl Held {
         match &self.what {
             Holding::Pair { role, release, .. } => Some((role, release)),
             Holding::ReleasedBy { role, verb } => Some((role, verb)),
-            Holding::Handle(_) => None,
+            Holding::Handle(_) | Holding::Session(_) => None,
         }
     }
 
     /// What the inspection of a halt says of this holding (FX-LIVE, design 8): what is held, by
     /// whom, and the line that took it. A handle's name is its slot's.
-    pub(crate) fn inspected(&self, cx: &Context) -> Result<crate::HeldEntry, EngineError> {
+    pub(crate) fn inspected(
+        &self,
+        run: &Run,
+        cx: &Context,
+    ) -> Result<crate::HeldEntry, EngineError> {
         let what = match &self.what {
+            // A session's handle, its declared session in the place of a stream.
+            Holding::Session(serial) => {
+                let live = run.session_of(*serial).ok_or_else(lost_place)?;
+                crate::HeldWhat::Handle {
+                    handle: live.handle.clone(),
+                    role: live.role.clone(),
+                    stream: live.session.clone(),
+                }
+            }
             Holding::Pair {
                 role,
                 pair,
@@ -571,6 +608,9 @@ struct ActionLine {
     verb: Name,
     args: Vec<(Name, Value)>,
     release: bool,
+    /// The line of a session's start, update or stop (ADR 0061): then `verb` is its declared
+    /// session. With a start, the slot of its handle.
+    session: Option<Box<(SessionLine, SlotId)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -597,6 +637,9 @@ impl ActionLine {
         below_min: Vec<hbs_schema::LimitNote>,
         now: hbs_schema::Nanos,
     ) -> CallLine {
+        if let Some(session) = &self.session {
+            return CallLine::Session(Box::new(session.0.clone()));
+        }
         match &self.site {
             ActionSite::Script(step) => CallLine::Action {
                 step: step.clone(),
@@ -662,6 +705,7 @@ impl CommandAction {
                 site: ActionSite::Manual(Box::new(event), identity),
                 args,
                 release: false,
+                session: None,
             },
             state: Acting::Admitted(admitted),
         }))
@@ -692,6 +736,7 @@ impl CommandAction {
             verb: member.clone(),
             args: crate::command::ordered_args(&verb.params, &args)?,
             release: false,
+            session: None,
         };
         let result = guard::admit(
             &ask,
@@ -786,6 +831,8 @@ struct Polled {
     test: Test,
     weak: Option<Ground>,
     not_known: Vec<Name>,
+    /// The line reads a session's handle: then `reading` is the declared session.
+    handle: Option<HandleOf>,
     line: Line,
     /// The slot a `let` in a window fills.
     slot: Option<SlotId>,
@@ -793,6 +840,168 @@ struct Polled {
     deferred: bool,
     /// What a deferred line decided.
     kept: Option<Box<Judgement>>,
+}
+
+/// The handle a line reads, and what of it: the state the engine knows, without a call, or a
+/// field the session is read for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HandleOf {
+    slot: SlotId,
+    state: bool,
+}
+
+/// The level a line reads: a reading of a role, or a session's handle (ADR 0061 decision 4).
+struct Level {
+    role: Name,
+    /// The reading, or the declared session.
+    reading: Name,
+    field: Name,
+    /// The words of the field that mean "not known".
+    not_known: Vec<Name>,
+    args: Vec<(Name, PlanValue)>,
+    period: Option<Nanos>,
+    handle: Option<HandleOf>,
+}
+
+impl Level {
+    fn of(cx: &Context, source: &ObservedSource) -> Result<Level, EngineError> {
+        match source {
+            ObservedSource::Reading(reading) => Ok(Level {
+                role: reading.role.clone(),
+                reading: reading.reading.clone(),
+                field: reading.field.clone(),
+                not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
+                args: reading.args.clone(),
+                period: reading.poll_period,
+                handle: None,
+            }),
+            ObservedSource::Handle(read) => {
+                let (field, not_known, state) = match &read.field {
+                    HandleField::State => {
+                        (live::state_name()?, hbs_catalog::session::state_field().not_known, true)
+                    }
+                    HandleField::Field(field) => {
+                        let declared = cx
+                            .kind(&read.role)?
+                            .resources
+                            .session(&read.session)
+                            .and_then(|session| {
+                                session.fields.iter().find(|of| of.field.name == *field)
+                            })
+                            .ok_or_else(|| mismatch(&read.role))?;
+                        (field.clone(), declared.field.not_known.clone(), false)
+                    }
+                };
+                Ok(Level {
+                    role: read.role.clone(),
+                    reading: read.session.clone(),
+                    field,
+                    not_known,
+                    args: Vec::new(),
+                    period: read.poll_period,
+                    handle: Some(HandleOf {
+                        slot: read.slot,
+                        state,
+                    }),
+                })
+            }
+            _ => Err(lost_place()),
+        }
+    }
+
+    /// A polled line of this level, judged over `span` from its first sample at `first`. The
+    /// engine knows a session's state at every instant, without polling: such a line is sampled
+    /// as it opens, whenever the engine learns the state, and at its end (a `for D` line also
+    /// every `D`), and no distance between two samples is a gap.
+    fn line(&self, cx: &Context, kind: Kind, span: Span, first: Nanos) -> Result<Line, EngineError> {
+        let state = self.handle.is_some_and(|handle| handle.state);
+        let period = match (state, kind) {
+            (false, _) => self.period.ok_or_else(|| mismatch(&self.role))?,
+            (true, Kind::Hold(length)) => Nanos(length),
+            (true, _) => Nanos(u64::MAX),
+        };
+        Ok(Line::new(kind, period, cadence(cx), span, first))
+    }
+}
+
+/// What asking for a level gave.
+enum Asked {
+    /// The call is given to the host.
+    Call,
+    /// No call: its line says why.
+    Refused,
+    /// A session's state, and the instant the engine learned it.
+    State(Box<Received>, Nanos),
+}
+
+/// Asks for a level: a read through the guard, or the state the engine knows.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of one read line and its call, as `read_call`"
+)]
+fn ask_level(
+    run: &mut Run,
+    cx: &Context,
+    role: &Name,
+    reading: &Name,
+    args: &[(Name, Value)],
+    handle: Option<HandleOf>,
+    cause: ReadCause,
+    call_cause: CallCause,
+    step: StepRef,
+    out: &mut Vec<Effect>,
+) -> Result<Asked, EngineError> {
+    let Some(handle) = handle else {
+        let issued = read_call(
+            run,
+            cx,
+            role,
+            reading,
+            args,
+            cause,
+            call_cause,
+            Some(step),
+            out,
+        )?;
+        return Ok(if issued { Asked::Call } else { Asked::Refused });
+    };
+    if handle.state {
+        let (received, learned) = run.state_read(cx, handle.slot)?;
+        return Ok(Asked::State(Box::new(received), learned));
+    }
+    let name = slot_name(cx, handle.slot)?;
+    let serial = run.handle_session(handle.slot).map(|live| live.serial);
+    let line = CallLine::Read {
+        step: Some(step.clone()),
+        role: role.clone(),
+        reading: reading.clone(),
+        cause,
+        args: Vec::new(),
+        handle: Some((name, serial.unwrap_or(SessionSerial(0)))),
+    };
+    let Some(serial) = serial else {
+        let detail = crate::session::reason("not_started", "no session was started");
+        let sent = LineOutcome::NotSent;
+        record(out, line.lost(run.now, None, cx.clock(), sent, detail));
+        return Ok(Asked::Refused);
+    };
+    let ask = cx.ask(&run.opened, run.session.as_ref(), role)?;
+    let declared = ask
+        .kind
+        .resources
+        .session(reading)
+        .ok_or_else(|| mismatch(role))?;
+    match guard::session_read(&ask, declared, serial, call_cause, Some(step)) {
+        Ok(cleared) => {
+            run.emit(cx, cleared, line, out)?;
+            Ok(Asked::Call)
+        }
+        Err(Refusal::Refused(error)) => {
+            record(out, line.refused(error, cx.clock()));
+            Ok(Asked::Refused)
+        }
+        Err(Refusal::Undeclared) => Err(mismatch(role)),
+    }
 }
 
 /// A polled line by where it is.
@@ -913,6 +1122,24 @@ impl Walk {
             FileAt::Tests(Tests {
                 test: Some(test), ..
             }) => match &test.at {
+                TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section) => {
+                    Some(section)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn section_mut(&mut self) -> Option<&mut Section> {
+        match &mut self.at {
+            FileAt::Setup(section)
+            | FileAt::Teardown(section)
+            | FileAt::SuiteSetup(section)
+            | FileAt::SuiteTeardown(section) => Some(section),
+            FileAt::Tests(Tests {
+                test: Some(test), ..
+            }) => match &mut test.at {
                 TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section) => {
                     Some(section)
                 }
@@ -1204,6 +1431,8 @@ fn lines_of(node: &PlanNode, iters: &[Iter], out: &mut Vec<(StepRef, Mode)>) {
         PlanNodeKind::Ask { .. } => out.push((rewrite(&node.step, iters), Mode::Ask)),
         PlanNodeKind::Window(window) => window_lines(std::slice::from_ref(window), iters, out),
         PlanNodeKind::Start(start) => window_lines(&start.windows, iters, out),
+        PlanNodeKind::StartSession(start) => window_lines(&start.windows, iters, out),
+        PlanNodeKind::Update(update) => window_lines(&update.windows, iters, out),
         PlanNodeKind::Call(call) => {
             for inner in &call.nodes {
                 lines_of(inner, iters, out);
@@ -2331,8 +2560,9 @@ fn test_step(
 fn watch_lines(run: &Run, cx: &Context, planned: &PlanTest) -> Result<Vec<EventLine>, EngineError> {
     let mut lines = Vec::new();
     for (index, observer) in planned.watches.iter().enumerate() {
+        // A handle read is a level.
         let ObservedSource::Reading(reading) = &observer.observation.source else {
-            return Err(lost_place());
+            continue;
         };
         if reading.class != ReadingClass::Event {
             continue;
@@ -2397,10 +2627,8 @@ fn arm(
     let mut watches = Vec::new();
     let mut decided = Vec::new();
     for (index, observer) in planned.watches.iter().enumerate() {
-        let ObservedSource::Reading(reading) = &observer.observation.source else {
-            return Err(lost_place());
-        };
-        if reading.class == ReadingClass::Event {
+        let event = matches!(&observer.observation.source, ObservedSource::Reading(reading) if reading.class == ReadingClass::Event);
+        if event {
             let at = lines
                 .iter()
                 .position(|line| line.place == (0, index))
@@ -2421,12 +2649,12 @@ fn arm(
         }
         let (test, weak) = value::resolve_test(&observer.observation.test, &run.slots)
             .map_err(|_| lost_place())?;
-        let (args, _) = value::resolve_args(&reading.args, &run.slots).map_err(|_| lost_place())?;
+        let level = Level::of(cx, &observer.observation.source)?;
+        let (args, _) = value::resolve_args(&level.args, &run.slots).map_err(|_| lost_place())?;
         let (kind, mode) = match observer.mode {
             ObserveMode::Never => (Kind::Never, Mode::WatchNever),
             _ => (Kind::Always, Mode::WatchAlways),
         };
-        let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
         let span = Span {
             start: run.now,
             end: Nanos(u64::MAX),
@@ -2435,14 +2663,15 @@ fn arm(
             step: observer.step.clone(),
             mode,
             cause: ReadCause::Watch,
-            role: reading.role.clone(),
-            reading: reading.reading.clone(),
-            field: reading.field.clone(),
+            line: level.line(cx, kind, span, run.now)?,
+            role: level.role,
+            reading: level.reading,
+            field: level.field,
             args,
             test,
             weak: operand_ground(weak, &run.slots, &observer.observation.test),
-            not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-            line: Line::new(kind, period, cadence(cx), span, run.now),
+            not_known: level.not_known,
+            handle: level.handle,
             slot: None,
             deferred: false,
             kept: None,
@@ -3077,13 +3306,16 @@ fn not_known_of(
 
 /// The polled lines that may be sampled, with their next instants, in line order: the test's
 /// watches, then the lines of the windows of the current node, then its `wait until`.
+///
+/// A watch of a session's state has no next instant of its own until the engine learns the state
+/// again: it is not among them.
 fn candidates(watches: &[Watcher], section: Option<&Section>) -> Vec<(Sampler, Nanos)> {
     let mut out: Vec<(Sampler, Nanos)> = watches
         .iter()
         .enumerate()
         .filter_map(|(index, watch)| {
             let next = watch.polled()?.line.next()?;
-            Some((Sampler::Watch(index), next))
+            (next.0 < u64::MAX).then_some((Sampler::Watch(index), next))
         })
         .collect();
     // The polled lines of every open slot (ADR 0067): a slot's lines are judged while the
@@ -3279,9 +3511,22 @@ fn serve(
             let polled = polled_mut(watches, section.as_deref_mut(), sampler)
                 .ok_or_else(lost_place)?
                 .clone();
-            if issue_sample(run, cx, &polled, out)? {
-                *sampling = Some((sampler, instant));
-                return Ok(true);
+            match issue_sample(run, cx, &polled, out)? {
+                Asked::Call => {
+                    *sampling = Some((sampler, instant));
+                    return Ok(true);
+                }
+                // The state of a session as the engine knows it now.
+                Asked::State(received, _) => {
+                    let at = TimeSpan {
+                        start: run.now,
+                        end: run.now,
+                    };
+                    let due = (sampler, instant);
+                    take_sample(run, cx, watches, section, ctx, due, &received, at, out)?;
+                    return Ok(true);
+                }
+                Asked::Refused => {}
             }
             // The guard refused the read: the line errs at that sample.
             let line =
@@ -3319,22 +3564,105 @@ fn issue_sample(
     cx: &Context,
     polled: &Polled,
     out: &mut Vec<Effect>,
-) -> Result<bool, EngineError> {
+) -> Result<Asked, EngineError> {
     let cause = match polled.cause {
         ReadCause::Line | ReadCause::Let => CallCause::Line,
         _ => CallCause::Window,
     };
-    read_call(
+    ask_level(
         run,
         cx,
         &polled.role,
         &polled.reading,
         &polled.args,
+        polled.handle,
         polled.cause,
         cause,
-        Some(polled.step.clone()),
+        polled.step.clone(),
         out,
     )
+}
+
+/// The answer to a polled line's sample asked for `due` (its line and its instant).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the sample, its line and the part it stands in; they are borrowed apart from one walk"
+)]
+fn take_sample(
+    run: &mut Run,
+    cx: &Context,
+    watches: &mut [Watcher],
+    mut section: Option<&mut Section>,
+    ctx: Option<Ctx>,
+    due: (Sampler, Nanos),
+    received: &Received,
+    at: TimeSpan,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let (sampler, instant) = due;
+    let polled = polled_mut(watches, section.as_deref_mut(), sampler).ok_or_else(lost_place)?;
+    let Polled {
+        line,
+        field,
+        not_known,
+        test,
+        weak,
+        ..
+    } = polled;
+    let against = Against {
+        field,
+        not_known,
+        test,
+        weak_operand: *weak,
+    };
+    let what = line.sample(instant, against, received, at);
+    sampled(
+        run,
+        cx,
+        watches,
+        section,
+        ctx,
+        sampler,
+        what,
+        instant,
+        Some(at),
+        out,
+    )
+}
+
+/// The engine learned the state of the session `slot` names: every line that reads it is sampled
+/// now, before the walk goes on.
+pub(crate) fn wake(walk: &mut Walk, slot: SlotId, now: Nanos) {
+    let wake = |watcher: &mut Watcher| {
+        if let Watcher::Polled(polled) = watcher
+            && polled.handle == Some(HandleOf { slot, state: true })
+        {
+            polled.line.wake(now);
+        }
+    };
+    walk.watches.iter_mut().for_each(wake);
+    let Some(section) = walk.section_mut() else {
+        return;
+    };
+    for frame in &mut section.frames {
+        match &mut frame.work {
+            Work::Windows(windows) => windows
+                .iter_mut()
+                .flat_map(|window| &mut window.lines)
+                .for_each(wake),
+            Work::Until(polled) if polled.handle == Some(HandleOf { slot, state: true }) => {
+                polled.line.wake(now);
+            }
+            _ => {}
+        }
+        if let Some(open) = frame.slot.as_deref_mut() {
+            for line in &mut open.lines {
+                if let SlotLine::Watcher(watcher) = line {
+                    wake(watcher);
+                }
+            }
+        }
+    }
 }
 
 /// A read through the guard: the call is given to the host (`true`), or the guard refused it
@@ -3360,6 +3688,7 @@ fn read_call(
         reading: reading.clone(),
         cause,
         args: args.to_vec(),
+        handle: None,
     };
     let ask = cx.ask(&run.opened, run.session.as_ref(), role)?;
     match guard::read(&ask, reading, args, call_cause, step) {
@@ -4805,6 +5134,8 @@ fn lets_of(node: &PlanNode, out: &mut Vec<SlotId>) {
         PlanNodeKind::Invoke(invoke) => windowed(&invoke.windows, out),
         PlanNodeKind::Window(window) => window_lets(window, out),
         PlanNodeKind::Start(start) => windowed(&start.windows, out),
+        PlanNodeKind::StartSession(start) => windowed(&start.windows, out),
+        PlanNodeKind::Update(update) => windowed(&update.windows, out),
         PlanNodeKind::Call(call) => {
             for inner in &call.nodes {
                 lets_of(inner, out);
@@ -4898,6 +5229,120 @@ fn judged_line(
     Ok(())
 }
 
+/// The action of a session's line.
+fn session_action(step: StepRef, line: SessionLine, slot: SlotId) -> ActionLine {
+    ActionLine {
+        site: ActionSite::Script(step),
+        role: line.role.clone(),
+        verb: line.session.clone(),
+        args: line.args.clone(),
+        release: line.release,
+        session: Some(Box::new((line, slot))),
+    }
+}
+
+/// A session's start or update before the guard.
+fn admit_session(
+    run: &Run,
+    cx: &Context,
+    line: &ActionLine,
+    step: &StepRef,
+) -> Result<Result<Admitted, Refusal>, EngineError> {
+    let (session, _) = line.session.as_deref().ok_or_else(lost_place)?;
+    let ask = cx.ask(&run.opened, run.session.as_ref(), &session.role)?;
+    let declared = ask
+        .kind
+        .resources
+        .session(&session.session)
+        .ok_or_else(|| mismatch(&session.role))?;
+    let update = session.op == ResourceOp::Update;
+    Ok(guard::admit_session(
+        &ask,
+        declared,
+        (session.serial, update),
+        &session.args,
+        step,
+        run.identified,
+    ))
+}
+
+/// Sends the stop of `live`, at the line `step` or as the engine's release (`at`: the scope's
+/// step): the action that waits for its answer.
+fn stop_session(
+    run: &mut Run,
+    cx: &Context,
+    live: live::LiveSession,
+    (step, at, release): (Option<StepRef>, StepRef, bool),
+    out: &mut Vec<Effect>,
+) -> Result<Box<Action>, EngineError> {
+    let slot = live.slot;
+    let line = SessionLine {
+        step,
+        op: ResourceOp::Stop,
+        role: live.role,
+        session: live.session,
+        serial: live.serial,
+        handle: live.handle,
+        args: Vec::new(),
+        release,
+    };
+    let ask = cx.ask(&run.opened, run.session.as_ref(), &line.role)?;
+    let declared = ask
+        .kind
+        .resources
+        .session(&line.session)
+        .ok_or_else(|| mismatch(&line.role))?;
+    let cleared = guard::session_stop(&ask, declared, line.serial, line.step.clone());
+    let action = session_action(at, line, slot);
+    let call = action.record_line(Vec::new(), run.now);
+    run.emit(cx, cleared, call, out)?;
+    Ok(Box::new(Action {
+        line: action,
+        state: Acting::Sent,
+    }))
+}
+
+/// An action the guard answered: once it is let through, the event lines of its windows are armed
+/// before it is sent (E1); a refusal is its line, and the node did not end `done`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the node, its place in the part, and the guard's answer"
+)]
+fn begin_action(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    (line, admitted): (ActionLine, Result<Admitted, Refusal>),
+    windows: &[PlanWindow],
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    match admitted {
+        Ok(admitted) => {
+            let action = Box::new(Action {
+                line,
+                state: Acting::Admitted(admitted),
+            });
+            let lines = event_lines(run, cx, windows, iters)?;
+            let frame = top(section)?;
+            if lines.is_empty() {
+                frame.work = Work::Acting(action);
+            } else {
+                frame.armed = Some(Box::new(Arming::new(lines)));
+                frame.work = Work::Arming(Then::Act(action));
+            }
+            Ok(())
+        }
+        Err(Refusal::Refused(error)) => {
+            refused_action(out, cx, run.now, &line, error);
+            not_done(run, cx, section, ctx, node, iters, out)
+        }
+        Err(Refusal::Undeclared) => Err(mismatch(&line.role)),
+    }
+}
+
 /// Begins the current node of the top frame.
 #[expect(
     clippy::too_many_arguments,
@@ -4937,37 +5382,111 @@ fn begin(
                 verb: invoke.verb.clone(),
                 args: args.clone(),
                 release: false,
+                session: None,
             };
-            match guard::admit(
+            let admitted = guard::admit(
                 &ask,
                 verb,
                 invoke.vendor.as_ref(),
                 &args,
                 Some(&step),
                 run.identified,
-            ) {
-                Ok(admitted) => {
-                    let action = Box::new(Action {
-                        line,
-                        state: Acting::Admitted(admitted),
-                    });
-                    // The event lines of its windows are armed before it is sent (E1), after
-                    // the guard took it on the declarations.
-                    let lines = event_lines(run, cx, &invoke.windows, iters)?;
-                    let frame = top(section)?;
-                    if lines.is_empty() {
-                        frame.work = Work::Acting(action);
-                    } else {
-                        frame.armed = Some(Box::new(Arming::new(lines)));
-                        frame.work = Work::Arming(Then::Act(action));
-                    }
-                }
-                Err(Refusal::Refused(error)) => {
-                    refused_action(out, cx, run.now, &line, error);
-                    not_done(run, cx, section, ctx, node, iters, out)?;
-                }
-                Err(Refusal::Undeclared) => return Err(mismatch(&invoke.role)),
+            );
+            begin_action(
+                run,
+                cx,
+                section,
+                ctx,
+                node,
+                iters,
+                (line, admitted),
+                &invoke.windows,
+                out,
+            )?;
+        }
+        PlanNodeKind::StartSession(start) => {
+            run.begin_handle(start.slot);
+            let args = match value::resolve_args(&start.args, &run.slots) {
+                Ok((args, _)) => args,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            if let Err(why) = times_of_windows(&start.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
             }
+            let line = SessionLine {
+                step: Some(step.clone()),
+                op: ResourceOp::Start,
+                role: start.role.clone(),
+                session: start.session.clone(),
+                serial: run.next_session()?,
+                handle: slot_name(cx, start.slot)?,
+                args,
+                release: false,
+            };
+            let line = session_action(step.clone(), line, start.slot);
+            let admitted = admit_session(run, cx, &line, &step)?;
+            begin_action(
+                run,
+                cx,
+                section,
+                ctx,
+                node,
+                iters,
+                (line, admitted),
+                &start.windows,
+                out,
+            )?;
+        }
+        PlanNodeKind::Update(update) => {
+            let Some(live) = run.handle_session(update.slot).cloned() else {
+                // The handle's start took none (H3).
+                resource(
+                    out,
+                    Resource {
+                        step: Some(step),
+                        op: ResourceOp::Update,
+                        handle: slot_name(cx, update.slot)?,
+                        reading: None,
+                        outcome: ResourceOutcome::NotStarted,
+                        release: false,
+                        path: None,
+                        items: None,
+                        detail: None,
+                        session: None,
+                    },
+                );
+                return not_done(run, cx, section, ctx, node, iters, out);
+            };
+            let args = match value::resolve_args(&update.args, &run.slots) {
+                Ok((args, _)) => args,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            if let Err(why) = times_of_windows(&update.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
+            let line = SessionLine {
+                step: Some(step.clone()),
+                op: ResourceOp::Update,
+                role: live.role,
+                session: live.session,
+                serial: live.serial,
+                handle: live.handle,
+                args,
+                release: false,
+            };
+            let line = session_action(step.clone(), line, update.slot);
+            let admitted = admit_session(run, cx, &line, &step)?;
+            begin_action(
+                run,
+                cx,
+                section,
+                ctx,
+                node,
+                iters,
+                (line, admitted),
+                &update.windows,
+                out,
+            )?;
         }
         PlanNodeKind::Wait { duration } => {
             let duration = match duration_now(duration, &run.slots) {
@@ -5051,27 +5570,49 @@ fn begin(
                     )?;
                     top(section)?.work = Work::Checking(Box::new((test, weak)));
                 }
-                ObservedSource::Reading(reading) => {
-                    let args = match value::resolve_args(&reading.args, &run.slots) {
+                source @ (ObservedSource::Reading(_) | ObservedSource::Handle(_)) => {
+                    let level = Level::of(cx, source)?;
+                    let args = match value::resolve_args(&level.args, &run.slots) {
                         Ok((args, _)) => args,
                         Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
                     };
-                    let issued = read_call(
+                    let asked = ask_level(
                         run,
                         cx,
-                        &reading.role,
-                        &reading.reading,
+                        &level.role,
+                        &level.reading,
                         &args,
+                        level.handle,
                         ReadCause::Line,
                         CallCause::Line,
-                        Some(step.clone()),
+                        step.clone(),
                         out,
                     )?;
-                    if issued {
-                        top(section)?.work = Work::Checking(Box::new((test, weak)));
-                    } else {
-                        verdict(out, cx, step, Mode::Expect, errored());
-                        judged_line(run, cx, section, ctx, Verdict::Error, out)?;
+                    match asked {
+                        Asked::Call => {
+                            top(section)?.work = Work::Checking(Box::new((test, weak)));
+                        }
+                        Asked::Refused => {
+                            verdict(out, cx, step, Mode::Expect, errored());
+                            judged_line(run, cx, section, ctx, Verdict::Error, out)?;
+                        }
+                        // The state of a session: judged at once, by what the engine knows.
+                        Asked::State(received, learned) => {
+                            let against = Against {
+                                field: &level.field,
+                                not_known: &level.not_known,
+                                test: &test,
+                                weak_operand: weak,
+                            };
+                            let at = TimeSpan {
+                                start: learned,
+                                end: learned,
+                            };
+                            let judged = judge::check(against, &received, at);
+                            let verdict_of = judged.verdict;
+                            verdict(out, cx, step, Mode::Expect, judged);
+                            judged_line(run, cx, section, ctx, verdict_of, out)?;
+                        }
                     }
                 }
                 ObservedSource::Slot(slot) => {
@@ -5163,14 +5704,11 @@ fn begin(
                 Ok(resolved) => resolved,
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
-            let ObservedSource::Reading(reading) = &observation.source else {
-                return Err(lost_place());
-            };
-            let args = match value::resolve_args(&reading.args, &run.slots) {
+            let level = Level::of(cx, &observation.source)?;
+            let args = match value::resolve_args(&level.args, &run.slots) {
                 Ok((args, _)) => args,
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
-            let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
             let span = Span {
                 start: run.now,
                 end: Nanos(run.now.0.saturating_add(timeout.0)),
@@ -5179,14 +5717,15 @@ fn begin(
                 step,
                 mode: Mode::WaitUntil,
                 cause: ReadCause::WaitUntil,
-                role: reading.role.clone(),
-                reading: reading.reading.clone(),
-                field: reading.field.clone(),
+                line: level.line(cx, Kind::Until, span, run.now)?,
+                role: level.role,
+                reading: level.reading,
+                field: level.field,
                 args,
                 test,
                 weak: operand_ground(weak, &run.slots, &observation.test),
-                not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-                line: Line::new(Kind::Until, period, cadence(cx), span, run.now),
+                not_known: level.not_known,
+                handle: level.handle,
                 slot: None,
                 deferred: false,
                 kept: None,
@@ -5216,27 +5755,37 @@ fn begin(
                 )?;
                 top(section)?.work = Work::Letting;
             }
-            ObservedSource::Reading(observed) => {
-                let args = match value::resolve_args(&observed.args, &run.slots) {
+            source @ (ObservedSource::Reading(_) | ObservedSource::Handle(_)) => {
+                let level = Level::of(cx, source)?;
+                let args = match value::resolve_args(&level.args, &run.slots) {
                     Ok((args, _)) => args,
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
                 };
-                let issued = read_call(
+                let asked = ask_level(
                     run,
                     cx,
-                    &observed.role,
-                    &observed.reading,
+                    &level.role,
+                    &level.reading,
                     &args,
+                    level.handle,
                     ReadCause::Let,
                     CallCause::Line,
-                    Some(step),
+                    step,
                     out,
                 )?;
-                if issued {
-                    top(section)?.work = Work::Letting;
-                } else {
-                    run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
-                    not_done(run, cx, section, ctx, node, iters, out)?;
+                match asked {
+                    Asked::Call => top(section)?.work = Work::Letting,
+                    Asked::Refused => {
+                        run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
+                        not_done(run, cx, section, ctx, node, iters, out)?;
+                    }
+                    Asked::State(received, learned) => {
+                        let at = TimeSpan {
+                            start: learned,
+                            end: learned,
+                        };
+                        let_answered(run, cx, section, ctx, node, iters, &received, at, out)?;
+                    }
                 }
             }
             ObservedSource::Slot(from) => {
@@ -5294,6 +5843,12 @@ fn begin(
                 frame.work = Work::Arming(Then::Start);
             }
         }
+        PlanNodeKind::Stop { slot } if run.handle_session(*slot).is_some() => {
+            let live = run.handle_session(*slot).cloned().ok_or_else(lost_place)?;
+            let at = (Some(step.clone()), step, false);
+            let action = stop_session(run, cx, live, at, out)?;
+            top(section)?.work = Work::Acting(action);
+        }
         PlanNodeKind::Stop { slot } => {
             let name = slot_name(cx, *slot)?;
             let (outcome, items) = match handle_state(handles, *slot) {
@@ -5316,13 +5871,17 @@ fn begin(
                     path: None,
                     items,
                     detail: None,
+                    session: None,
                 },
             );
             done(section);
         }
         PlanNodeKind::Attach { slot } => {
             let name = slot_name(cx, *slot)?;
+            let session = run.handle_session(*slot).map(|live| live.serial);
             let (outcome, path, items) = match handle_state(handles, *slot) {
+                // What a session saved is attached with it.
+                _ if session.is_some() => (ResourceOutcome::Done, None, None),
                 Some(HandleState::Started(_, items) | HandleState::Stopped(items)) => (
                     ResourceOutcome::Done,
                     Some(format!("attachments/{}.jsonl", name.as_str())),
@@ -5342,6 +5901,7 @@ fn begin(
                     path,
                     items,
                     detail: None,
+                    session,
                 },
             );
             done(section);
@@ -5493,6 +6053,8 @@ struct Resource {
     path: Option<String>,
     items: Option<u64>,
     detail: Option<Detail>,
+    /// The session an `attach` names.
+    session: Option<SessionSerial>,
 }
 
 fn resource(out: &mut Vec<Effect>, line: Resource) {
@@ -5508,7 +6070,12 @@ fn resource(out: &mut Vec<Effect>, line: Resource) {
             path: line.path,
             items: line.items,
             detail: line.detail,
-            session: None,
+            session: line.session.map(|serial| {
+                Box::new(SessionPart {
+                    session_id: Some(serial.as_text()),
+                    ..SessionPart::default()
+                })
+            }),
         }),
     );
 }
@@ -5553,6 +6120,7 @@ fn started(
             path: None,
             items: None,
             detail: detail.filter(|_| !done_now),
+            session: None,
         },
     );
     if done_now {
@@ -5720,16 +6288,14 @@ fn open_windows(
             let step = rewrite(step, iters);
             // A window line over a `$name` or a `call` does not fit (FR judgment D-4: the
             // planner refuses it as `source-not-sampled`, `Engine::new` as unexpected).
-            let ObservedSource::Reading(reading) = source else {
-                return Err(lost_place());
-            };
+            let level = Level::of(cx, source)?;
             let resolved = match test {
                 Some(test) => value::resolve_test(test, &run.slots)
                     .map(|(resolved, weak)| (resolved, operand_ground(weak, &run.slots, test))),
                 None => Ok((Test::Occurs, None)),
             }
             .and_then(|(test, weak)| {
-                let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
+                let (args, _) = value::resolve_args(&level.args, &run.slots)?;
                 Ok((test, weak, args))
             });
             let (test, weak, args) = match resolved {
@@ -5749,19 +6315,19 @@ fn open_windows(
                     continue;
                 }
             };
-            let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
             lines.push(Watcher::Polled(Box::new(Polled {
                 step,
                 mode,
                 cause: ReadCause::Window,
-                role: reading.role.clone(),
-                reading: reading.reading.clone(),
-                field: reading.field.clone(),
+                line: level.line(cx, kind, span, first)?.with_notes(notes),
+                role: level.role,
+                reading: level.reading,
+                field: level.field,
                 args,
                 test,
                 weak,
-                not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-                line: Line::new(kind, period, cadence(cx), span, first).with_notes(notes),
+                not_known: level.not_known,
+                handle: level.handle,
                 slot,
                 deferred: false,
                 kept: None,
@@ -5833,6 +6399,7 @@ fn action_step(
                         reading: awaiting.reading().clone(),
                         cause: action.line.read_cause(ReadCause::Precondition),
                         args: Vec::new(),
+                        handle: None,
                     };
                     run.emit(cx, cleared, line, out)?;
                     action.state = Acting::Preconditioning(awaiting);
@@ -5845,6 +6412,7 @@ fn action_step(
                         reading: reading.clone(),
                         cause: action.line.read_cause(ReadCause::Precondition),
                         args: Vec::new(),
+                        handle: None,
                     };
                     record(out, line.refused(error, cx.clock()));
                     refused_action(out, cx, run.now, &action.line, Awaiting::refused(reading));
@@ -5858,7 +6426,16 @@ fn action_step(
                     identify(run, cx, action, out)
                 }
                 Next::Send(cleared, below_min) => {
-                    take_holding(run, cx, &action.line, owner)?;
+                    match action.line.session.as_deref() {
+                        // Its safe plan is stored first ([`Run::emit`]).
+                        Some((line, slot)) if line.op == ResourceOp::Start => {
+                            if !run.start_session(cx, line, *slot, owner, out)? {
+                                return Ok(Progress::Refused);
+                            }
+                        }
+                        Some(_) => {}
+                        None => take_holding(run, cx, &action.line, owner)?,
+                    }
                     let line = action.line.record_line(below_min, run.now);
                     run.emit(cx, cleared, line, out)?;
                     action.state = Acting::Sent;
@@ -6191,38 +6768,12 @@ pub(crate) fn answered(
     } = walk;
     if let Some((sampler, instant)) = sampling.take() {
         let current = section_of(place, *file, cx);
-        let (mut section, ctx) = match current {
+        let (section, ctx) = match current {
             Some((section, ctx)) => (Some(section), Some(ctx)),
             None => (None, None),
         };
-        let polled = polled_mut(watches, section.as_deref_mut(), sampler).ok_or_else(lost_place)?;
-        let Polled {
-            line,
-            field,
-            not_known,
-            test,
-            weak,
-            ..
-        } = polled;
-        let against = Against {
-            field,
-            not_known,
-            test,
-            weak_operand: *weak,
-        };
-        let what = line.sample(instant, against, received, at);
-        return sampled(
-            run,
-            cx,
-            watches,
-            section,
-            ctx,
-            sampler,
-            what,
-            instant,
-            Some(at),
-            out,
-        );
+        let due = (sampler, instant);
+        return take_sample(run, cx, watches, section, ctx, due, received, at, out);
     }
     let releasing = match place {
         FileAt::Release(releasing, _) | FileAt::SuiteRelease(releasing, _) => Some(releasing),
@@ -6268,6 +6819,8 @@ pub(crate) fn answered(
             Replied::Sent => {
                 let windows = match &node.kind {
                     PlanNodeKind::Invoke(invoke) => invoke.windows.as_slice(),
+                    PlanNodeKind::StartSession(start) => start.windows.as_slice(),
+                    PlanNodeKind::Update(update) => update.windows.as_slice(),
                     _ => &[],
                 };
                 match received.reply.values() {
@@ -6285,13 +6838,10 @@ pub(crate) fn answered(
             let PlanNodeKind::Check(observation) = &node.kind else {
                 return Err(lost_place());
             };
-            let ObservedSource::Reading(reading) = &observation.source else {
-                return Err(lost_place());
-            };
-            let not_known = not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
+            let level = Level::of(cx, &observation.source)?;
             let against = Against {
-                field: &reading.field,
-                not_known: &not_known,
+                field: &level.field,
+                not_known: &level.not_known,
                 test: &test,
                 weak_operand: weak,
             };
@@ -6300,65 +6850,78 @@ pub(crate) fn answered(
             verdict(out, cx, rewrite(&node.step, &iters), Mode::Expect, judged);
             judged_line(run, cx, section, ctx, verdict_of, out)?;
         }
-        Work::Letting => {
-            let PlanNodeKind::Let {
-                slot,
-                reading: ObservedSource::Reading(reading),
-            } = &node.kind
-            else {
-                return Err(lost_place());
-            };
-            match judge::field(&received.reply, &reading.field) {
-                Some(seen) => {
-                    let not_known =
-                        not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
-                    record(
-                        out,
-                        EventBody::Let(LetEvent {
-                            step: rewrite(&node.step, &iters),
-                            name: slot_name(cx, *slot)?,
-                            source: LetSource::Reading {
-                                role: reading.role.clone(),
-                                reading: reading.reading.clone(),
-                            },
-                            value: seen.value.clone().into(),
-                            origin: Some(seen.origin),
-                            computed_from: None,
-                            evidence: Some(judge::interval(at)),
-                            clock: Some(cx.clock()),
-                        }),
-                    );
-                    run.slots.set(
-                        *slot,
-                        Slot::Filled(Filled {
-                            value: seen.value.clone(),
-                            origin: Some(seen.origin),
-                            not_known: judge::not_known(&seen.value, &not_known),
-                            inputs: None,
-                            lost: received.lost,
-                        }),
-                    );
-                    done(section);
-                }
-                None if received.missing().is_some() => {
-                    // An aggregate without a value for the field: the line is inconclusive, as
-                    // a `let` in a window that got no value (X2).
-                    run.slots.set(*slot, Slot::Missing(Unfilled::Failed));
-                    let judged = judge::no_value(received, at);
-                    let verdict_of = judged.verdict;
-                    verdict(out, cx, rewrite(&node.step, &iters), Mode::Let, judged);
-                    judged_line(run, cx, section, ctx, verdict_of, out)?;
-                }
-                None => {
-                    // A read that did not give its value errs (X1, design 6.6).
-                    run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
-                    not_done(run, cx, section, ctx, node, &iters, out)?;
-                }
-            }
-        }
+        Work::Letting => let_answered(run, cx, section, ctx, node, &iters, received, at, out)?,
         other => {
             top(section)?.work = other;
             return Err(lost_place());
+        }
+    }
+    Ok(())
+}
+
+/// What the read of a `let` outside a window gave: its value, or why its name holds none.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the `let` node, its place in the part, and the answer to its read"
+)]
+fn let_answered(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    received: &Received,
+    at: TimeSpan,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let PlanNodeKind::Let { slot, reading } = &node.kind else {
+        return Err(lost_place());
+    };
+    let level = Level::of(cx, reading)?;
+    match judge::field(&received.reply, &level.field) {
+        Some(seen) => {
+            record(
+                out,
+                EventBody::Let(LetEvent {
+                    step: rewrite(&node.step, iters),
+                    name: slot_name(cx, *slot)?,
+                    source: LetSource::Reading {
+                        role: level.role,
+                        reading: level.reading,
+                    },
+                    value: seen.value.clone().into(),
+                    origin: Some(seen.origin),
+                    computed_from: None,
+                    evidence: Some(judge::interval(at)),
+                    clock: Some(cx.clock()),
+                }),
+            );
+            run.slots.set(
+                *slot,
+                Slot::Filled(Filled {
+                    value: seen.value.clone(),
+                    origin: Some(seen.origin),
+                    not_known: judge::not_known(&seen.value, &level.not_known),
+                    inputs: None,
+                    lost: received.lost,
+                }),
+            );
+            done(section);
+        }
+        None if received.missing().is_some() => {
+            // An aggregate without a value for the field: the line is inconclusive, as a `let`
+            // in a window that got no value (X2).
+            run.slots.set(*slot, Slot::Missing(Unfilled::Failed));
+            let judged = judge::no_value(received, at);
+            let verdict_of = judged.verdict;
+            verdict(out, cx, rewrite(&node.step, iters), Mode::Let, judged);
+            judged_line(run, cx, section, ctx, verdict_of, out)?;
+        }
+        None => {
+            // A read that did not give its value errs (X1, design 6.6).
+            run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
+            not_done(run, cx, section, ctx, node, iters, out)?;
         }
     }
     Ok(())
@@ -6787,6 +7350,7 @@ fn release_step(
                 verb: verb.clone(),
                 args: Vec::new(),
                 release: true,
+                session: None,
             };
             match guard::admit(
                 &ask,
@@ -6805,6 +7369,14 @@ fn release_step(
                 Err(Refusal::Refused(error)) => refused_action(out, cx, run.now, &line, error),
                 Err(Refusal::Undeclared) => return Err(mismatch(&role)),
             }
+        }
+        // A session is stopped, one that ended by itself too. One whose stop does not end `done`
+        // stays held: the end safing stops it.
+        Holding::Session(serial) => {
+            let live = run.session_of(serial).cloned().ok_or_else(lost_place)?;
+            let step = (releasing.owner == Owner::Suite).then(|| releasing.step.clone());
+            let at = (step, releasing.step.clone(), true);
+            releasing.action = Some(stop_session(run, cx, live, at, out)?);
         }
         Holding::Handle(slot) => {
             run.held.remove(index);
@@ -6828,6 +7400,7 @@ fn release_step(
                         path: None,
                         items: Some(items),
                         detail: None,
+                        session: None,
                     },
                 );
             }
@@ -6915,7 +7488,9 @@ pub(crate) fn command_ended(
             | CallReply::AdapterRejected { detail }
             | CallReply::NotSent { detail }
             | CallReply::Failed { detail } => detail.clone(),
-            CallReply::Done { .. } | CallReply::Aggregate { .. } => return Err(lost_place()),
+            CallReply::Done { .. } | CallReply::Aggregate { .. } | CallReply::Session { .. } => {
+                return Err(lost_place());
+            }
         };
         record(
             out,

@@ -18,14 +18,14 @@ use hbs_record::{EventBody, Flow, Mode, ReadCause, VerdictNote};
 use hbs_schema::{InconclusiveReason, Name, Nanos, NotEvaluatedReason, StepRef, TimeSpan, Verdict};
 
 use super::{
-    Arming, Ctx, Frame, Iter, Polled, Section, Shape, Stop, Then, Watcher, Work, after_child,
-    arming_step, block, cadence, candidates, event_line, iters, leave, lost_place, mismatch,
-    not_evaluated, not_known_of, note_stop, operand_ground, outcome_lines, read_call, record,
+    Arming, Asked, Ctx, Frame, Iter, Level, Polled, Section, Shape, Stop, Then, Watcher, Work, after_child,
+    arming_step, ask_level, block, candidates, event_line, iters, leave, lost_place, mismatch,
+    not_evaluated, note_stop, operand_ground, outcome_lines, record,
     rewrite, stop_now, stop_of, top, verdict, wait_for, watermark_of,
 };
 use crate::call::CallCause;
 use crate::engine::EngineError;
-use crate::judge::{self, Against, Ground, Judgement, Kind, Line, Span};
+use crate::judge::{self, Against, Ground, Judgement, Kind, Span};
 use crate::port::Effect;
 use crate::resources::Received;
 use crate::run::{Context, Run};
@@ -674,16 +674,14 @@ fn polled(
     slot: Option<SlotId>,
     (span, first): (Span, Nanos),
 ) -> Result<SlotLine, EngineError> {
-    let ObservedSource::Reading(reading) = source else {
-        return Err(lost_place());
-    };
+    let level = Level::of(cx, source)?;
     let resolved = kind.and_then(|kind| {
         let (test, weak) = match test {
             Some(test) => value::resolve_test(test, &run.slots)
                 .map(|(resolved, weak)| (resolved, operand_ground(weak, &run.slots, test)))?,
             None => (Test::Occurs, None),
         };
-        let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
+        let (args, _) = value::resolve_args(&level.args, &run.slots)?;
         Ok((kind, test, weak, args))
     });
     let (kind, test, weak, args) = match resolved {
@@ -695,19 +693,19 @@ fn polled(
             return Ok(settled(vec![(step, mode)], why, slot.is_some()));
         }
     };
-    let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
     Ok(SlotLine::Watcher(Watcher::Polled(Box::new(Polled {
         step,
         mode,
         cause: ReadCause::Window,
-        role: reading.role.clone(),
-        reading: reading.reading.clone(),
-        field: reading.field.clone(),
+        line: level.line(cx, kind, span, first)?,
+        role: level.role,
+        reading: level.reading,
+        field: level.field,
         args,
         test,
         weak,
-        not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
-        line: Line::new(kind, period, cadence(cx), span, first),
+        not_known: level.not_known,
+        handle: level.handle,
         slot,
         deferred: true,
         kept: None,
@@ -931,12 +929,10 @@ fn read_next(
             return Ok(false);
         };
         let observation = &read.planned.observation;
-        let ObservedSource::Reading(reading) = &observation.source else {
-            return Err(lost_place());
-        };
+        let level = Level::of(cx, &observation.source)?;
         let resolved =
             value::resolve_test(&observation.test, &run.slots).and_then(|(test, weak)| {
-                let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
+                let (args, _) = value::resolve_args(&level.args, &run.slots)?;
                 Ok((
                     test,
                     operand_ground(weak, &run.slots, &observation.test),
@@ -947,27 +943,34 @@ fn read_next(
             Err(Unfilled::Failed) => Judgement::not_evaluated(NotEvaluatedReason::EarlierFailure),
             Err(Unfilled::Errored) => Judgement::bare_error(),
             Ok((test, weak, args)) => {
-                let issued = read_call(
+                let asked = ask_level(
                     run,
                     cx,
-                    &reading.role,
-                    &reading.reading,
+                    &level.role,
+                    &level.reading,
                     &args,
+                    level.handle,
                     ReadCause::Line,
                     CallCause::Line,
-                    Some(read.step.clone()),
+                    read.step.clone(),
                     out,
                 )?;
-                if issued {
-                    let not_known =
-                        not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
+                if !matches!(asked, Asked::Refused) {
                     top(section)?.work = Work::EndReading(Box::new(EndReading {
                         index,
-                        field: reading.field.clone(),
-                        not_known,
+                        field: level.field,
+                        not_known: level.not_known,
                         test,
                         weak,
                     }));
+                    if let Asked::State(received, _) = asked {
+                        // A session's state: what the engine knows at the slot's end.
+                        let at = TimeSpan {
+                            start: run.now,
+                            end: run.now,
+                        };
+                        end_read_answered(section, &received, at)?;
+                    }
                     return Ok(true);
                 }
                 // The guard refused the read: its `read` line says why, and the line errs.

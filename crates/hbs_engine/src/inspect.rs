@@ -364,7 +364,7 @@ pub(crate) fn inspect(
     let held = run
         .held
         .iter()
-        .map(|held| held.inspected(cx))
+        .map(|held| held.inspected(run, cx))
         .collect::<Result<Vec<_>, _>>()?;
     let targets = run
         .opened

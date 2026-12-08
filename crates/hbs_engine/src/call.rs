@@ -2,6 +2,8 @@
 
 use hbs_schema::{EffectClass, Name, StepRef, Value};
 
+use crate::resources::SessionSerial;
+
 /// The identity of one call inside one run.
 ///
 /// The first call of a run is `CallSerial(1)`; every later call takes the next number. A call
@@ -25,6 +27,25 @@ pub enum CallKind {
     /// A level reading of the role's type. It travels as a call whose member is the reading's
     /// name.
     Reading,
+    /// A session's calls (bundle E, ADR 0061): the start of the declared session the call's member
+    /// names, under the name the engine gives it, and the calls of a session started before.
+    SessionStart(SessionSerial),
+    SessionUpdate(SessionSerial),
+    SessionRead(SessionSerial),
+    SessionStop(SessionSerial),
+}
+
+impl CallKind {
+    /// The session of a session's call.
+    pub fn session(self) -> Option<SessionSerial> {
+        match self {
+            CallKind::SessionStart(session)
+            | CallKind::SessionUpdate(session)
+            | CallKind::SessionRead(session)
+            | CallKind::SessionStop(session) => Some(session),
+            CallKind::Verb | CallKind::Reading => None,
+        }
+    }
 }
 
 /// Why the engine makes a call. It names the reason, not a permission.
@@ -52,14 +73,16 @@ pub enum CallCause {
 pub struct CallParts {
     pub serial: CallSerial,
     pub role: Name,
-    /// The verb or the reading.
+    /// The verb, the reading or the declared session.
     pub member: Name,
     pub kind: CallKind,
-    /// The arguments in the order the line wrote them. Empty for a reading.
+    /// The arguments in the order the line wrote them. Empty for a reading of a session.
     pub args: Vec<(Name, Value)>,
-    /// The verb's effect class as the type declares it. `Observe` for a reading.
+    /// The verb's effect class as the type declares it, a session's start's and update's the
+    /// session's. `Observe` for a reading; `DeEnergize` for a session's stop.
     pub effect: EffectClass,
     pub cause: CallCause,
-    /// The step of the line that asked for the call. `None` for [`CallCause::SafeConfirm`].
+    /// The step of the line that asked for the call. `None` for [`CallCause::SafeConfirm`] and for
+    /// the engine's own stop of a session.
     pub step: Option<StepRef>,
 }

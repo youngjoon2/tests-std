@@ -768,8 +768,8 @@ impl PlanKind {
                 "표 파일이 선언한 열과 맞지 않는다(머리 행, 칸, 행 수)",
             ),
             PlanKind::NotInThisStage => Phrase::new(
-                "Unavailable (not in this stage): the engine does not run sessions or secrets yet. The plan starts on no target.",
-                "쓸 수 없음(이 단계에 없음): 엔진이 세션과 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다",
+                "Unavailable (not in this stage): the engine does not run secrets, table arguments or sessions that leave artifacts yet. The plan starts on no target.",
+                "쓸 수 없음(이 단계에 없음): 엔진이 비밀, 표 인자, 아티팩트를 남기는 세션을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다",
             ),
         }
     }

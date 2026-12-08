@@ -887,6 +887,7 @@ fn a_release_the_confirm_read_does_not_read_ends_commanded() {
     });
     drive.safe = Box::new(|role, now| {
         Some(Input::SafeResult {
+            sessions: Vec::new(),
             role: role.clone(),
             outcome: ExchangeOutcome::Done,
             channels: vec![SafeChannelResult {

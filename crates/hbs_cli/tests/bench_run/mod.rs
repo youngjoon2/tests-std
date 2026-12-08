@@ -782,6 +782,7 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
                         target: name("stop"),
                         delay_ms: 0,
                         grace_ms: 0,
+                        session_id: None,
                     },
                 )],
             },

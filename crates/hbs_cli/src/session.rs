@@ -18,17 +18,17 @@ use std::sync::Arc;
 use hbs_bench::DutProfile;
 use hbs_catalog::{Reading, Registry};
 use hbs_engine::{
-    CallKind, Effect, Engine, EngineError, ExchangeOutcome, Input, OpenedRole, Outstanding,
+    CallKind, CallParts, CallReply, Effect, Engine, EngineError, ExchangeOutcome, Input, OpenedRole, Outstanding,
     RunConfig, RunEnd, RunTarget, UnknownCause, roles_to_open,
 };
 use hbs_plan::{PlanRole, RunnablePlan};
-use hbs_record::{EventBody, FaultEvent, FaultKind};
+use hbs_record::{EventBody, FaultEvent, FaultKind, SafePlanLine};
 use hbs_rpc::{Message, Reaped};
 use hbs_run_store::{RunStore, StoreError};
 use hbs_schema::{ClockName, Detail, Name, Nanos, TimeSpan};
 
 use crate::error::CliError;
-use crate::intake::Taken;
+use crate::intake::{Received, SessionTaken, Taken, received};
 use crate::limits::{CALL_DEADLINE_MS, HostLimits};
 use crate::link::{Answer, Ended, Exchange, Link, Next};
 use crate::packs::command::host::{Bound, Host as Commands, PROCESS_LIMIT, Woke};
@@ -39,6 +39,10 @@ use crate::why::Why;
 /// The detail of a subscription refused before it was sent because the connection holds
 /// `STREAM_BUDGET` subscriptions (B8, `hbs_cli.md` 21.6, `hbs_record.md` 5.4).
 const STREAM_BUDGET_WORD: &str = "stream_budget";
+
+/// The detail of a session's start that was not sent because `SESSION_EVENT_BUDGET` sessions of
+/// the connection may still send their event (SE5 of `hbs_link.md`, `hbs_record.md` 5.4).
+const SESSION_BUDGET_WORD: &str = "session_budget";
 
 /// What a session is run with.
 pub(crate) struct Launch<'a> {
@@ -250,6 +254,8 @@ impl Host<'_, '_> {
         loop {
             match link.next(&mut exchange, self.err) {
                 Next::Answer(answer) => return answer,
+                // A session's event goes to no engine either, and it has no credit.
+                Next::Stream(message) if received(&message) == Received::SessionEvent => {}
                 Next::Stream(message) => match link.streams.passed(&message) {
                     Ok(subscription) => {
                         if let Err(why) = link.credit(&subscription) {
@@ -461,7 +467,10 @@ impl Host<'_, '_> {
                 let (_, started) = link.safe(role);
                 let answer = self.settled(&mut link, started, Phase::Aborting);
                 match self.replied(answer) {
-                    Some(message) => self.safed(role, device, &message),
+                    Some(message) => {
+                        let plans = link.plans(role);
+                        self.safed(role, device, &message, &plans)
+                    }
                     None => {
                         going = false;
                         false
@@ -488,14 +497,21 @@ impl Host<'_, '_> {
     /// with the messages of `crate::text` for this safing: an error reply by its kind and
     /// `detail`, a reply not understood, and a done reply that does not say the channel was
     /// commanded, by the text received. It is not recorded.
-    fn safed(&mut self, role: &Name, device: &Opened, message: &Message) -> bool {
+    fn safed(
+        &mut self,
+        role: &Name,
+        device: &Opened,
+        message: &Message,
+        plans: &[Vec<SafePlanLine>],
+    ) -> bool {
         let role = role.as_str();
-        let (outcome, channels) = reply::safe_done(message, &device.endpoint, &device.channel);
+        let opened = [(device.endpoint.as_str(), device.channel.as_str())];
+        let (outcome, channels, _) = reply::safe_planned(message, &opened, plans);
         match outcome {
             ExchangeOutcome::Done => {
-                let commanded = channels
-                    .iter()
-                    .any(|entry| entry.channel == device.channel && entry.commanded == Some(true));
+                // Every action of the plan on the channel was commanded.
+                let commanded = !channels.is_empty()
+                    && channels.iter().all(|entry| entry.commanded == Some(true));
                 if !commanded {
                     say(
                         self.err,
@@ -910,7 +926,7 @@ enum Halt {
     Lost(Why, Option<String>),
     /// The record, an attachment or the engine failed: the run stops, the subscription still
     /// owed its credit.
-    Stop(Box<Failure>, String),
+    Stop(Box<Failure>, Option<String>),
 }
 
 /// An exchange a received message left outstanding when it lost the port (`hbs_cli.md` 21.9
@@ -1157,7 +1173,7 @@ impl Drive<'_, '_, '_> {
                             Err(Halt::Stop(failure, sub)) => {
                                 return Err(Stop(Box::new(Stopped {
                                     failure: *failure,
-                                    credit: Some(sub),
+                                    credit: sub,
                                     pending: None,
                                 })));
                             }
@@ -1386,13 +1402,32 @@ impl Drive<'_, '_, '_> {
         self.wake = None;
         let written = Outstanding::Written(UnknownCause::ReplyLost);
         Ok(Driven::Input(match effect {
+            // SE5: no more sessions than the connection has places for their events.
+            Effect::Call { call, .. }
+                if matches!(call.parts().kind, CallKind::SessionStart(_))
+                    && self.link.sessions.full() =>
+            {
+                Input::Reply {
+                    serial: Link::discard(call).serial,
+                    reply: CallReply::NotSent {
+                        detail: Detail {
+                            kind: SESSION_BUDGET_WORD.to_owned(),
+                            text: None,
+                        },
+                    },
+                    at: self.at(),
+                }
+            }
             Effect::Call { call, deadline_ms } => {
                 let (parts, started) = self.link.invoke(call, deadline_ms);
                 let registry = self.registry;
                 let declared = match parts.kind {
                     CallKind::Reading => called(self.roles, registry, &parts.role, &parts.member),
-                    CallKind::Verb => None,
+                    _ => None,
                 };
+                if parts.kind.session().is_some() {
+                    return self.session_call(&parts, started);
+                }
                 match self.wait(started, &mut Under::Other)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
@@ -1421,12 +1456,16 @@ impl Drive<'_, '_, '_> {
                 match self.wait(started, &mut Under::Other)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
-                        self.host
-                            .answered(answer, self.now, |_, message| Input::SafePlanResult {
-                                outcome: reply::stored(&message, revision),
+                        let link = &mut *self.link;
+                        self.host.answered(answer, self.now, |_, message| {
+                            let outcome = reply::stored(&message, revision);
+                            link.plan_answered(&role, revision, &outcome);
+                            Input::SafePlanResult {
+                                outcome,
                                 role,
                                 revision,
-                            })
+                            }
+                        })
                     }
                     Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
@@ -1436,20 +1475,23 @@ impl Drive<'_, '_, '_> {
                 match self.wait(started, &mut Under::Other)? {
                     Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
+                        let plans = self.link.plans(&role);
                         if self.record_failure.is_some()
                             && let Answer::Reply(message) = &answer
-                            && self.host.safed(&role, &device, message)
+                            && self.host.safed(&role, &device, message, &plans)
                         {
                             self.unconfirmed.retain(|unknown| *unknown != role);
                         }
                         let at = self.at();
                         self.host.answered(answer, self.now, |_, message| {
-                            let (outcome, channels) =
-                                reply::safe_done(&message, &device.endpoint, &device.channel);
+                            let opened = [(device.endpoint.as_str(), device.channel.as_str())];
+                            let (outcome, channels, sessions) =
+                                reply::safe_planned(&message, &opened, &plans);
                             Input::SafeResult {
                                 role,
                                 outcome,
                                 channels,
+                                sessions,
                                 at,
                             }
                         })
@@ -1547,6 +1589,42 @@ impl Drive<'_, '_, '_> {
             },
             other => unreachable!("an effect this host does not know: {other:?}"),
         }))
+    }
+
+    /// A session's call, sent as `parts` says: its answer.
+    fn session_call(
+        &mut self,
+        parts: &CallParts,
+        started: Result<Exchange, Answer>,
+    ) -> Result<Driven, Stop> {
+        let registry = self.registry;
+        let declared = self
+            .roles
+            .iter()
+            .find(|role| role.role == parts.role)
+            .and_then(|role| registry.type_by_id(&role.type_id))
+            .and_then(|kind| crate::link_schema::session(kind, &parts.member));
+        Ok(match self.wait(started, &mut Under::Other)? {
+            Waited::Interrupted(effect) => Driven::Effect(effect),
+            Waited::Answer(answer) => {
+                let at = self.at();
+                let link = &mut *self.link;
+                Driven::Input(self.host.answered(answer, self.now, |_, message| {
+                    let reply =
+                        reply::session(&message, parts.kind, declared.as_ref(), registry.units());
+                    link.session_answered(parts.kind, &reply);
+                    Input::Reply {
+                        serial: parts.serial,
+                        reply,
+                        at,
+                    }
+                }))
+            }
+            Waited::Lost { why, left } => {
+                let written = Outstanding::Written(UnknownCause::ReplyLost);
+                Driven::Input(self.lost(&why, left, written))
+            }
+        })
     }
 
     /// The answer of the outstanding exchange `started`, the stream messages that come before
@@ -1682,7 +1760,7 @@ impl Drive<'_, '_, '_> {
                     Err(Halt::Stop(failure, subscription)) => {
                         return Err(Stop(Box::new(Stopped {
                             failure: *failure,
-                            credit: Some(subscription),
+                            credit: subscription,
                             pending: Some(exchange),
                         })));
                     }
@@ -1713,6 +1791,7 @@ impl Drive<'_, '_, '_> {
             }
         }
         let from = self.now;
+        let subscribed = !self.link.streams.is_empty() || !self.link.sessions.is_empty();
         let started = self.link.advance(to.0);
         let mut under = Under::Advance { streams: 0, to };
         let input = match self.wait(started, &mut under)? {
@@ -1725,7 +1804,7 @@ impl Drive<'_, '_, '_> {
                     from,
                     to,
                     now: self.now,
-                    subscribed: !self.link.streams.is_empty(),
+                    subscribed,
                     streams,
                 };
                 let now = self.now;
@@ -1850,7 +1929,7 @@ impl Drive<'_, '_, '_> {
                     Err(Halt::Stop(failure, sub)) => {
                         return Err(Stop(Box::new(Stopped {
                             failure: *failure,
-                            credit: Some(sub),
+                            credit: sub,
                             pending: None,
                         })));
                     }
@@ -1887,6 +1966,9 @@ impl Drive<'_, '_, '_> {
     /// handed to no engine and its credit owed (S2-C decisions 40 item 4 and 51 C8, `hbs_cli.md`
     /// 21.9 item 4).
     fn stream(&mut self, message: &Message, under: &mut Under) -> Result<(), Halt> {
+        if received(message) == Received::SessionEvent {
+            return self.session_event(message, under);
+        }
         let (subscription, stream, batch, instant, raw) =
             match self
                 .link
@@ -1914,7 +1996,10 @@ impl Drive<'_, '_, '_> {
         let effects = match self.engine.handle(Input::Stream { stream, batch, at }) {
             Ok(effects) => effects,
             Err(error) => {
-                return Err(Halt::Stop(Box::new(Failure::engine(error)), subscription));
+                return Err(Halt::Stop(
+                    Box::new(Failure::engine(error)),
+                    Some(subscription),
+                ));
             }
         };
         if matches!(under, Under::Advance { .. }) {
@@ -1928,7 +2013,7 @@ impl Drive<'_, '_, '_> {
             Ok(Some(other)) => {
                 unreachable!("a stream message gives records and captures only: {other:?}")
             }
-            Err(failure) => return Err(Halt::Stop(Box::new(failure), subscription)),
+            Err(failure) => return Err(Halt::Stop(Box::new(failure), Some(subscription))),
         }
         if let Under::Advance { streams, .. } = under {
             *streams += 1;
@@ -1937,6 +2022,54 @@ impl Drive<'_, '_, '_> {
         match self.link.credit(&subscription) {
             Ok(()) => Ok(()),
             Err(why) => Err(Halt::Lost(why, Some(subscription))),
+        }
+    }
+
+    /// Serves one `device.session_event` (SE3, SE4 of `hbs_link.md`; V7): the engine learns how the
+    /// session ended, at the instant the event carries under a `sim.advance`. One that is no waiting
+    /// session's, or carries no instant of the run clock within the advance, loses the port.
+    fn session_event(&mut self, message: &Message, under: &mut Under) -> Result<(), Halt> {
+        let (session, state, fault, instant, raw) =
+            match self.link.sessions.take(message, self.clock) {
+                SessionTaken::Event {
+                    session,
+                    state,
+                    fault,
+                    instant,
+                    raw,
+                } => (session, state, fault, instant, raw),
+                SessionTaken::Lost(why) => return Err(Halt::Lost(why, None)),
+            };
+        let at = match under {
+            Under::Other | Under::Idle => self.now,
+            Under::Advance { to, .. } => match instant {
+                Some(instant) if instant >= self.now && instant <= *to => instant,
+                Some(_) | None => return Err(Halt::Lost(Why::NotUnderstood(raw), None)),
+            },
+        };
+        let input = Input::SessionEvent {
+            session,
+            state,
+            fault,
+            at,
+        };
+        let halted = |failure| Halt::Stop(Box::new(failure), None);
+        let effects = self
+            .engine
+            .handle(input)
+            .map_err(|error| halted(Failure::engine(error)))?;
+        if let Under::Advance { streams, .. } = under {
+            *streams += 1;
+            self.now = at;
+        }
+        match self.perform(effects) {
+            Ok(None) => Ok(()),
+            Ok(Some(other)) if self.record_failure.is_some() => {
+                self.interrupted = Some(other);
+                Ok(())
+            }
+            Ok(Some(other)) => unreachable!("a session's event gives records only: {other:?}"),
+            Err(failure) => Err(halted(failure)),
         }
     }
 }

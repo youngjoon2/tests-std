@@ -562,6 +562,7 @@ impl Port for Twin {
             });
         }
         Input::SafeResult {
+            sessions: Vec::new(),
             role: role.clone(),
             outcome: ExchangeOutcome::Done,
             channels,
@@ -705,6 +706,7 @@ impl Port for Scripted {
     fn safe(&mut self, role: &Name, now: Nanos) -> Input {
         match self.next() {
             Step::Safe { outcome, channels } => Input::SafeResult {
+                sessions: Vec::new(),
                 role: role.clone(),
                 outcome,
                 channels,

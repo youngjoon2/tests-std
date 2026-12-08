@@ -1,7 +1,7 @@
 //! Project selected catalog declarations into the link's data-only input.
 
 use hbs_catalog::{DeviceType, Reading};
-use hbs_link::{FieldDeclaration, ReadingDeclaration, TypeDeclaration};
+use hbs_link::{FieldDeclaration, ReadingDeclaration, SessionDeclaration, TypeDeclaration};
 use hbs_schema::Name;
 
 pub(crate) fn device(kind: &DeviceType) -> TypeDeclaration {
@@ -35,4 +35,22 @@ pub(crate) fn reading(reading: &Reading) -> ReadingDeclaration {
         origin: reading.origin,
         aggregate: false,
     }
+}
+
+/// What the answer to a call of the session `member` of `kind` is read against.
+pub(crate) fn session(kind: &DeviceType, member: &Name) -> Option<SessionDeclaration> {
+    let declared = kind.resources.session(member)?;
+    Some(SessionDeclaration {
+        fields: declared
+            .fields
+            .iter()
+            .map(|of| {
+                let field = FieldDeclaration {
+                    name: of.field.name.clone(),
+                    value_type: of.field.value_type.clone(),
+                };
+                (field, of.origin)
+            })
+            .collect(),
+    })
 }

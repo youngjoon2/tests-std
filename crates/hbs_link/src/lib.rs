@@ -38,11 +38,11 @@ pub mod conformance;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
-pub use declarations::{FieldDeclaration, ReadingDeclaration, TypeDeclaration};
+pub use declarations::{FieldDeclaration, ReadingDeclaration, SessionDeclaration, TypeDeclaration};
 pub use error::{LinkError, LinkErrorKind};
 pub use host::DeviceBinding;
 pub use hosting::{
     AdapterAdmission, ControlRequest, ENDPOINTS_MAX, EndpointHost, EndpointLaunch, EndpointRole,
-    LinkEvent, RECEIVE_RESERVE, STREAM_BUDGET, STREAM_CREDIT, Ticket,
+    LinkEvent, RECEIVE_RESERVE, SESSION_EVENT_BUDGET, STREAM_BUDGET, STREAM_CREDIT, Ticket,
 };
 pub use restart::{RestartDevice, RestartPlan};

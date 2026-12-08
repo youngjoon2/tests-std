@@ -8,7 +8,7 @@ use hbs_plan::PreflightKind as K;
 use hbs_schema::language::Language::{English, Korean};
 
 /// Every kind of preflight refusal of this version.
-const KINDS: [K; 17] = [
+const KINDS: [K; 18] = [
     K::CannotSimulate,
     K::DutModelMissing,
     K::ImageMissing,
@@ -21,6 +21,7 @@ const KINDS: [K; 17] = [
     K::DriverTypeMismatch,
     K::GroupNotOffered,
     K::DriverNotEnabled,
+    K::NotInThisStage,
     K::VerificationUnavailable,
     K::CodeHostUnavailable,
     K::TestNameAmbiguous,

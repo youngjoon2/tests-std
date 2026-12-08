@@ -1,9 +1,20 @@
 #![cfg(test)]
 
 mod mapping {
-    pub use hbs_link::reply::{
-        Advance, Closing, Opened, advanced, closed, initialized, safe_done, stored,
-    };
+    pub use hbs_link::reply::{Advance, Closing, Opened, advanced, closed, initialized, stored};
+    /// The reply of a device whose plan holds no session and one action at most.
+    pub fn safe_done(
+        message: &hbs_rpc::Message,
+        endpoint: &str,
+        channel: &str,
+    ) -> (
+        hbs_engine::ExchangeOutcome,
+        Vec<hbs_engine::SafeChannelResult>,
+    ) {
+        let opened = [(endpoint, channel)];
+        let (outcome, channels, _) = hbs_link::reply::safe_planned(message, &opened, &[]);
+        (outcome, channels)
+    }
     pub fn opened(
         message: &hbs_rpc::Message,
         kind: &hbs_catalog::DeviceType,

@@ -140,6 +140,7 @@ fn safe_plan(
                 target: name("off"),
                 delay_ms,
                 grace_ms,
+                session_id: None,
             })
             .collect(),
         outcome,

@@ -5,7 +5,7 @@
 //! `now` and `at` of the inputs: the engine never reads time. Which input answers which effect,
 //! and what the engine records for each, is in the description document (sections 4 and 5).
 
-use hbs_record::version7::Basis;
+use hbs_record::version7::{Basis, SafeSessionLine, SessionWord};
 use hbs_record::{EventBody, LineThrough, SafePlanLine, StreamRef};
 use hbs_schema::{
     ClockName, Detail, Name, Nanos, Origin, Rating, StepRef, TimeInterval, TimeSpan, Value,
@@ -13,6 +13,7 @@ use hbs_schema::{
 
 use crate::call::CallSerial;
 use crate::guard::CheckedCall;
+use crate::resources::SessionSerial;
 
 /// What the host opened for one role of the plan.
 ///
@@ -136,6 +137,13 @@ pub enum CallReply {
     /// aggregate and for nothing else; an aggregate's answer without a basis, or with a span that
     /// runs backwards, is one it does not understand.
     Aggregate { values: Vec<Observed>, basis: Basis },
+    /// The device answered a session's call (bundle E): how it took the call, and the session's
+    /// state after it. The host gives it for a session's call and for nothing else; every other
+    /// end of such a call is one of the variants below.
+    Session {
+        outcome: SessionOutcome,
+        state: SessionWord,
+    },
     /// The device answered with a refusal.
     DeviceRejected { detail: Detail },
     /// The device answered that it failed.
@@ -152,7 +160,12 @@ impl CallReply {
     /// The values of a call that ended as asked; `None` for every other result.
     pub fn values(&self) -> Option<&[Observed]> {
         match self {
-            CallReply::Done { values } | CallReply::Aggregate { values, .. } => Some(values),
+            CallReply::Done { values }
+            | CallReply::Aggregate { values, .. }
+            | CallReply::Session {
+                outcome: SessionOutcome::Done { values },
+                ..
+            } => Some(values),
             _ => None,
         }
     }
@@ -164,6 +177,17 @@ impl CallReply {
             _ => None,
         }
     }
+}
+
+/// How the device took a session's call ([`CallReply::Session`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionOutcome {
+    /// As asked, with the declared fields the answer gave.
+    Done { values: Vec<Observed> },
+    /// It answered with a refusal.
+    DeviceRejected { detail: Detail },
+    /// It answered that it failed.
+    Failed { detail: Detail },
 }
 
 /// The result of storing a safe plan or of a safe request.
@@ -265,11 +289,14 @@ pub enum Input {
         revision: u64,
         outcome: ExchangeOutcome,
     },
-    /// The answer to [`Effect::Safe`]. `at` as in `Reply`.
+    /// The answer to [`Effect::Safe`]. `at` as in `Reply`. `channels` is what the answer said, as
+    /// received: a channel the plan has several actions on stands once for each. `sessions` is
+    /// what it said of the plan's sessions; empty when it was not understood.
     SafeResult {
         role: Name,
         outcome: ExchangeOutcome,
         channels: Vec<SafeChannelResult>,
+        sessions: Vec<SafeSessionLine>,
         at: TimeSpan,
     },
     /// The answer to [`Effect::WaitUntil`]: the engine clock reached `now`.
@@ -322,6 +349,16 @@ pub enum Input {
     Stream {
         stream: StreamRef,
         batch: StreamBatch,
+        at: Nanos,
+    },
+    /// A session the run started left `running` unasked (`device.session_event`). Like
+    /// [`Input::Stream`] it answers no effect, and `at` is the instant it carries on the engine
+    /// clock. `fault`: the host could not read it as that session's event (`event_gap`,
+    /// `not_understood`), and `state` is `unknown`.
+    SessionEvent {
+        session: SessionSerial,
+        state: SessionWord,
+        fault: Option<Detail>,
         at: Nanos,
     },
 }

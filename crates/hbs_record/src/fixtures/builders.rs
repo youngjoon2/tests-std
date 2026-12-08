@@ -159,6 +159,7 @@ pub fn safe_plan_line(channel: String, target: Name, delay_ms: u64, grace_ms: u6
         target,
         delay_ms,
         grace_ms,
+        session_id: None,
     }
 }
 

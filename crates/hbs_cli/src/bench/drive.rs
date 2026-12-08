@@ -964,7 +964,10 @@ impl Drive<'_, '_, '_> {
                         );
                         if let Output::Live(live) = &mut self.host {
                             let failure = match &value {
-                                CallReply::Done { .. } | CallReply::Aggregate { .. } => None,
+                                // The bench sends no session's call.
+                                CallReply::Done { .. }
+                                | CallReply::Aggregate { .. }
+                                | CallReply::Session { .. } => None,
                                 CallReply::AdapterRejected { detail }
                                 | CallReply::DeviceRejected { detail }
                                 | CallReply::Failed { detail } => Some((detail, true)),

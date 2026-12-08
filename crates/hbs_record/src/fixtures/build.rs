@@ -202,6 +202,7 @@ pub(crate) fn safe_plan(role: &str) -> EventBody {
             target: name("off"),
             delay_ms: 0,
             grace_ms: 0,
+            session_id: None,
         }],
         outcome: LineOutcome::Done,
         detail: None,

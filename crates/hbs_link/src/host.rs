@@ -392,6 +392,12 @@ impl EndpointHost {
             .as_ref()
             .ok_or_else(|| failure(LinkErrorKind::Closed, "memory peer has no process"))?;
         let (parts, body) = link.prepare(call, deadline_ms);
+        if parts.kind.session().is_some() {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "no bench adapter runs a session in this stage",
+            ));
+        }
         if endpoint.safe_only
             && (parts.kind != hbs_engine::CallKind::Reading
                 || parts.cause != hbs_engine::CallCause::SafeConfirm)

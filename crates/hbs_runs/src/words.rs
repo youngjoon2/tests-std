@@ -465,7 +465,7 @@ pub fn preflight_refusal_text_in(lang: Language, kind: &str) -> String {
 /// (`hbs_cli`'s `bench/execute.rs`). Written by hand; `hbstudio`'s test
 /// `fx_ui3::words::every_preflight_kind_is_known_to_the_results_screen` holds it against
 /// `PreflightKind`.
-pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20] = [
+pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 21] = [
     "image-missing",
     "image-unreadable",
     "image-digest-mismatch",
@@ -475,6 +475,7 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20] = [
     "role-not-wired",
     "driver-type-mismatch",
     "group-not-offered",
+    "not-in-this-stage",
     "verification-unavailable",
     "code-host-unavailable",
     "test-name-ambiguous",

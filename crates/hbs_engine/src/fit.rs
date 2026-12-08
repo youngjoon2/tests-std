@@ -37,6 +37,7 @@
 use hbs_bench::DutProfile;
 use hbs_catalog::extract::{NumberPattern, PATTERN, UNIT, number_source};
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup, safe_verb_faults};
+use hbs_plan::session::{HandleField, HandleRead, PlanSessionStart};
 use hbs_plan::step_slot::{SlotEntry, StepSlot};
 use hbs_plan::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
@@ -90,14 +91,19 @@ pub(crate) enum Use<'p> {
     Invoke(&'p hbs_plan::Invoke),
     Observe(&'p ObservedReading),
     Start(&'p hbs_plan::PlanStart),
+    /// A session's `start` (ADR 0061).
+    Session(&'p PlanSessionStart),
+    /// A read of a session's handle.
+    Handle(&'p HandleRead),
+    /// A session's `update`.
+    Update,
     /// A role a `call` binds to a role parameter of its group.
     Bound(&'p Name),
     /// A form this version does not know (a later variant of a `#[non_exhaustive]` enum of
     /// contract 25: a node, a source, a test, a value). It names no role (plan 9, S1-11 F5).
     Unknown,
-    /// A form of contract change P3-C1 this stage does not run: a session's
-    /// `start`, an `update`, a handle read, a secret value. The planner refuses them
-    /// (`not-in-this-stage`); a runnable plan that holds one anyway is not started.
+    /// A form of contract change P3-C1 this stage does not run: a secret value. The planner
+    /// refuses it (`not-in-this-stage`); a runnable plan that holds one anyway is not started.
     NotInThisStage,
 }
 
@@ -107,16 +113,65 @@ impl Use<'_> {
             Use::Invoke(invoke) => Some(&invoke.role),
             Use::Observe(reading) => Some(&reading.role),
             Use::Start(start) => Some(&start.role),
+            Use::Session(start) => Some(&start.role),
+            Use::Handle(read) => Some(&read.role),
             Use::Bound(role) => Some(role),
-            Use::Code(..) | Use::Unknown | Use::NotInThisStage => None,
+            Use::Code(..) | Use::Update | Use::Unknown | Use::NotInThisStage => None,
         }
     }
 }
 
-/// The answer to a plan with a form of contract change P3-C1 (package P3-N1): the engine does not
-/// run sessions, sensitive readings or secrets yet (P3-N2, P3-N4, P3-N6).
-const NOT_IN_THIS_STAGE: &str =
-    "not in this stage: the engine does not run sessions, sensitive readings or secrets yet";
+/// The answer to a plan with a form of contract change P3-C1 (package P3-N1) the engine does not
+/// run yet (P3-N4, P3-N6).
+const NOT_IN_THIS_STAGE: &str = "not in this stage: the engine does not run sensitive readings, secrets, table arguments or sessions that leave artifacts yet";
+
+/// The declared session a line starts.
+fn started<'r>(
+    start: &PlanSessionStart,
+    plan: &Plan,
+    registry: &'r Registry,
+) -> Option<&'r hbs_catalog::session::Session> {
+    let role = plan.roles().iter().find(|role| role.role == start.role)?;
+    let kind = registry.type_by_id(&role.type_id)?;
+    kind.resources.session(&start.session)
+}
+
+/// Whether a line of the parts the run applies uses a session.
+fn uses_sessions(runnable: &RunnablePlan) -> bool {
+    selected_uses(runnable)
+        .iter()
+        .any(|used| matches!(used, Use::Session(_) | Use::Handle(_) | Use::Update))
+}
+
+/// The engine runs sessions on a simulated run only: a run whose session is armed and whose plan
+/// uses one is not started.
+pub(crate) fn sessions_simulated(
+    runnable: &RunnablePlan,
+    config: crate::RunConfig,
+) -> Result<(), EngineError> {
+    if config.requires_arming() && uses_sessions(runnable) {
+        return Err(EngineError::UnexpectedInput {
+            detail: "not in this stage: the engine does not run sessions on a bench yet".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Whether a line starts a session that reads a table file or may leave a file (contract change
+/// P3-C1): what it needs of the host is not in this stage.
+fn starts_with_files(uses: &[Use<'_>], plan: &Plan, registry: &Registry) -> bool {
+    uses.iter().any(|used| match used {
+        Use::Session(start) => started(start, plan, registry)
+            .is_some_and(|session| !session.tables.is_empty() || !session.artifacts.is_empty()),
+        _ => false,
+    })
+}
+
+/// Whether the session a line starts is `destructive`: the guard reads the identity before it.
+fn destroys(start: &PlanSessionStart, plan: &Plan, registry: &Registry) -> bool {
+    started(start, plan, registry)
+        .is_some_and(|session| session.effect == hbs_schema::EffectClass::Destructive)
+}
 
 /// Whether a line of the plan reads a sensitive reading of its role's type (contract change
 /// P3-C1): a form this stage does not run.
@@ -153,10 +208,10 @@ pub(crate) fn fit(
     let parts = applied(runnable);
     let uses = part_uses(&parts);
     // Contract change P3-C1 (package P3-N1): the planner refuses these forms
-    // (`not-in-this-stage`); a runnable plan that holds one anyway is not started. Package P3-N2
-    // removes this answer.
+    // (`not-in-this-stage`); a runnable plan that holds one anyway is not started.
     if uses.iter().any(|used| matches!(used, Use::NotInThisStage))
         || reads_sensitive(&uses, plan, registry)
+        || starts_with_files(&uses, plan, registry)
     {
         return Err(EngineError::UnexpectedInput {
             detail: NOT_IN_THIS_STAGE.to_owned(),
@@ -200,6 +255,7 @@ pub(crate) fn fit(
     let destructive = |invoke: &hbs_plan::Invoke| needs_identity(plan, registry, invoke);
     let identify = if uses.iter().any(|used| match used {
         Use::Invoke(invoke) => destructive(invoke),
+        Use::Session(start) => destroys(start, plan, registry),
         Use::Code(id, _) => hbs_plan::code_needs_identity(registry, id),
         _ => false,
     }) {
@@ -329,7 +385,21 @@ fn role_fit(
             Use::Start(start) => kind
                 .stream(&start.stream)
                 .is_some_and(|stream| args_fit(&start.args, &stream.params)),
-            Use::Code(..) | Use::Bound(_) | Use::Unknown | Use::NotInThisStage => true,
+            Use::Session(start) => kind
+                .resources
+                .session(&start.session)
+                .is_some_and(|session| args_fit(&start.args, &session.params)),
+            Use::Handle(read) => kind.resources.session(&read.session).is_some_and(|session| {
+                match &read.field {
+                    HandleField::State => true,
+                    HandleField::Field(field) => {
+                        session.fields.iter().any(|of| of.field.name == *field)
+                    }
+                }
+            }),
+            Use::Code(..) | Use::Bound(_) | Use::Update | Use::Unknown | Use::NotInThisStage => {
+                true
+            }
         });
     fits.then_some(RoleFit {
         role: role.role.clone(),
@@ -550,6 +620,8 @@ fn misplaced_in_nodes(nodes: &[PlanNode]) -> Option<&Name> {
         PlanNodeKind::Let { reading, .. } => event_role(reading),
         PlanNodeKind::Window(window) => misplaced_in_windows(std::slice::from_ref(window)),
         PlanNodeKind::Start(start) => misplaced_in_windows(&start.windows),
+        PlanNodeKind::StartSession(start) => misplaced_in_windows(&start.windows),
+        PlanNodeKind::Update(update) => misplaced_in_windows(&update.windows),
         PlanNodeKind::Call(call) => {
             misplaced_in_nodes(&call.nodes).or_else(|| misplaced_in_windows(&call.windows))
         }
@@ -586,9 +658,12 @@ fn misplaced_event<'p>(parts: &[Part<'p>]) -> Option<&'p Name> {
     })
 }
 
-/// Whether a source is no reading of a role: a `$name` or a `call`.
+/// Whether a source is no reading of a role and no session's handle: a `$name` or a `call`.
 fn not_read(source: &ObservedSource) -> bool {
-    !matches!(source, ObservedSource::Reading(_))
+    !matches!(
+        source,
+        ObservedSource::Reading(_) | ObservedSource::Handle(_)
+    )
 }
 
 /// Whether a line of `windows` reads a `$name` or a `call`.
@@ -628,6 +703,8 @@ fn unsampled_in_nodes(nodes: &[PlanNode]) -> bool {
         PlanNodeKind::WaitUntil { observation, .. } => not_read(&observation.source),
         PlanNodeKind::Window(window) => unsampled_in_windows(std::slice::from_ref(window)),
         PlanNodeKind::Start(start) => unsampled_in_windows(&start.windows),
+        PlanNodeKind::StartSession(start) => unsampled_in_windows(&start.windows),
+        PlanNodeKind::Update(update) => unsampled_in_windows(&update.windows),
         PlanNodeKind::Call(call) => {
             unsampled_in_nodes(&call.nodes) || unsampled_in_windows(&call.windows)
         }
@@ -779,8 +856,21 @@ fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
             // A person line uses no role (FX-ASK1): its text only.
             PlanNodeKind::Ask { text } | PlanNodeKind::Operator { text } => value_uses(text, out),
             PlanNodeKind::Stop { .. } | PlanNodeKind::Attach { .. } => {}
-            PlanNodeKind::StartSession(_) | PlanNodeKind::Update(_) => {
-                out.push(Use::NotInThisStage);
+            PlanNodeKind::StartSession(start) => {
+                start
+                    .args
+                    .iter()
+                    .for_each(|(_, value)| value_uses(value, out));
+                out.push(Use::Session(start));
+                window_uses(&start.windows, out);
+            }
+            PlanNodeKind::Update(update) => {
+                update
+                    .args
+                    .iter()
+                    .for_each(|(_, value)| value_uses(value, out));
+                out.push(Use::Update);
+                window_uses(&update.windows, out);
             }
             _ => out.push(Use::Unknown),
         }
@@ -885,7 +975,7 @@ fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
             out.extend(roles.iter().map(|(_, role)| Use::Bound(role)));
         }
         ObservedSource::Slot(_) => {}
-        ObservedSource::Handle(_) => out.push(Use::NotInThisStage),
+        ObservedSource::Handle(read) => out.push(Use::Handle(read)),
         _ => out.push(Use::Unknown),
     }
 }
@@ -982,6 +1072,7 @@ fn open_roles(
     let mut runs = |used: &[Use<'_>], run: &mut Vec<Name>| {
         identify |= used.iter().any(|used| match used {
             Use::Invoke(invoke) => destructive(invoke),
+            Use::Session(start) => destroys(start, plan, registry),
             Use::Code(id, _) => hbs_plan::code_needs_identity(registry, id),
             _ => false,
         });
@@ -1056,12 +1147,12 @@ mod tests {
         Name::new(text).unwrap_or_else(|| panic!("`{text}` is a name"))
     }
 
-    /// Package P3-N1, the double defense: a secret value and a handle read are forms this stage
-    /// does not run, told apart from a form this version does not know, and they name no role.
-    /// Catches a session's form taken as an unknown form (its words would not say the stage) or
-    /// as nothing (the plan would start).
+    /// Package P3-N1, the double defense: a secret value is a form this stage does not run, told
+    /// apart from a form this version does not know, and it names no role. A handle read uses the
+    /// role of its session. Catches a secret taken as an unknown form or as nothing (the plan
+    /// would start), and a handle read whose role is not opened.
     #[test]
-    fn a_secret_and_a_handle_read_are_not_in_this_stage() {
+    fn a_secret_is_not_in_this_stage_and_a_handle_read_uses_its_role() {
         let mut uses = Vec::new();
         value_uses(
             &PlanValue::Secret(SecretSource::Stored(name("diag_key"))),
@@ -1076,9 +1167,8 @@ mod tests {
         });
         source_uses(&handle, &mut uses);
         assert_eq!(uses.len(), 2);
-        for used in &uses {
-            assert!(matches!(used, Use::NotInThisStage));
-            assert_eq!(used.role(), None);
-        }
+        assert!(matches!(uses[0], Use::NotInThisStage));
+        assert_eq!(uses[0].role(), None);
+        assert_eq!(uses[1].role(), Some(&name("bus")));
     }
 }

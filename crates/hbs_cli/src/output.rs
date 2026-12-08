@@ -585,6 +585,16 @@ pub(crate) fn result_lines(
             )
         })
     }));
+    lines.extend(result.session_ends.iter().filter_map(|end| {
+        end_state(end.end).map(|word| {
+            crate::console_format!(
+                "[{label}] Session end {} ({}): {word}",
+                "[{label}] 세션 끝 {}({}): {word}",
+                end.handle.as_str(),
+                end.session_id
+            )
+        })
+    }));
     lines.push(crate::console_format!(
         "Record: {}",
         "기록: {}",

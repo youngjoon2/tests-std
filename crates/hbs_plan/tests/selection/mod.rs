@@ -92,6 +92,7 @@ fn every_preflight_kind_has_its_spelling() {
         (PreflightKind::DriverTypeMismatch, "driver-type-mismatch"),
         (PreflightKind::GroupNotOffered, "group-not-offered"),
         (PreflightKind::DriverNotEnabled, "driver-not-enabled"),
+        (PreflightKind::NotInThisStage, "not-in-this-stage"),
         (PreflightKind::CodeHostUnavailable, "code-host-unavailable"),
         (PreflightKind::TestNameAmbiguous, "test-name-ambiguous"),
         (PreflightKind::ModelRoleUnknown, "model-role-unknown"),

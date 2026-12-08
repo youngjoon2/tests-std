@@ -51,6 +51,7 @@ pub fn wrong_inputs(asked: &Asked, now: Nanos) -> Vec<Input> {
         outcome: ExchangeOutcome::Done,
     };
     let safe = Input::SafeResult {
+        sessions: Vec::new(),
         role: main.clone(),
         outcome: ExchangeOutcome::Done,
         channels: Vec::new(),
@@ -115,12 +116,14 @@ pub fn wrong_inputs(asked: &Asked, now: Nanos) -> Vec<Input> {
         ],
         Asked::Safe(role) => vec![
             Input::SafeResult {
+                sessions: Vec::new(),
                 role: name("aux"),
                 outcome: ExchangeOutcome::Done,
                 channels: Vec::new(),
                 at: point(now),
             },
             Input::SafeResult {
+                sessions: Vec::new(),
                 role: role.clone(),
                 outcome: ExchangeOutcome::Done,
                 channels: Vec::new(),

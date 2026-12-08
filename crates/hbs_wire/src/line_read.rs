@@ -468,6 +468,7 @@ fn safe_plan(fields: &mut Fields<'_, '_>) -> Result<SafePlanEvent, WireError> {
             target: name(fields, "target")?,
             delay_ms: fields.u64("delay_ms")?,
             grace_ms: fields.u64("grace_ms")?,
+            session_id: version7::plan_session(fields)?,
         })
     })?;
     let outcome = fields.parsed("outcome", LineOutcome::parse)?;

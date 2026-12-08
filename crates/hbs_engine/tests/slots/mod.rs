@@ -396,6 +396,7 @@ impl Port for Timeline {
             })
             .collect();
         Input::SafeResult {
+            sessions: Vec::new(),
             role: role.clone(),
             outcome: ExchangeOutcome::Done,
             channels,

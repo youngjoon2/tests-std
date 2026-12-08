@@ -38,7 +38,14 @@ pub enum Intake {
     Normal,
     /// Dropped and counted when the receive queue has no headroom left.
     Lossy,
+    /// Contract P3-C2A: up to `places` (at most `BUDGET_MAX`) such messages are queued outside
+    /// the receive slots, however full those are; one more is received as `Normal`. The caller
+    /// bounds how many its peer may have on their way.
+    Budgeted { places: usize },
 }
+
+/// The most places of [`Intake::Budgeted`].
+pub const BUDGET_MAX: usize = 64;
 
 /// The caller's classification table. This crate knows no method name: it
 /// asks `classify` for every received message that becomes `Event::Message`.

@@ -17,6 +17,14 @@ fn fits(rule: Result<(), Misfit>) -> Result<(), WireError> {
     })
 }
 
+/// The session of a stored plan's entry; `None` for an action entry.
+pub(super) fn plan_session(fields: &mut Fields<'_, '_>) -> Result<Option<String>, WireError> {
+    let id = fields.opt_string("session_id")?;
+    id.as_deref()
+        .map_or(Ok(()), |id| fits(line_rules::session_id(id)))?;
+    Ok(id)
+}
+
 /// The marker in a value's place; `None` for a value. A marker holds no member of a value.
 pub(super) fn marker(fields: &mut Fields<'_, '_>) -> Result<Option<SecretMarker>, WireError> {
     let (field, marker) = match (fields.opt(SECRET), fields.opt(SENSITIVE)) {

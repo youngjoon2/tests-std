@@ -20,7 +20,8 @@
 use std::cmp::Ordering;
 
 use hbs_bench::{BoundSource, DutProfile, LimitLookup, RatingCheck, intersect};
-use hbs_catalog::{DeviceType, Param, ReadingClass, Verb};
+use hbs_catalog::session::Session;
+use hbs_catalog::{DeviceType, Param, ReadingClass, Verb, WriteSpan};
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
     IdentityCause, IdentityNote, ImageCause, LimitRefusal, PreconditionCause, RefusalError,
@@ -33,7 +34,7 @@ use hbs_schema::{
 use crate::call::{CallCause, CallKind, CallParts, CallSerial};
 use crate::judge::{self, Holds};
 use crate::port::{CallReply, OpenedRole};
-use crate::resources::Received;
+use crate::resources::{Received, SessionSerial};
 use crate::value::Test;
 
 /// A device call that passed the guard.
@@ -185,7 +186,9 @@ pub(crate) struct Access {
 #[derive(Clone, Debug)]
 pub(crate) struct Admitted {
     role: Name,
+    /// The verb, or the declared session of a session's start or update.
     verb: Name,
+    kind: CallKind,
     effect: EffectClass,
     args: Vec<(Name, Value)>,
     step: Option<StepRef>,
@@ -492,14 +495,120 @@ pub(crate) fn admit(
         declared,
         ask.access.requires_arming && (!ask.access.product_type || vendor.is_some()),
     );
-    if !allowed(ask, effect, vendor, &verb.name) {
+    let callee = Callee {
+        name: &verb.name,
+        kind: CallKind::Verb,
+        group: verb.group.as_ref(),
+        effect,
+        params: &verb.params,
+        fresh: &verb.requires_fresh,
+        spans: &verb.spans,
+    };
+    admit_callee(ask, &callee, vendor, args, step, verified)
+}
+
+/// What an effect call calls, as its type declares it.
+struct Callee<'a> {
+    name: &'a Name,
+    kind: CallKind,
+    group: Option<&'a Name>,
+    effect: EffectClass,
+    params: &'a [Param],
+    fresh: &'a [Name],
+    spans: &'a [WriteSpan],
+}
+
+/// A session's start (`update`: its update) with `args`, under the name `serial` (ADR 0061,
+/// `hbs_engine.md`, "P3-C2"): the checks of a verb of the session's effect class. A session of a
+/// type the product does not define counts on a bench as one that energizes.
+pub(crate) fn admit_session(
+    ask: &Ask<'_>,
+    session: &Session,
+    (serial, update): (SessionSerial, bool),
+    args: &[(Name, Value)],
+    step: &StepRef,
+    verified: bool,
+) -> Result<Admitted, Refusal> {
+    let callee = Callee {
+        name: &session.name,
+        kind: if update {
+            CallKind::SessionUpdate(serial)
+        } else {
+            CallKind::SessionStart(serial)
+        },
+        group: session.group.as_ref(),
+        effect: bench_effect(
+            session.effect,
+            ask.access.requires_arming && !ask.access.product_type,
+        ),
+        params: &session.params,
+        fresh: &[],
+        spans: &[],
+    };
+    // An update changes the arguments the session declares in `update`, and no others.
+    if update && args.iter().any(|(name, _)| !session.update.contains(name)) {
+        return Err(Refusal::Undeclared);
+    }
+    admit_callee(ask, &callee, None, args, Some(step), verified)
+}
+
+/// A read of the fields of the session `serial`: a call of class `observe`.
+pub(crate) fn session_read(
+    ask: &Ask<'_>,
+    session: &Session,
+    serial: SessionSerial,
+    cause: CallCause,
+    step: Option<StepRef>,
+) -> Result<Cleared, Refusal> {
+    offered(ask, session.group.as_ref())?;
+    Ok(Cleared {
+        role: ask.role.clone(),
+        member: session.name.clone(),
+        kind: CallKind::SessionRead(serial),
+        args: Vec::new(),
+        effect: EffectClass::Observe,
+        cause,
+        step,
+    })
+}
+
+/// The stop of the session `serial`: the safe side, which no effect class refuses. Its group was
+/// held when it started.
+pub(crate) fn session_stop(
+    ask: &Ask<'_>,
+    session: &Session,
+    serial: SessionSerial,
+    step: Option<StepRef>,
+) -> Cleared {
+    Cleared {
+        role: ask.role.clone(),
+        member: session.name.clone(),
+        kind: CallKind::SessionStop(serial),
+        args: Vec::new(),
+        effect: EffectClass::DeEnergize,
+        cause: CallCause::Line,
+        step,
+    }
+}
+
+/// The steps of [`admit`] once the effect class of the call is known.
+fn admit_callee(
+    ask: &Ask<'_>,
+    callee: &Callee<'_>,
+    vendor: Option<&Name>,
+    args: &[(Name, Value)],
+    step: Option<&StepRef>,
+    verified: bool,
+) -> Result<Admitted, Refusal> {
+    let effect = callee.effect;
+    if !allowed(ask, effect, vendor, callee.name) {
         return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
-    offered(ask, verb.group.as_ref())?;
+    offered(ask, callee.group)?;
     let mut unbound = Vec::new();
     let mut held = Vec::new();
     for (name, value) in args {
-        let param = verb
+        let param = callee
             .params
             .iter()
             .find(|param| param.name == *name)
@@ -516,7 +625,7 @@ pub(crate) fn admit(
             limit => held.push((value, limit_kind, limit, from)),
         }
     }
-    for reading in &verb.requires_fresh {
+    for reading in callee.fresh {
         let declared = ask.kind.reading(reading).ok_or(Refusal::Undeclared)?;
         for field in &declared.fields {
             let Some(limit_kind) = &field.limit else {
@@ -533,7 +642,7 @@ pub(crate) fn admit(
     if !unbound.is_empty() {
         return Err(Refusal::Refused(RefusalError::LimitUnbound(unbound)));
     }
-    let writes = declared_values(ask, &verb.params, args)?;
+    let writes = declared_values(ask, callee.params, args)?;
     let mut refusals = Vec::new();
     let mut below_min = Vec::new();
     for (value, limit_kind, limit, from) in held {
@@ -547,17 +656,18 @@ pub(crate) fn admit(
         return Err(Refusal::Refused(RefusalError::LimitRefused(refusals)));
     }
     if effect == EffectClass::Destructive {
-        regions(ask, verb, &writes)?;
+        regions(ask, callee.spans, &writes)?;
     }
     Ok(Admitted {
         generation: ask.generation,
         role: ask.role.clone(),
-        verb: verb.name.clone(),
+        verb: callee.name.clone(),
+        kind: callee.kind,
         effect,
         args: args.to_vec(),
         step: step.cloned(),
         below_min,
-        fresh: verb.requires_fresh.clone(),
+        fresh: callee.fresh.to_vec(),
         passed: 0,
         identify: effect == EffectClass::Destructive && !verified,
     })
@@ -571,7 +681,7 @@ pub(crate) fn admit(
 /// address and no segment, so every such argument is refused. `writes` are what the address
 /// and image arguments write to, their values of their declared types ([`declared_values`]):
 /// an argument of another type writes nothing a region bounds.
-fn regions(ask: &Ask<'_>, verb: &Verb, writes: &[Write<'_>]) -> Result<(), Refusal> {
+fn regions(ask: &Ask<'_>, spans: &[WriteSpan], writes: &[Write<'_>]) -> Result<(), Refusal> {
     let regions: &[AddressRange] = ask
         .dut
         .roles
@@ -594,8 +704,7 @@ fn regions(ask: &Ask<'_>, verb: &Verb, writes: &[Write<'_>]) -> Result<(), Refus
                         cause,
                     })
                 };
-                let span = verb
-                    .spans
+                let span = spans
                     .iter()
                     .find(|span| span.param == **param)
                     .ok_or_else(|| unknown(WriteSpanCause::Missing))?;
@@ -847,7 +956,7 @@ impl Admitted {
             Cleared {
                 role: self.role,
                 member: self.verb,
-                kind: CallKind::Verb,
+                kind: self.kind,
                 args: self.args,
                 effect: self.effect,
                 cause: if self.step.is_some() {
@@ -899,7 +1008,10 @@ impl Awaiting {
                 return unverified(PreconditionCause::ReadRejected);
             }
             CallReply::NotSent { .. } => return unverified(PreconditionCause::ReadNotSent),
-            CallReply::Unknown { .. } => return unverified(PreconditionCause::ReadUnknown),
+            // A session's answer answers no reading.
+            CallReply::Unknown { .. } | CallReply::Session { .. } => {
+                return unverified(PreconditionCause::ReadUnknown);
+            }
         };
         let declared = ask.kind.reading(&self.reading).ok_or(Refusal::Undeclared)?;
         let mut limited = Vec::new();
@@ -1034,7 +1146,10 @@ pub(crate) fn identity(
                     Some(IdentityCause::ReadRejected)
                 }
                 CallReply::NotSent { .. } => Some(IdentityCause::ReadNotSent),
-                CallReply::Unknown { .. } => Some(IdentityCause::ReadUnknown),
+                // A session's answer answers no reading.
+                CallReply::Unknown { .. } | CallReply::Session { .. } => {
+                    Some(IdentityCause::ReadUnknown)
+                }
             },
         };
         let shown = match (cause, read) {

@@ -35,6 +35,7 @@ fn safed_with(
     let twin = Twin::new(&registry, &dut, None)
         .on_safe(move |role: &Name, now: Nanos| {
             Some(Input::SafeResult {
+                sessions: Vec::new(),
                 role: role.clone(),
                 outcome: outcome.clone(),
                 channels: channels.clone(),

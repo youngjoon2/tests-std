@@ -256,6 +256,7 @@ impl Port for Random {
             Vec::new()
         };
         Input::SafeResult {
+            sessions: Vec::new(),
             role: role.clone(),
             outcome,
             channels,

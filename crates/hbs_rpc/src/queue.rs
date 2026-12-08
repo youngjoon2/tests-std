@@ -39,6 +39,8 @@ pub(crate) enum Intake {
     LossyMessage,
     /// A fault for a line that is not a protocol message: as `LossyMessage`.
     LossyFault,
+    /// Queued outside the slots while fewer than this many such messages are; else `Normal`.
+    Budgeted(usize),
 }
 
 struct Item {
@@ -46,10 +48,14 @@ struct Item {
     before: StderrLoss,
     dropped: DropCount,
     event: Event,
+    // Outside the slots the rules below count.
+    budgeted: bool,
 }
 struct State {
     reserve: usize,
     items: VecDeque<Item>,
+    // How many of `items` are budgeted.
+    budgeted: usize,
     pending_loss: StderrLoss,
     total_loss: StderrLoss,
     // Contract 20 intake: items a device connection dropped since the last
@@ -77,11 +83,20 @@ impl State {
         }
     }
     fn push(&mut self, event: Event) {
+        self.push_as(event, false);
+    }
+    fn push_as(&mut self, event: Event, budgeted: bool) {
+        self.budgeted += usize::from(budgeted);
         self.items.push_back(Item {
             before: std::mem::take(&mut self.pending_loss),
             dropped: std::mem::take(&mut self.pending_dropped),
             event,
+            budgeted,
         });
+    }
+    /// The slots taken.
+    fn queued(&self) -> usize {
+        self.items.len().saturating_sub(self.budgeted)
     }
 }
 pub(crate) struct Sender(Arc<Mutex<State>>);
@@ -95,6 +110,7 @@ pub(crate) fn channel(reserve: usize) -> (Sender, Receiver) {
     let state = Arc::new(Mutex::new(State {
         reserve,
         items: VecDeque::new(),
+        budgeted: 0,
         pending_loss: StderrLoss::default(),
         total_loss: StderrLoss::default(),
         pending_dropped: DropCount::default(),
@@ -123,9 +139,12 @@ impl Sender {
     pub(crate) fn send(&self, value: Event, intake: Intake) -> Result<(), Event> {
         let mut state = lock(&self.0);
         let open = !state.closed && state.receiver;
-        let queued = state.items.len();
+        let queued = state.queued();
         match intake {
-            Intake::Normal | Intake::Urgent => {
+            Intake::Budgeted(places) if open && state.budgeted < places => {
+                state.push_as(value, true);
+            }
+            Intake::Normal | Intake::Urgent | Intake::Budgeted(_) => {
                 let room = match intake {
                     Intake::Urgent => crate::EVENT_CAPACITY + URGENT_RESERVE,
                     _ => crate::EVENT_CAPACITY,
@@ -153,7 +172,7 @@ impl Sender {
         // unread. Strict events still have the original EVENT_CAPACITY limit.
         if state.closed
             || !state.receiver
-            || state.items.len() >= crate::EVENT_CAPACITY - state.reserve.max(1)
+            || state.queued() >= crate::EVENT_CAPACITY - state.reserve.max(1)
         {
             state.discard(bytes.len());
         } else {
@@ -194,6 +213,7 @@ impl Stream for Receiver {
             }
         }
         if let Some(value) = state.items.pop_front() {
+            state.budgeted -= usize::from(value.budgeted);
             return Poll::Ready(Some(value.event));
         }
         if state.pending_loss.bytes != 0 {
@@ -223,6 +243,7 @@ impl Drop for Receiver {
     fn drop(&mut self) {
         let mut state = lock(&self.0);
         state.receiver = false;
+        state.budgeted = 0;
         while let Some(item) = state.items.pop_front() {
             if let Event::Stderr(bytes) = item.event {
                 state.discard(bytes.len());

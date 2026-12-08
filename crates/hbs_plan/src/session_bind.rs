@@ -106,7 +106,10 @@ impl<'a> Binder<'a> {
                 .map(|given| (given.name, given.bound.value)),
         );
         args.extend(filled);
-        self.stage_refuse_at(ctx, node.range);
+        // The host does not read a table file or keep an artifact in this stage.
+        if !session.tables.is_empty() || !session.artifacts.is_empty() {
+            self.stage_refuse_at(ctx, node.range);
+        }
         self.node(
             ctx,
             node,
@@ -248,7 +251,6 @@ impl<'a> Binder<'a> {
             .into_iter()
             .map(|given| (given.name, given.bound.value))
             .collect();
-        self.stage_refuse_at(ctx, node.range);
         self.node(
             ctx,
             node,
@@ -341,7 +343,6 @@ impl<'a> Binder<'a> {
             };
         let never_finishes =
             matches!(field, HandleField::State) && declared.ends == Ends::UntilStop;
-        self.stage_refuse(ctx);
         Some(Some(Source {
             source: ObservedSource::Handle(HandleRead {
                 slot,

@@ -1,11 +1,12 @@
-//! Dynamic releases use the same stored-plan boundary in a simulator session.
+//! Dynamic releases and sessions use the same stored-plan boundary in a simulator session.
 
-use crate::fit::SafeFit;
 use crate::guard::Cleared;
 use crate::run::{CallLine, Context, Pending, Run, unexpected};
 use crate::{Effect, EngineError, JournalChange, JournalSettlement};
-use hbs_record::{EndState, EndStateEvent, EventBody, RevocationReason, SafePlanLine};
-use hbs_schema::Name;
+use hbs_record::{
+    EndState, EndStateEvent, EventBody, LineOutcome, RevocationReason, SafePlanLine,
+};
+use hbs_schema::{Detail, Name};
 
 #[derive(Clone, Debug)]
 pub(crate) struct StoredPlan {
@@ -30,42 +31,15 @@ impl Run {
         role: &Name,
         out: &mut Vec<Effect>,
     ) -> Result<bool, EngineError> {
-        if !cx
+        let releases = cx
             .kind(role)?
             .verbs
             .iter()
-            .any(|verb| verb.released_by.is_some())
-        {
+            .any(|verb| verb.released_by.is_some());
+        if !releases && !self.has_sessions(role) {
             return Ok(false);
         }
-        let opened = self
-            .opened
-            .iter()
-            .find(|opened| opened.role == *role)
-            .ok_or_else(|| unexpected("release plan role is not open"))?;
-        let mut targets = Vec::new();
-        if let SafeFit::Reach { verb, .. } = &cx.role(role)?.safe {
-            targets.push(verb.clone());
-        }
-        for holding in &self.held {
-            if let Some((held_role, release)) = holding.safe_entry()
-                && held_role == role
-                && !targets.contains(release)
-            {
-                targets.push(release.clone());
-            }
-        }
-        let entries: Vec<_> = targets
-            .into_iter()
-            .flat_map(|target| {
-                opened.channels.iter().map(move |channel| SafePlanLine {
-                    channel: channel.clone(),
-                    target: target.clone(),
-                    delay_ms: 0,
-                    grace_ms: 0,
-                })
-            })
-            .collect();
+        let entries = self.plan_entries(cx, role)?;
         let previous = self
             .sim_plans
             .iter_mut()
@@ -101,6 +75,23 @@ impl Run {
             entries,
         };
         Ok(true)
+    }
+
+    /// The call that waited for its plan to be stored is not sent.
+    pub(crate) fn deferred_lost(&mut self, cx: &Context, why: Detail, out: &mut Vec<Effect>) {
+        let Some(deferred) = self.sim_deferred.take() else {
+            return;
+        };
+        if let Some((serial, _)) = deferred.line.session() {
+            self.session_not_started(serial);
+        }
+        out.push(Effect::Record(deferred.line.lost(
+            self.now,
+            None,
+            cx.clock(),
+            LineOutcome::NotSent,
+            why,
+        )));
     }
 
     /// A successful declared release with no safe predicate proves only a command. Preserve

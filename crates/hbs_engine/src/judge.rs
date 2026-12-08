@@ -647,6 +647,16 @@ impl Line {
         if self.decided { None } else { self.next }
     }
 
+    /// What the line reads may have changed: it is sampled at `now`, before its next instant. A
+    /// line whose judging interval is still to come is sampled when it starts.
+    pub(crate) fn wake(&mut self, now: Nanos) {
+        if now >= self.span.start
+            && let Some(next) = &mut self.next
+        {
+            *next = (*next).min(now);
+        }
+    }
+
     /// Whether the line is judged.
     pub(crate) fn decided(&self) -> bool {
         self.decided

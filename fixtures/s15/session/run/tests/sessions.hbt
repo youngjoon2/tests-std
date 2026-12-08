@@ -1,0 +1,25 @@
+uses rig.bus bus
+
+test Started, changed, read and stopped
+  start bus.periodic id=1 data=hex"01" period=10ms as hb
+    within 20 ms full
+      always hb.state == running
+  expect hb.sent == 2
+  update hb data=hex"02" period=20ms
+    within 100 ms
+      expect hb.sent >= 3
+  expect hb.state == running
+  stop hb
+  expect hb.state == stopped
+
+test Ends by itself
+  start bus.burst id=2 period=5ms length=12ms as b
+  wait until b.state == finished timeout 1 s
+  expect b.state == finished
+  stop b
+
+test Left running
+  start bus.periodic id=1 data=hex"01" period=10ms as first
+  start bus.periodic id=2 data=hex"02" period=10ms as second
+  wait 15 ms
+  expect first.sent == 1

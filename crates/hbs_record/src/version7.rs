@@ -315,6 +315,7 @@ pub(crate) fn only_here(body: &EventBody) -> bool {
                 || verdict.verdict == Verdict::Inconclusive(InconclusiveReason::SamplesLost)
         }
         EventBody::Safe(safe) => !safe.sessions.is_empty(),
+        EventBody::SafePlan(stored) => stored.plan.iter().any(|entry| entry.session_id.is_some()),
         EventBody::Enter(enter) => enter.iter.as_ref().is_some_and(|i| named_marker(&i.vars)),
         EventBody::Action(action) => named_marker(&action.args) || outcome_marker(&action.outcome),
         EventBody::Let(line) => any_marker(std::iter::once(&line.value)),

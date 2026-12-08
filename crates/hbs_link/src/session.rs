@@ -35,8 +35,13 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use futures::Stream;
-use hbs_engine::{CallParts, CheckedCall, RecoveryConfirmation, RecoverySession};
+use hbs_engine::resources::SessionSerial;
+use hbs_engine::{
+    CallKind, CallParts, CallReply, CheckedCall, ExchangeOutcome, RecoveryConfirmation,
+    RecoverySession,
+};
 use hbs_record::SafePlanLine;
+use hbs_record::version7::SessionWord;
 use hbs_rpc::{
     DevicePolicy, EVENT_CAPACITY, Elapsed, EndReason, Environment, Event, Events, Id, Lane,
     LaunchSpec, Message, Outcome, PendingResponse, RawValue, Reaped, RequestError, Termination,
@@ -48,14 +53,14 @@ use hbs_wire::device::{
     Mark, MessageClass, Method, OpenMode, PeerInfo, Safe, SafePlan, SafePlanEntry, SimAdvance,
     Subscribe, value_to_wire,
 };
-use hbs_wire::session::ArgSlot;
+use hbs_wire::session::{ArgSlot, SessionRead, SessionStart, SessionStop, SessionUpdate};
 use hbs_wire::{Known, PROTOCOL, RawJson, WireError};
 
-use crate::intake::{self, Received, Subscriptions, Unpassed, Unserved};
+use crate::intake::{self, Received, Sessions, Subscriptions, Unpassed, Unserved};
 use crate::reply::Opened;
 use crate::text::{self, say};
 use crate::why::Why;
-use crate::{CALL_DEADLINE_MS, LOG_LINES_MAX, STREAM_CREDIT};
+use crate::{CALL_DEADLINE_MS, LOG_LINES_MAX, SESSION_EVENT_BUDGET, STREAM_CREDIT};
 
 /// `host.name` of `initialize` (`hbs_wire.md` 7, OD-40).
 const HOST_NAME: &str = "hbs";
@@ -67,12 +72,12 @@ const SIM_DRIVER: &str = "sim";
 /// (said, or handed to the caller as messages, over as many calls of [`Link::next`] as it takes),
 /// after a reply came, and at the end of the session. A receive queue that nothing writes to any
 /// more holds at most `EVENT_CAPACITY` + 1 events, each with up to two reports of what was
-/// dropped ahead of it, then two reports and the last event (`hbs_rpc.md`, contract 20): fewer
-/// than this. So one batch takes all that is left once the simulator exited, and all a simulator
+/// dropped ahead of it, the session events with places of their own, then two reports and the last
+/// event (`hbs_rpc.md`, contract 20): fewer than this. So one batch takes all that is left once the simulator exited, and all a simulator
 /// wrote before a reply once that reply came; and a simulator that keeps writing, stderr or
 /// messages, holds the host for one batch at most before it looks at the reply and at the limit
 /// again (S2-C decisions 51, C10).
-const EVENTS_AT_ONCE: usize = 4 * EVENT_CAPACITY;
+const EVENTS_AT_ONCE: usize = 4 * EVENT_CAPACITY + SESSION_EVENT_BUDGET;
 
 const _: () = assert!(3 * (EVENT_CAPACITY + 1) + 3 <= EVENTS_AT_ONCE);
 
@@ -234,12 +239,24 @@ enum Step<O> {
     Elapsed,
 }
 
+/// The method a call of this kind is sent as.
+fn method(kind: CallKind) -> Method {
+    match kind {
+        CallKind::Verb | CallKind::Reading => Method::DeviceInvoke,
+        CallKind::SessionStart(_) => Method::DeviceSessionStart,
+        CallKind::SessionUpdate(_) => Method::DeviceSessionUpdate,
+        CallKind::SessionRead(_) => Method::DeviceSessionRead,
+        CallKind::SessionStop(_) => Method::DeviceSessionStop,
+    }
+}
+
 pub(crate) type PreparedCall = (CallParts, Result<Box<RawValue>, WireError>);
 
 /// What [`Link::next`] gives.
 pub enum Next {
-    /// A `device.event` that came while the request was outstanding, before its answer: for
-    /// the caller to serve (`hbs_cli.md` 21.3). The answer is still to be taken.
+    /// A `device.event` or a `device.session_event` that came while the request was outstanding,
+    /// before its answer: for the caller to serve (`hbs_cli.md` 21.3). The answer is still to be
+    /// taken.
     Stream(Message),
     /// How the request ended.
     Answer(Answer),
@@ -273,6 +290,16 @@ impl Said {
     }
 }
 
+/// The safe plans of one role's device.
+#[derive(Clone, Debug)]
+struct Plans {
+    role: Name,
+    /// The last one whose store was answered done.
+    stored: Option<Vec<SafePlanLine>>,
+    /// Those sent since whose store is not answered, or ended unknown.
+    maybe: Vec<(u64, Vec<SafePlanLine>)>,
+}
+
 /// The connection to a running simulator, the roles it opened, its subscriptions and the
 /// host's limit for one reply.
 pub struct Link {
@@ -284,6 +311,10 @@ pub struct Link {
     opened: Vec<(Name, Opened)>,
     /// The subscriptions of the connection (`hbs_cli.md` 21.3).
     pub streams: Subscriptions,
+    /// The sessions of the connection that may still send their event (`hbs_link.md`, SE3).
+    pub sessions: Sessions,
+    /// The safe plans each role's device may hold (SR2, `hbs_cli.md`, "P3-C2A").
+    plans: Vec<Plans>,
     /// A request got no reply within `sim_reply`, or a refused request no end reason of the
     /// connection within it.
     stalled: bool,
@@ -374,6 +405,8 @@ impl Link {
                 sim_reply,
                 opened: Vec::new(),
                 streams: Subscriptions::default(),
+                sessions: Sessions::default(),
+                plans: Vec::new(),
                 stalled: false,
                 said: Said::default(),
                 unserved: Unserved::default(),
@@ -467,6 +500,15 @@ impl Link {
         entries: &[SafePlanLine],
     ) -> Result<Exchange, Answer> {
         let device = self.device(role);
+        let sent = (revision, entries.to_vec());
+        match self.plans.iter_mut().find(|plans| plans.role == *role) {
+            Some(plans) => plans.maybe.push(sent),
+            None => self.plans.push(Plans {
+                role: role.clone(),
+                stored: None,
+                maybe: vec![sent],
+            }),
+        }
         let body = SafePlan {
             device: device.device,
             revision,
@@ -478,23 +520,83 @@ impl Link {
                     target: entry.target.as_str().to_owned(),
                     delay_ms: entry.delay_ms,
                     grace_ms: entry.grace_ms,
-                    session_id: None,
+                    session_id: entry.session_id.clone(),
                 })
                 .collect(),
         };
         self.send(Method::DeviceSafePlan, body.encode())
     }
 
-    /// The one entry of a device call. The call the guard let through is opened and sent once
-    /// as `device.invoke` on the role's endpoint and channel; its parts come back with the
-    /// written request. An argument `hbs_wire` cannot encode leaves the request unwritten.
+    /// How the store of `revision` of `role`'s plan ended.
+    pub fn plan_answered(&mut self, role: &Name, revision: u64, outcome: &ExchangeOutcome) {
+        let Some(plans) = self.plans.iter_mut().find(|plans| plans.role == *role) else {
+            return;
+        };
+        let Some(at) = plans.maybe.iter().position(|(sent, _)| *sent == revision) else {
+            return;
+        };
+        match outcome {
+            ExchangeOutcome::Done => {
+                plans.stored = Some(plans.maybe.remove(at).1);
+                plans.maybe.clear();
+            }
+            ExchangeOutcome::Unknown { .. } => {}
+            ExchangeOutcome::AdapterRejected { .. } | ExchangeOutcome::NotSent { .. } => {
+                plans.maybe.remove(at);
+            }
+        }
+    }
+
+    /// The plans the device of `role` may run when it is asked to safe (SR2).
+    pub fn plans(&self, role: &Name) -> Vec<Vec<SafePlanLine>> {
+        self.plans
+            .iter()
+            .filter(|plans| plans.role == *role)
+            .flat_map(|plans| {
+                let maybe = plans.maybe.iter().map(|(_, entries)| entries);
+                plans.stored.iter().chain(maybe).cloned()
+            })
+            .collect()
+    }
+
+    /// The answer to a session's call: what it says of the sessions that may send an event.
+    pub fn session_answered(&mut self, kind: CallKind, reply: &CallReply) {
+        let Some(session) = kind.session() else {
+            return;
+        };
+        match reply {
+            CallReply::Session { state, .. } => self.session_state(session, *state),
+            CallReply::Unknown { .. } => self.session_state(session, SessionWord::Unknown),
+            // A start that did not reach the device began no session; another call that did not
+            // says nothing of its own.
+            _ if matches!(kind, CallKind::SessionStart(_)) => {
+                self.sessions.answered(session, false);
+            }
+            _ => {}
+        }
+    }
+
+    /// An answer said that `session` is in `state`.
+    fn session_state(&mut self, session: SessionSerial, state: SessionWord) {
+        let may_run = matches!(state, SessionWord::Running | SessionWord::Unknown);
+        self.sessions.answered(session, may_run);
+    }
+
+    /// The one entry of a device call. The call the guard let through is opened and sent once:
+    /// as `device.invoke` on the role's endpoint and channel, or as the method of bundle E its
+    /// kind names; its parts come back with the written request. An argument `hbs_wire` cannot
+    /// encode leaves the request unwritten.
     pub fn invoke(
         &mut self,
         call: CheckedCall,
         deadline_ms: u64,
     ) -> (CallParts, Result<Exchange, Answer>) {
         let (parts, body) = self.prepare(call, deadline_ms);
-        let exchange = self.send(Method::DeviceInvoke, body);
+        let exchange = self.send(method(parts.kind), body);
+        if let (CallKind::SessionStart(session), Ok(_)) = (parts.kind, &exchange) {
+            let device = self.device(&parts.role).device;
+            self.sessions.starting(session, device);
+        }
         (parts, exchange)
     }
 
@@ -534,18 +636,53 @@ impl Link {
                 value_to_wire(value).map(|arg| (name.as_str().to_owned(), arg.into()))
             })
             .collect();
-        let body = args.and_then(|args| {
-            Invoke {
+        let call = parts.serial.as_text();
+        let body = args.and_then(|args| match parts.kind {
+            CallKind::SessionStart(session) => SessionStart {
                 device: device.device,
                 endpoint: device.endpoint,
-                call: parts.serial.as_text(),
+                call,
+                session: parts.member.as_str().to_owned(),
+                session_id: session.as_text(),
+                channel: Some(device.channel),
+                args,
+                deadline_ms,
+                artifact_dir: None,
+            }
+            .encode(),
+            CallKind::SessionUpdate(session) => SessionUpdate {
+                device: device.device,
+                call,
+                session_id: session.as_text(),
+                args,
+                deadline_ms,
+            }
+            .encode(),
+            CallKind::SessionRead(session) => SessionRead {
+                device: device.device,
+                call,
+                session_id: session.as_text(),
+                deadline_ms,
+            }
+            .encode(),
+            CallKind::SessionStop(session) => SessionStop {
+                device: device.device,
+                call,
+                session_id: session.as_text(),
+                deadline_ms,
+            }
+            .encode(),
+            CallKind::Verb | CallKind::Reading => Invoke {
+                device: device.device,
+                endpoint: device.endpoint,
+                call,
                 verb: parts.member.as_str().to_owned(),
                 channel: Some(device.channel),
                 args,
                 deadline_ms,
                 artifact_dir: None,
             }
-            .encode()
+            .encode(),
         });
         (parts, body)
     }
@@ -902,7 +1039,7 @@ fn served(
     respond: impl FnOnce(&Id, Outcome<'_>) -> Result<(), hbs_rpc::Error>,
 ) -> Option<Message> {
     match intake::received(&message) {
-        Received::Stream => Some(message),
+        Received::Stream | Received::SessionEvent => Some(message),
         Received::Request(id) => {
             if answer_unsupported(&id, respond) {
                 *unanswered = unanswered.saturating_add(1);
@@ -1089,7 +1226,7 @@ fn report(event: Event, said: &mut Said, err: &mut dyn Write) -> Option<Message>
             None
         }
         Event::Message(message) => match intake::received(&message) {
-            Received::Stream => Some(message),
+            Received::Stream | Received::SessionEvent => Some(message),
             Received::Log { level, text } => {
                 said.line(err, &text::log(&level, &text));
                 None

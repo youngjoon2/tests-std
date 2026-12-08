@@ -25,3 +25,9 @@ pub struct ReadingDeclaration {
     /// the basis its values stand on.
     pub aggregate: bool,
 }
+
+/// The fields of a session a handle read gives, each with its provenance ceiling (ADR 0061).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionDeclaration {
+    pub fields: Vec<(FieldDeclaration, Origin)>,
+}
