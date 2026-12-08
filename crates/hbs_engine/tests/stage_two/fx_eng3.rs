@@ -455,7 +455,7 @@ pub(super) fn run_code_of(registry: &Registry, text: &str) -> CodeRun {
                 })),
                 CommandEffect::Answer {
                     invocation,
-                    answer: Answer::Invoked(_),
+                    answer: Answer::Invoked { .. },
                     ..
                 } => Input::Command(Box::new(CommandInput::Finished {
                     invocation,

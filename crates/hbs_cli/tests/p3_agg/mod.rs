@@ -6,8 +6,11 @@
 //! install, so the run needs no permission of this PC. Each run is awaited to its exit.
 
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 
+use hbs_cli::{HostLimits, Install};
+use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustRecord};
 use hbs_record::version7::Basis;
 use hbs_record::{EventBody, VerdictEvent};
 use hbs_schema::{ClockName, InconclusiveReason, Nanos, Verdict};
@@ -237,4 +240,98 @@ fn nothing_came_is_a_count_of_zero_and_no_largest_value() {
     assert_eq!((missing.verdict, missing.basis), (no_sample, covered));
     assert_eq!((&missing.value, missing.origin), (&None, None));
     assert_eq!(count.verdict, Verdict::Pass);
+}
+
+/// A code command that reads a window the basis covers and one it does not, both with a measured
+/// value: what it gives back of the first is a measured output its line passes on, and what it
+/// gives back of the second is none, so its line errs with the reason. Catches the value of an
+/// aggregate that lost samples passed on as a measurement because another callback of the call
+/// measured something (both lines would pass). The run is the library's (`hbs_cli::run`), with a
+/// scratch store that permits the pack; the simulator and the command are processes.
+#[test]
+fn a_command_gives_no_measurement_of_an_aggregate_that_lost_samples() {
+    if supervised("p3_agg::a_command_gives_no_measurement_of_an_aggregate_that_lost_samples") {
+        return;
+    }
+    const SCRIPT: &str =
+        include_str!("../../../../fixtures/s15/aggregate/command/transcripts/gap.transcript");
+    let case = support::case_folder();
+    let (hbs, project) = prepared(
+        &case,
+        "fixtures/s15/aggregate/command",
+        "fixtures/s15/aggregate/project/packs/rig",
+    );
+    let pack = project.join(".hbstudio").join("packs").join("lab");
+    let program = pack.join("gap.exe");
+    fs::copy(support::built("hbs-peer.exe"), &program).unwrap();
+    let file = |name: &str| {
+        let bytes = fs::read(pack.join(name)).unwrap();
+        (name.to_owned(), hbs_files::digest(&bytes))
+    };
+    let digest = hbs_files::pack_digest(&[file("pack.toml"), file("gap.exe")]);
+    fs::write(
+        hbs_testkit::peer::script_path(&program),
+        SCRIPT.replace("@HASH@", digest.hex()),
+    )
+    .unwrap();
+    let root = StoreRoot::new(case.join("machine")).unwrap();
+    hbs_machine_store::fixtures::write_trust(
+        &root,
+        &TrustRecord {
+            entries: vec![TrustEntry {
+                pack: hbs_schema::fixtures::type_name("lab"),
+                version: hbs_bench::Version {
+                    major: 1,
+                    minor: 0,
+                    patch: 0,
+                },
+                place: hbs_catalog::PackPlace::Project,
+                digest,
+                interpreter: None,
+                development_folder: None,
+                listed_files: None,
+            }],
+        },
+    )
+    .unwrap();
+    let request = support::request(
+        &project.join("tests").join("gap.hbt"),
+        &project.join("duts").join("rig.dut.toml"),
+        &case.join("runs"),
+    );
+    let install = Install::beside(&hbs)
+        .with_user_packs(case.join("user packs"))
+        .with_machine_root(root);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = hbs_cli::run(
+        &request,
+        &install,
+        &HostLimits::PRODUCT,
+        "example",
+        &mut out,
+        &mut err,
+    );
+    let printed = String::from_utf8([out, err].concat()).unwrap();
+    assert!(code.is_ok(), "{code:?} {printed}");
+    let run = hbs_run_store::read_run(&support::run_folder(&request.out)).unwrap();
+    let lines: Vec<EventBody> = run.events.into_iter().map(|event| event.body).collect();
+    let verdicts: Vec<Verdict> = lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::Verdict(line) => Some(line.verdict),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(verdicts, [Verdict::Pass, Verdict::Error], "{lines:#?}");
+    let reasons: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::NodeError(line) => line.cause.text.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(reasons[..], [reason] if reason.contains("no matching callback evidence")),
+        "{reasons:?}"
+    );
 }

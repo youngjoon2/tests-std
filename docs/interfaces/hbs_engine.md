@@ -1868,7 +1868,7 @@ pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> C
   - 판정 불가(표본 잃음)의 줄은 그 값과 근거를 보인다(`fixtures/s15/record7/v7.lines`). `wait until`의 시간 초과는 5.3.1절 그대로 실패다.
   - 그런 표본의 값을 받은 이름(`let`, 그 복사, `for each`의 변수)과 그 이름을 인자로 준 계산(ADR 0059)의 조건도 판정 불가(표본 잃음)다. 이름을 판정한 줄에는 근거가 없다(읽기가 없다).
   - **빠진 필드.** 집계의 답에 그 줄의 필드가 없으면(항목 없는 `min`·`max`) 그 표본도 참도 거짓도 아니고 이유는 `no_sample`(「표본 없음」)이다(근거가 덮지 못했으면 `samples_lost`가 먼저다). 값과 출처를 채우지 않고, 같은 답의 다른 필드는 그대로 판정한다. 창 밖의 `let`은 모드 `let`의 판정 불가 줄을 쓰고 그 이름은 값이 없다(X3의 미평가(앞의 실패)).
-  - 약한 표본처럼 가드에서도 증거가 아니다: `requires_fresh`의 읽기는 `origin_lowered`, 신원 읽기는 `origin_weak`, 안전 확인 읽기는 확인이 아니고, 코드 명령의 콜백이 읽은 값은 그 명령의 측정 출력을 받치지 않는다. 무장의 보호 되읽기는 집계를 받지 않는다(`protection_unconfirmed`).
+  - 약한 표본처럼 가드에서도 증거가 아니다: `requires_fresh`의 읽기는 `origin_lowered`, 신원 읽기는 `origin_weak`, 안전 확인 읽기는 확인이 아니고, 코드 명령의 콜백이 읽은 값은 그 명령의 측정 출력을 받치지 않는다(`command::Answer::Invoked`의 `lost`가 그것을 호스트에 알리고, 호스트는 그 값을 출력의 증거로 지니지 않는다). 무장의 보호 되읽기는 집계를 받지 않는다(`protection_unconfirmed`).
 
 ### 단계 거부
 

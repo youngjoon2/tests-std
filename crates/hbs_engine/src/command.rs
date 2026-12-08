@@ -67,7 +67,13 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Empty,
-    Invoked(CallReply),
+    /// The result of a device callback. `lost`: an aggregate that lost samples or does not cover
+    /// its window (`hbs_engine.md`, "P3-C2"): the command may see its values, and no measured
+    /// output of the command rests on them.
+    Invoked {
+        reply: CallReply,
+        lost: bool,
+    },
     Rejected(Detail),
     /// The refusal of a computed command's callback (ADR 0059): a computed command reaches no
     /// device. The host writes it as an error reply `rejected` with the contract's word
@@ -749,7 +755,10 @@ impl Run {
                 out,
                 active.launch.invocation,
                 ticket,
-                Answer::Invoked(answered),
+                Answer::Invoked {
+                    reply: answered,
+                    lost: received.lost,
+                },
             );
             active.waiting = Waiting::Adapter;
         }
