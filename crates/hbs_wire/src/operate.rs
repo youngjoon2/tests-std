@@ -693,7 +693,6 @@ impl Approval {
             Approval::WithoutApproval => "without_approval",
         }
     }
-
 }
 
 /// Who or what refused an operation (6.4, `refused.by`).
