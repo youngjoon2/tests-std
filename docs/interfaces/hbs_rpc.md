@@ -797,6 +797,6 @@ Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰�
 
 ## P3-C2A · 받는 쪽 분류의 넷째 갈래: 자리를 세는 칸 (계약 변경 P3-C2A, ADR 0075)
 
-[ADR 0075](../adr/0075-session-stop-safety.md)의 이 크레이트 몫이고 계약 20의 「받는 쪽 분류」를 넓힌다. 계약만 있고 구현은 어댑터와 링크의 조각이다. 표면의 이름(`Intake`의 넷째 갈래 `Budgeted`, `DevicePolicy`의 자리 수 `budget`, 받아들이는 가장 큰 수 `BUDGET_MAX` 64)은 그 조각이 이 규칙 안에서 정하고 보고한다.
+[ADR 0075](../adr/0075-session-stop-safety.md)의 이 크레이트 몫이고 계약 20의 「받는 쪽 분류」를 넓힌다. 계약만 있고 구현은 어댑터와 링크의 조각이다. 표면의 이름(`Intake`의 넷째 갈래 `Budgeted`, `DevicePolicy`의 자리 수 `budget`, 받아들이는 가장 큰 수 `BUDGET_MAX` 64)은 그 조각이 이 규칙 안에서 정하고 보고한다. 꾸러미 P3-SES가 구현했다: 자리 수는 정책이 아니라 분류의 답이 지닌다(`Intake::Budgeted { places }`, `BUDGET_MAX` 64). 아래의 `budget`은 그 수다.
 
 `Budgeted`로 분류한 메시지는 받는 큐에 지금 든 `Budgeted` 메시지가 `budget`개보다 적으면 16칸이 차 있어도 넣는다. 그 자리는 `EVENT_CAPACITY` 밖이고 다른 규칙이 보는 큐의 길이(16칸, `Urgent`의 예약 칸, `reserve`, 손실 허용 여유, stderr 조각)에 들지 않는다. `budget`개가 이미 들어 있으면 `Normal`로 분류한 메시지와 같이 다룬다(빈칸이 없으면 마지막 `Fault(QueueFull)`). 어느 때도 버리고 세지 않으며 받은 차례는 그대로다(`Urgent`의 예약 칸과 같은 방식). 그래서 호출자가 날아올 수 있는 `Budgeted` 메시지를 `budget` 이하로 묶으면 그 메시지는 호출자가 얼마나 늦게 꺼내든, 스트림과 일지가 무엇을 하든 연결을 끝내지 못한다. `budget`이 0이면 `Normal`과 같다: 지금의 모든 호출자는 0이고 동작이 그대로다. `BUDGET_MAX`를 넘는 `budget`은 `reserve`의 거절과 같은 자리에서 거절한다. `Urgent`, `Normal`, `Lossy`의 규칙과 보내는 큐는 글자 그대로다. 이 칸을 쓰는 것은 세션 사건이다(`hbs_link.md`의 「P3-C2A」).

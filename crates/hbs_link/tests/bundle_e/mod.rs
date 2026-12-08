@@ -399,6 +399,7 @@ fn a_plan_that_stops_a_session_is_not_sent() {
 fn the_hand_cases_of_a_safe_answer_are_read_against_the_plans() {
     use hbs_record::SafePlanLine;
     const CASES: &str = include_str!("../../../../fixtures/s15/bundle_e/safe-reply.cases");
+    let (any, _) = answer::<SafeDone>(SIM, |done| done.sessions.is_some());
     let blocks: Vec<&str> = CASES.split("\ncase ").skip(1).collect();
     assert_eq!(blocks.len(), 27);
     for block in blocks {
@@ -415,7 +416,8 @@ fn the_hand_cases_of_a_safe_answer_are_read_against_the_plans() {
                         .map(|place| place.split_once('/').unwrap())
                         .collect();
                 }
-                "stored" | "maybe" => {
+                // The plan stored last, and one that may be.
+                word if word.starts_with("stor") || word == "maybe" => {
                     let items = words[2..].iter().filter(|item| **item != "-");
                     let plan = items.map(|item| {
                         let parts: Vec<&str> = item.split(':').collect();
@@ -431,8 +433,8 @@ fn the_hand_cases_of_a_safe_answer_are_read_against_the_plans() {
                 }
                 "reply" => {
                     let result = line.strip_prefix("reply ").unwrap();
-                    let line =
-                        format!(r#"{{"jsonrpc":"2.0","id":"rpc:1","result":{result}}}"#);
+                    let was = any.field("result").unwrap().get();
+                    let line = any.raw().replace(was, result);
                     message = Some(Message::parse(line.as_bytes()).unwrap());
                 }
                 "expect" if words[1] == "not_understood" => understood = false,
@@ -443,7 +445,11 @@ fn the_hand_cases_of_a_safe_answer_are_read_against_the_plans() {
             }
         }
         let (outcome, _, said) = reply::safe_planned(&message.unwrap(), &opened, &plans);
-        assert_eq!(outcome == ExchangeOutcome::Done, understood, "{case}: {outcome:?}");
+        assert_eq!(
+            outcome == ExchangeOutcome::Done,
+            understood,
+            "{case}: {outcome:?}"
+        );
         let said: Vec<String> = said
             .iter()
             .map(|said| {

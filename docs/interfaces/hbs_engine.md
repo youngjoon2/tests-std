@@ -1872,7 +1872,16 @@ pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> C
 
 ### 단계 거부
 
-P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인자의 줄에 `not-in-this-stage`를 내는 동안 엔진의 맞춤도 그런 노드를 받지 않는다(`ContextMismatch`의 지금 갈래). P3-N2가 그 거부를 엔진 쪽 몫만큼 없앤다(비밀과 표 인자의 호스트 몫은 P3-N4, P3-N6). 집계 읽기의 몫은 꾸러미 P3-AGG가 없앴다.
+P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인자의 줄에 `not-in-this-stage`를 내는 동안 엔진의 맞춤도 그런 노드를 받지 않는다(`ContextMismatch`의 지금 갈래). 꾸러미 P3-SES가 세션의 시뮬레이션 몫을 없앴다(비밀, 민감한 읽기, 표 인자, 아티팩트를 남기는 세션은 아직이다). 집계 읽기의 몫은 꾸러미 P3-AGG가 없앴다. 무장하는 실행(벤치, 연습)은 세션을 쓰는 계획을 받지 않는다(`UnexpectedInput`).
+
+### 구현 (꾸러미 P3-SES, 시뮬레이션)
+
+- **꼴.** `CallKind::SessionStart`·`SessionUpdate`·`SessionRead`·`SessionStop`(세션 일련을 지닌다), `CallReply::Session { outcome: SessionOutcome, state }`, `Input::SessionEvent { session, state, fault, at }`(`Stream`처럼 어느 효과의 답도 아니다), `Input::SafeResult`의 `sessions`, `SafePlanLine::session_id`. 본문은 `src/live.rs`, 줄의 걷기는 `walk.rs`다.
+- **계획의 새 판.** 끝난 세션을 뺀 판은 걷기의 다음 줄 앞에 저장한다(`refresh_session_plans`). 저장하지 못하면 지금의 계획 저장 실패와 같다.
+- **`h.state`의 표본.** 창·`wait until`·`watch`·슬롯의 줄은 열릴 때, 상태를 알게 된 순간, 끝에서 평가한다(`for D`는 D마다도). 표본 사이의 거리는 공백이 아니다: 상태는 잃지 않는 답과 사건으로 온다. 근거 구간은 평가한 순간이고, 창 밖의 줄은 상태를 안 순간이다.
+- **시작하지 않은 핸들.** `h.state`와 `h.<필드>`는 오류다(`read` 줄은 `not_sent`, `not_started`). `update`는 `not_started`이고 오류, `stop`과 `attach`는 H3 그대로다.
+- **들여다보기.** 잡은 세션은 `HeldWhat::Handle`이고 `stream` 자리가 세션의 이름이다(P3-C4까지).
+- **시험.** `tests/resources/sessions.rs`, 실제 실행은 `hbs_cli`의 `tests/p3_ses`.
 
 ### 손 기준과 시험
 

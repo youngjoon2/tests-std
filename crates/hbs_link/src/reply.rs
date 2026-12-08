@@ -392,7 +392,11 @@ pub fn safe_planned(
     message: &Message,
     opened: &[(&str, &str)],
     plans: &[Vec<SafePlanLine>],
-) -> (ExchangeOutcome, Vec<SafeChannelResult>, Vec<SafeSessionLine>) {
+) -> (
+    ExchangeOutcome,
+    Vec<SafeChannelResult>,
+    Vec<SafeSessionLine>,
+) {
     let nothing = |outcome| (outcome, Vec::new(), Vec::new());
     let raw = match member(message) {
         Some(Member::Result(raw)) => raw,

@@ -45,8 +45,8 @@ use crate::engine::EngineError;
 use crate::fit::SafeFit;
 use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
 use crate::judge::{self, Against, Cadence, Ground, Judgement, Kind, Line, Sampled, Span, Valued};
-use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
 use crate::live::{self, SessionLine};
+use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
 use crate::resources::{Received, SessionSerial};
 use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, unexpected};
 use crate::stream::{Derive, EventKind, EventLine, Outcome, Subscribed, Subscription};
@@ -877,9 +877,11 @@ impl Level {
             }),
             ObservedSource::Handle(read) => {
                 let (field, not_known, state) = match &read.field {
-                    HandleField::State => {
-                        (live::state_name()?, hbs_catalog::session::state_field().not_known, true)
-                    }
+                    HandleField::State => (
+                        live::state_name()?,
+                        hbs_catalog::session::state_field().not_known,
+                        true,
+                    ),
                     HandleField::Field(field) => {
                         let declared = cx
                             .kind(&read.role)?
@@ -913,7 +915,13 @@ impl Level {
     /// engine knows a session's state at every instant, without polling: such a line is sampled
     /// as it opens, whenever the engine learns the state, and at its end (a `for D` line also
     /// every `D`), and no distance between two samples is a gap.
-    fn line(&self, cx: &Context, kind: Kind, span: Span, first: Nanos) -> Result<Line, EngineError> {
+    fn line(
+        &self,
+        cx: &Context,
+        kind: Kind,
+        span: Span,
+        first: Nanos,
+    ) -> Result<Line, EngineError> {
         let state = self.handle.is_some_and(|handle| handle.state);
         let period = match (state, kind) {
             (false, _) => self.period.ok_or_else(|| mismatch(&self.role))?,

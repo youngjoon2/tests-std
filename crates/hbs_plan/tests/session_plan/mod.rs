@@ -164,10 +164,7 @@ fn the_session_file_has_the_stage_refusal_only() {
                 .map_or(0, |position| position.line)
         })
         .collect();
-    assert_eq!(
-        refused,
-        [8, 44, 53, 54, 55, 56]
-    );
+    assert_eq!(refused, [8, 44, 53, 54, 55, 56]);
     let Err(plan) = built.plan.into_runnable() else {
         panic!("a plan with the stage refusal runs");
     };

@@ -73,7 +73,13 @@ fn hbs_exe(hbs: &Path, project: &Path, words: &[&str]) -> (Option<i64>, String) 
 
 /// `hbs run --simulated` of the test `title` of `file` alone with the profile `dut`, into
 /// `runs-<place>`.
-pub(crate) fn run_of(hbs: &Path, project: &Path, [file, dut]: [&str; 2], title: &str, place: u32) -> Ran {
+pub(crate) fn run_of(
+    hbs: &Path,
+    project: &Path,
+    [file, dut]: [&str; 2],
+    title: &str,
+    place: u32,
+) -> Ran {
     let out = format!("runs-{place}");
     let words = [
         "run",

@@ -3,9 +3,7 @@
 use crate::guard::Cleared;
 use crate::run::{CallLine, Context, Pending, Run, unexpected};
 use crate::{Effect, EngineError, JournalChange, JournalSettlement};
-use hbs_record::{
-    EndState, EndStateEvent, EventBody, LineOutcome, RevocationReason, SafePlanLine,
-};
+use hbs_record::{EndState, EndStateEvent, EventBody, LineOutcome, RevocationReason, SafePlanLine};
 use hbs_schema::{Detail, Name};
 
 #[derive(Clone, Debug)]

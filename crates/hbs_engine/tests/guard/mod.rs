@@ -539,6 +539,7 @@ fn precondition_causes_name_why_the_read_back_cannot_be_used() {
                     .collect(),
                 None,
             ),
+            CallReply::Session { .. } => panic!("no case is a session's answer"),
             CallReply::Failed { detail } => (LineOutcome::Failed, Vec::new(), Some(detail.clone())),
             CallReply::DeviceRejected { detail } => (
                 LineOutcome::DeviceRejected,

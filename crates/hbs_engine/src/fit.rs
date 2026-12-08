@@ -389,14 +389,15 @@ fn role_fit(
                 .resources
                 .session(&start.session)
                 .is_some_and(|session| args_fit(&start.args, &session.params)),
-            Use::Handle(read) => kind.resources.session(&read.session).is_some_and(|session| {
-                match &read.field {
+            Use::Handle(read) => kind
+                .resources
+                .session(&read.session)
+                .is_some_and(|session| match &read.field {
                     HandleField::State => true,
                     HandleField::Field(field) => {
                         session.fields.iter().any(|of| of.field.name == *field)
                     }
-                }
-            }),
+                }),
             Use::Code(..) | Use::Bound(_) | Use::Update | Use::Unknown | Use::NotInThisStage => {
                 true
             }

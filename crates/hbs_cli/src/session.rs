@@ -18,8 +18,8 @@ use std::sync::Arc;
 use hbs_bench::DutProfile;
 use hbs_catalog::{Reading, Registry};
 use hbs_engine::{
-    CallKind, CallParts, CallReply, Effect, Engine, EngineError, ExchangeOutcome, Input, OpenedRole, Outstanding,
-    RunConfig, RunEnd, RunTarget, UnknownCause, roles_to_open,
+    CallKind, CallParts, CallReply, Effect, Engine, EngineError, ExchangeOutcome, Input,
+    OpenedRole, Outstanding, RunConfig, RunEnd, RunTarget, UnknownCause, roles_to_open,
 };
 use hbs_plan::{PlanRole, RunnablePlan};
 use hbs_record::{EventBody, FaultEvent, FaultKind, SafePlanLine};

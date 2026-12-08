@@ -19,7 +19,9 @@ use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, StepRef, TimeInterval, 
 use crate::engine::EngineError;
 use crate::port::{CallReply, Effect, Observed, SessionOutcome};
 use crate::resources::{Received, SAFE_PLAN_ENTRIES_MAX, SessionSerial};
-use crate::run::{Context, Pending, Run, Stage, line_args, lost_place, mismatch, record, unexpected};
+use crate::run::{
+    Context, Pending, Run, Stage, line_args, lost_place, mismatch, record, unexpected,
+};
 use crate::walk::{self, Owner};
 
 /// One session a line started.

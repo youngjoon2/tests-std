@@ -1812,7 +1812,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 전송 몫이다. 선언은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」, 기록의 뜻과 접기는 [hbs_record.md](hbs_record.md)의 「기록 판 7」, 엔진의 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 호스트의 몫은 [hbs_cli.md](hbs_cli.md), [hbs_link.md](hbs_link.md), [hbs_run_store.md](hbs_run_store.md), [hbs_adapter.md](hbs_adapter.md)의 「P3-C2」다.
 
-더하기만 한다. `PROTOCOL`(1)과 묶음 A~D의 요청·답·기록 줄은 바이트 그대로이고, 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. 꾸러미 P3-C2가 몸의 자료와 철자(`hbs_wire::session`, `hbs_wire::secret`, `hbs_record::version7`)를 두었고, 꾸러미 P3-N3W가 전송의 코덱(이 절의 몸과 앞 묶음에 더하는 멤버의 `Body`, `device::Method`의 갈래와 그것을 빠짐없이 짝짓는 `hbs_adapter`·호스트의 갈래, 가림 목록)을 썼다(아래 「구현 (꾸러미 P3-N3W)」). 기록 판 7의 줄(P3-N3R)과 가림의 본문 `redact`(P3-N4)는 아직 없다. 시뮬레이터 호스트는 묶음 E를 돌린다(꾸러미 P3-N2S, `hbs_sim.md`의 「P3-N2S」). 세션을 돌리는 어댑터와 엔진은 아직 없다: 그 쪽은 거절한다.
+더하기만 한다. `PROTOCOL`(1)과 묶음 A~D의 요청·답·기록 줄은 바이트 그대로이고, 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. 꾸러미 P3-C2가 몸의 자료와 철자(`hbs_wire::session`, `hbs_wire::secret`, `hbs_record::version7`)를 두었고, 꾸러미 P3-N3W가 전송의 코덱(이 절의 몸과 앞 묶음에 더하는 멤버의 `Body`, `device::Method`의 갈래와 그것을 빠짐없이 짝짓는 `hbs_adapter`·호스트의 갈래, 가림 목록)을 썼다(아래 「구현 (꾸러미 P3-N3W)」). 기록 판 7의 줄(P3-N3R)과 가림의 본문 `redact`(P3-N4)는 아직 없다. 시뮬레이터 호스트는 묶음 E를 돌린다(꾸러미 P3-N2S, `hbs_sim.md`의 「P3-N2S」). 엔진과 호스트는 시뮬레이션에서 세션을 돌린다(꾸러미 P3-SES). 세션을 돌리는 어댑터는 아직 없다: 그 쪽은 거절한다.
 
 ### 묶음 E의 메서드
 
