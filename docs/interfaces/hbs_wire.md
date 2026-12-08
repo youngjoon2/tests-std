@@ -1863,7 +1863,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - **꼴.** `{"samples":<n>,"lost":<n>,"span":[<from_ns>,<to_ns>],"clock":"<시계>"}`(`session::Basis`). `samples`와 `lost`는 음 아닌 정수, `span`은 두 정수의 배열, `clock`은 시계 철자다(모르는 철자는 지닌다). 멤버가 빠지면 `Missing`이다. 초안의 `from_ns`·`to_ns` 두 멤버 대신 기록의 구간 꼴(`[ns,ns]`)을 썼다: 기록 줄이 같은 바이트를 싣는다(기록 판 7).
 - **뜻.** 어댑터가 그 값을 셈한 항목 수, 잃은 항목 수, 덮은 구간과 그 구간의 시계다. 그 구간의 시각은 어댑터 시계이고 엔진의 시간 논리와 잇지 않는다(ADR 0061 「결과」).
-- **받는 쪽(호스트).** 집계 읽기(타입이 `aggregate`를 선언한 읽기)의 `done` 답에 `basis`가 없거나, `span`의 시작이 끝보다 크면 그 답은 알아듣지 못함이다(5절의 「받은 뒤」: 그 읽기의 결과는 모름이고 원문이 기록된다). 집계가 아닌 읽기나 동작의 답에 `basis`가 있어도 그렇다. 덮은 길이와 잃음의 판정은 엔진이다(`hbs_engine.md`의 「P3-C2」, 판정 불가 `samples_lost`).
+- **받는 쪽(호스트).** 집계 읽기(타입이 `aggregate`를 선언한 읽기)의 `done` 답에 `basis`가 없거나, `span`의 시작이 끝보다 크면 그 답은 알아듣지 못함이다(5절의 「받은 뒤」: 그 읽기의 결과는 모름이고 원문이 기록된다). 집계가 아닌 읽기나 동작의 답에 `basis`가 있어도 그렇다. 덮은 길이와 잃음의 판정은 엔진이다(`hbs_engine.md`의 「P3-C2」, 판정 불가 `samples_lost`). 집계 읽기의 `values`는 값이 없는 선언 필드(항목 없는 최소와 최대)를 빼도 된다. 다른 읽기의 답은 선언한 필드를 모두 지닌다.
 - **쌍둥이.** `lost` 0, `span`은 [덮은 구간의 시작, 지금], `clock` `virtual`이다(`hbs_sim.md`의 「P3-C1」).
 
 ### 아티팩트
@@ -1941,7 +1941,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | | 표지 인자가 든 `device.invoke` | `rejected` |
 | 시뮬레이터 호스트(`hbs_simhost`) | 묶음 E | 거절하지 않고 돌린다(꾸러미 P3-N2S, `hbs_sim.md`의 「P3-N2S」) |
 | `calc` 팩(`hbs_cmd_calc`) | `artifact_dir`이나 표지 인자가 든 `command.run` | `rejected` |
-| 링크(`hbs_link`) | `sessions`가 든 `device.safe`의 답, `basis`나 `artifacts`가 든 `device.invoke`의 답 | 통째로 알아듣지 못함(원문) |
+| 링크(`hbs_link`) | `sessions`가 든 `device.safe`의 답, `artifacts`가 든 `device.invoke`의 답 | 통째로 알아듣지 못함(원문). 집계의 `basis`는 위 「집계의 근거」대로 받는다(꾸러미 P3-AGG) |
 | | `artifacts`가 든 `command.run`의 답 | 알아듣지 못함 |
 | | 표지 인자가 든 `host.invoke` 콜백 | `rejected`(`invalid_body`) |
 | | 호스트가 보내려는 세션 항목이 든 계획(`ControlRequest::SafePlan`) | 보내지 않고 오류 |

@@ -210,6 +210,50 @@ fn a_basis_stands_on_an_aggregates_answer_and_nowhere_else() {
     assert!(not_understood(&clock, &got), "{got:?}");
 }
 
+/// An aggregate's answer may leave out a declared field that has no value, down to all of them; a
+/// plain level's may not, and neither may hold one that is not declared. Catches
+/// a largest of nothing that makes the count of the same answer not understood, and the rule of
+/// every other reading loosened with it.
+#[test]
+fn only_an_aggregates_answer_may_leave_out_a_field() {
+    let units = UnitTable::product();
+    let (message, invoked) = answer::<Invoked>(SIM, |invoked| invoked.basis.is_some());
+    let given = invoked.values.clone();
+    let read = |values: Vec<_>, aggregate: bool| {
+        let body = Invoked {
+            values,
+            basis: invoked.basis.clone().filter(|_| aggregate),
+            ..invoked.clone()
+        };
+        let raw = message.field("result").unwrap().get();
+        let line = message.raw().replace(raw, body.encode().unwrap().get());
+        let message = Message::parse(line.as_bytes()).unwrap();
+        reply::invoked(
+            &message,
+            CallKind::Reading,
+            Some(&rate(aggregate, &units)),
+            &units,
+        )
+    };
+    for left in 0..=given.len() {
+        let got = read(given[..left].to_vec(), true);
+        assert!(
+            matches!(&got, CallReply::Aggregate { values, .. } if values.len() == left),
+            "{got:?}"
+        );
+        let got = read(given[..left].to_vec(), false);
+        assert_eq!(
+            matches!(got, CallReply::Done { .. }),
+            left == given.len(),
+            "{got:?}"
+        );
+    }
+    let mut other = given.clone();
+    other[1].0 = "other".to_owned();
+    let got = read(other, true);
+    assert!(matches!(got, CallReply::Unknown { .. }), "{got:?}");
+}
+
 /// Every hand case of the aggregate rule as an answer's basis: the host takes the answer as not
 /// understood exactly where the case says so (no basis, a span that runs backwards), and hands
 /// the others to the engine to judge. Catches a span that runs backwards handed on, and a lost

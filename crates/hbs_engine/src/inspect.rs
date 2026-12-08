@@ -77,7 +77,7 @@ pub enum BindingKind {
 /// without a value, and the value of a sensitive reading's `let` is never given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingState {
-    /// A value. A `let`'s with its origin; a loop variable's without (the plan wrote it).
+    /// A value. A `let`'s with its origin; a loop variable's without.
     Value {
         value: Value,
         origin: Option<Origin>,
@@ -293,14 +293,36 @@ fn bindings(cx: &Context, run: &Run) -> Result<Vec<BindingEntry>, crate::EngineE
             name: planned.name.clone(),
             kind,
             step: planned.step.clone(),
-            state: binding_state(
-                planned.sensitive,
-                run.slots.get(slot),
-                run.slots.earlier_round(slot),
+            state: shown(
+                kind,
+                binding_state(
+                    planned.sensitive,
+                    run.slots.get(slot),
+                    run.slots.earlier_round(slot),
+                ),
             ),
         });
     }
     Ok(out)
+}
+
+/// A name's state as a halt shows it: a loop variable's value without an origin, which the
+/// control's `loop` binding does not hold (`hbs_wire.md`, "UXR-C4"), also one over a `let`'s value.
+fn shown(kind: BindingKind, state: BindingState) -> BindingState {
+    match (kind, state) {
+        (
+            BindingKind::Loop,
+            BindingState::Value {
+                value, not_known, ..
+            },
+        ) => BindingState::Value {
+            value,
+            origin: None,
+            not_known,
+            inputs: None,
+        },
+        (_, state) => state,
+    }
 }
 
 /// What a slot holds, as a name's state. A sensitive reading's `let` gives no value whatever it
@@ -393,6 +415,21 @@ mod tests {
         assert_eq!(past.omitted, 3);
         let within = Bounded::of(vec![7, 8]);
         assert_eq!((within.entries, within.omitted), (vec![7, 8], 0));
+    }
+
+    /// A loop variable over a measured `let` is shown without an origin: the control's `loop`
+    /// binding refuses one, and a halt's state would not be sent. A `let` keeps its origin.
+    #[test]
+    fn a_loop_variable_is_shown_without_an_origin() {
+        let held = |origin| BindingState::Value {
+            value: Value::Int(3),
+            origin,
+            not_known: false,
+            inputs: None,
+        };
+        let measured = || held(Some(Origin::Measured));
+        assert_eq!(shown(BindingKind::Loop, measured()), held(None));
+        assert_eq!(shown(BindingKind::Let, measured()), measured());
     }
 
     /// UXR-C4: each slot state as a name's state. Catches a name without a value given one (0,

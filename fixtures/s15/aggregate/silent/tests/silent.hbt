@@ -1,0 +1,10 @@
+uses rig.bus bus
+
+test Nothing came
+  wait 25 ms
+  expect bus.rate.count id=1 window=25ms == 0
+
+test The largest of nothing
+  wait 25 ms
+  expect bus.rate.max_dlc id=1 window=25ms == 0
+  expect bus.rate.count id=1 window=25ms == 0

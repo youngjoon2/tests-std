@@ -433,8 +433,7 @@ enum Work {
     Looping {
         index: u32,
         count: u32,
-        /// Each with whether an aggregate lost samples for it.
-        values: Vec<(Value, bool)>,
+        values: Vec<Filled>,
     },
     /// The windows of the node are open.
     Windows(Vec<OpenWindow>),
@@ -3045,8 +3044,8 @@ fn weak_ground(filled: &Filled) -> Ground {
     });
     let origin = match (filled.origin, input) {
         (Some(Origin::Computed), Some(input)) => input.origin,
-        (Some(Origin::Computed) | None, _) => Origin::Unknown,
         (Some(origin), _) => origin,
+        (None, _) => Origin::Unknown,
     };
     if filled.lost {
         Ground::lost(origin)
@@ -4513,7 +4512,7 @@ fn round(
     iters: &[Iter],
     index: u32,
     count: u32,
-    values: Vec<(Value, bool)>,
+    values: Vec<Filled>,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let iter = Iter {
@@ -4534,21 +4533,12 @@ fn round(
     }
     let mut vars = Vec::new();
     if let PlanNodeKind::ForEach { slot, .. } = &node.kind {
-        let (value, lost) = values
+        let filled = values
             .get(index.saturating_sub(1) as usize)
             .cloned()
             .ok_or_else(lost_place)?;
-        run.slots.set(
-            *slot,
-            Slot::Filled(Filled {
-                value: value.clone(),
-                origin: None,
-                not_known: false,
-                inputs: None,
-                lost,
-            }),
-        );
-        vars.push((slot_name(cx, *slot)?, value.into()));
+        vars.push((slot_name(cx, *slot)?, filled.value.clone().into()));
+        run.slots.set(*slot, Slot::Filled(filled));
     }
     enter(
         out,
@@ -5373,8 +5363,8 @@ fn begin(
         PlanNodeKind::ForEach { values, .. } => {
             let mut resolved = Vec::with_capacity(values.len());
             for value in values {
-                match value::resolve(value, &run.slots) {
-                    Ok(value) => resolved.push((value.value, value.lost)),
+                match value::listed(value, &run.slots) {
+                    Ok(filled) => resolved.push(filled),
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
                 }
             }
@@ -6349,6 +6339,15 @@ pub(crate) fn answered(
                         }),
                     );
                     done(section);
+                }
+                None if received.missing().is_some() => {
+                    // An aggregate without a value for the field: the line is inconclusive, as
+                    // a `let` in a window that got no value (X2).
+                    run.slots.set(*slot, Slot::Missing(Unfilled::Failed));
+                    let judged = judge::no_value(received, at);
+                    let verdict_of = judged.verdict;
+                    verdict(out, cx, rewrite(&node.step, &iters), Mode::Let, judged);
+                    judged_line(run, cx, section, ctx, verdict_of, out)?;
                 }
                 None => {
                     // A read that did not give its value errs (X1, design 6.6).

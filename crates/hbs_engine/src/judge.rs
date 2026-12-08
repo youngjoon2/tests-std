@@ -321,6 +321,23 @@ impl Against<'_> {
     }
 }
 
+/// The one read of a line outside a window whose answer does not hold the field the line reads:
+/// an aggregate that has no value for it is inconclusive ([`Received::missing`]), without a value;
+/// any other answer is an error without evidence.
+pub(crate) fn no_value(received: &Received, at: TimeSpan) -> Judgement {
+    let error = Judgement::bare(Verdict::Error);
+    match received.missing() {
+        Some(reason) => Judgement {
+            evidence: Some(interval(at)),
+            samples: 1,
+            verdict: Verdict::Inconclusive(reason),
+            basis: received.basis(),
+            ..error
+        },
+        None => error,
+    }
+}
+
 /// The one read of an `expect` outside a window, judged at once (design 6.6).
 ///
 /// A read that did not end `done`, a missing field and a value that cannot be held against the
@@ -330,7 +347,7 @@ impl Against<'_> {
 pub(crate) fn check(against: Against<'_>, received: &Received, at: TimeSpan) -> Judgement {
     let error = Judgement::bare(Verdict::Error);
     let Some(seen) = field(&received.reply, against.field) else {
-        return error;
+        return no_value(received, at);
     };
     if let Some(ground) = against.ground(received, seen) {
         return Judgement {
@@ -503,17 +520,18 @@ struct HoldRun {
 }
 
 /// A sample that was neither true nor false, as its line's verdict shows it: the value only of
-/// an aggregate that lost samples.
+/// an aggregate that lost samples, no origin of an aggregate that has no value for the field.
 #[derive(Clone, Debug)]
 struct Neither {
-    ground: Ground,
+    reason: InconclusiveReason,
+    origin: Option<Origin>,
     value: Option<Value>,
     basis: Option<Basis>,
 }
 
 impl Neither {
     fn show(self, judged: &mut Judgement) {
-        judged.origin = Some(self.ground.origin);
+        judged.origin = self.origin;
         judged.value = self.value;
         judged.basis = self.basis;
     }
@@ -569,10 +587,11 @@ pub(crate) struct Line {
     inside_value: Option<(Value, Option<Basis>)>,
     inside_lowest: Option<Origin>,
     /// The last sample inside that was neither true nor false (a weak origin, a "not known"
-    /// word, an operand on a weak ground, an aggregate that lost samples): it did not end an
-    /// `expect` or a `wait until` (FR judgment D-3).
+    /// word, an operand on a weak ground, an aggregate that lost samples or has no value for the
+    /// field): it did not end an `expect`, a `wait until` (FR judgment D-3) or a `let`.
     weak: Option<Neither>,
-    last: Option<(Value, Origin, Option<Basis>)>,
+    /// The last sample: its value and origin, when it has one, and its basis.
+    last: (Option<(Value, Origin)>, Option<Basis>),
     run: Option<HoldRun>,
     /// A `for D` run of one sample inside the window spanned `D`: one sample is no pass (L2,
     /// design 6.5 "그 길이를 덮는 표본이 둘 이상").
@@ -610,7 +629,7 @@ impl Line {
             inside_value: None,
             inside_lowest: None,
             weak: None,
-            last: None,
+            last: (None, None),
             run: None,
             lone: false,
             notes: Vec::new(),
@@ -696,14 +715,24 @@ impl Line {
             // The time passed the end of the window: this is the line's last sample.
             self.next = None;
         }
-        let Some(seen) = field(&received.reply, against.field) else {
-            return Sampled::Judged(self.judged(self.received(), None, Verdict::Error));
-        };
         let basis = received.basis();
         let inside = at.start >= span.start && at.end <= span.end;
         let straddles = at.start <= span.end && span.end < at.end;
+        let Some(seen) = field(&received.reply, against.field) else {
+            let Some(reason) = received.missing() else {
+                return Sampled::Judged(self.judged(self.received(), None, Verdict::Error));
+            };
+            self.add(at, None, basis);
+            let neither = Neither {
+                reason,
+                origin: None,
+                value: None,
+                basis,
+            };
+            return self.undecided(neither, inside || straddles);
+        };
         if self.kind == Kind::Let {
-            self.add(at, seen, basis);
+            self.add(at, Some(seen), basis);
             if inside {
                 self.decided = true;
                 return Sampled::Valued(Valued {
@@ -720,25 +749,14 @@ impl Line {
             return self.after();
         }
         if let Some(ground) = against.ground(received, seen) {
-            self.add(at, seen, basis);
+            self.add(at, Some(seen), basis);
             let neither = Neither {
-                ground,
+                reason: ground.reason,
+                origin: Some(ground.origin),
                 value: received.lost.then(|| seen.value.clone()),
                 basis,
             };
-            if matches!(self.kind, Kind::Expect | Kind::Until | Kind::Hold(_)) {
-                // A weak sample is neither true nor false: it does not end an `expect` or a
-                // `wait until`, and it breaks a run of `for D` (FR judgment D-3).
-                if inside || straddles {
-                    self.weak = Some(neither);
-                }
-                self.run = None;
-                return self.after();
-            }
-            // `always` and `never` can no longer pass: the line is inconclusive there.
-            let mut judged = self.judged(self.received(), None, ground.verdict());
-            neither.show(&mut judged);
-            return Sampled::Judged(judged);
+            return self.undecided(neither, inside || straddles);
         }
         let met = match holds(against.test, &seen.value) {
             Holds::Yes => true,
@@ -749,7 +767,7 @@ impl Line {
         };
         let previous_ask = self.last_ask;
         let had = self.count;
-        self.add(at, seen, basis);
+        self.add(at, Some(seen), basis);
         let here = (interval(at), seen.value.clone(), seen.origin, basis);
         match (self.kind, met) {
             (Kind::Expect | Kind::Until, true) if inside => {
@@ -807,6 +825,24 @@ impl Line {
         self.after()
     }
 
+    /// After a sample that was neither true nor false, `within` the judging interval or across
+    /// its end: it does not end an `expect`, a `wait until` or a `let`, and it breaks a run of
+    /// `for D` (FR judgment D-3); `always` and `never` can no longer pass, so they are
+    /// inconclusive there.
+    fn undecided(&mut self, neither: Neither, within: bool) -> Sampled {
+        if matches!(self.kind, Kind::Always | Kind::Never) {
+            let verdict = Verdict::Inconclusive(neither.reason);
+            let mut judged = self.judged(self.received(), None, verdict);
+            neither.show(&mut judged);
+            return Sampled::Judged(judged);
+        }
+        if within {
+            self.weak = Some(neither);
+        }
+        self.run = None;
+        self.after()
+    }
+
     /// After a sample that decided nothing: the end of the line when it was the sample of
     /// `je`.
     fn after(&mut self) -> Sampled {
@@ -829,15 +865,14 @@ impl Line {
     /// more inside the window, else inconclusive (too few samples).
     fn at_end(&mut self) -> Judgement {
         let covered = self.covered && self.reached_end;
-        let weak = self.weak.as_ref().map(|weak| weak.ground.reason);
+        let weak = self.weak.as_ref().map(|weak| weak.reason);
         let none_inside = (self.inside == 0).then_some(InconclusiveReason::NoSample);
         let reason = match self.kind {
             Kind::Until => None,
             Kind::Expect | Kind::Let | Kind::Hold(_) if !covered => {
                 Some(InconclusiveReason::ObservationGap)
             }
-            Kind::Let => none_inside,
-            Kind::Expect => none_inside.or(weak),
+            Kind::Let | Kind::Expect => none_inside.or(weak),
             Kind::Hold(_) if self.lone => Some(InconclusiveReason::TooFewSamples),
             Kind::Hold(length) => match self.run {
                 Some(run)
@@ -857,7 +892,7 @@ impl Line {
         };
         if let Some(reason) = reason {
             let mut judged = self.judged(self.received(), None, Verdict::Inconclusive(reason));
-            if let Some(neither) = self.weak.take().filter(|weak| weak.ground.reason == reason) {
+            if let Some(neither) = self.weak.take().filter(|weak| weak.reason == reason) {
                 neither.show(&mut judged);
             }
             return judged;
@@ -881,10 +916,8 @@ impl Line {
                 judged
             }
             Kind::Expect | Kind::Until | Kind::Hold(_) => {
-                let (value, origin, basis) = match &self.last {
-                    Some((value, origin, basis)) => (Some(value.clone()), Some(*origin), *basis),
-                    None => (None, None, None),
-                };
+                let (seen, basis) = self.last.clone();
+                let (value, origin) = seen.unzip();
                 let mut judged = self.judged(self.received(), value, Verdict::Fail);
                 judged.origin = origin;
                 judged.basis = basis;
@@ -897,7 +930,7 @@ impl Line {
     /// first, and up to `je` at most: what lies after the end of the window is no gap of it),
     /// whether the time passed `je`, and, when it lies inside the window, what a pass that rests
     /// on the samples inside shows.
-    fn add(&mut self, at: TimeSpan, seen: &Observed, basis: Option<Basis>) {
+    fn add(&mut self, at: TimeSpan, seen: Option<&Observed>, basis: Option<Basis>) {
         let from = if self.count == 0 {
             self.span.start
         } else {
@@ -913,13 +946,16 @@ impl Line {
         self.last_ask = at.start;
         self.last_answer = at.end;
         self.count = self.count.saturating_add(1);
-        self.last = Some((seen.value.clone(), seen.origin, basis));
+        self.last = (seen.map(|seen| (seen.value.clone(), seen.origin)), basis);
         if at.start >= self.span.start && at.end <= self.span.end {
             if self.inside == 0 {
                 self.inside_first = at.start;
             }
             self.inside = self.inside.saturating_add(1);
             self.inside_last = at.end;
+            let Some(seen) = seen else {
+                return;
+            };
             self.inside_value = Some((seen.value.clone(), basis));
             self.inside_lowest = match self.inside_lowest {
                 Some(lowest) if lowest.at_most(&seen.origin) => Some(lowest),

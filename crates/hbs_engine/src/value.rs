@@ -19,7 +19,8 @@ use hbs_script::{CompareOp, ConditionTest, Radix, ValueExpr};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Filled {
     pub(crate) value: Value,
-    /// The origin of a `let` value; `None` for a loop variable, which the plan wrote.
+    /// The origin of a `let` value, and of a loop variable whose value is such a name's; `None`
+    /// for a loop variable whose value the plan wrote.
     pub(crate) origin: Option<Origin>,
     /// The value is a word its field declares "not known" (L5): a condition over it is
     /// neither true nor false.
@@ -79,7 +80,7 @@ pub(crate) fn weak_input(input: &ComputedInput) -> bool {
 /// declared order (`hbs_record.md`, "근원의 목록"): an argument that holds a name the run filled
 /// with an origin gives that origin; one that holds a computed value gives the origins that
 /// value rests on, in the order of the spelling table, each once; a written value, a profile's
-/// value, a default and a loop variable give none. An entry is "not known" (L5) when a value it
+/// value, a default and a loop variable over one give none. An entry is "not known" (L5) when a value it
 /// stands for is: the name's own value, or one entry of that origin of the computed value.
 fn inputs_of(args: &[(Name, PlanValue)], slots: &Slots) -> Vec<ComputedInput> {
     let mut inputs: Vec<ComputedInput> = Vec::new();
@@ -184,8 +185,6 @@ impl Slots {
 pub(crate) struct Resolved {
     pub(crate) value: Value,
     pub(crate) weak: bool,
-    /// It is an aggregate's value that lost samples.
-    pub(crate) lost: bool,
 }
 
 /// The value a plan value stands for now. A slot that holds no value answers why.
@@ -194,7 +193,6 @@ pub(crate) fn resolve(value: &PlanValue, slots: &Slots) -> Result<Resolved, Unfi
         Ok(Resolved {
             value: value.clone(),
             weak: false,
-            lost: false,
         })
     };
     match value {
@@ -204,7 +202,6 @@ pub(crate) fn resolve(value: &PlanValue, slots: &Slots) -> Result<Resolved, Unfi
             Slot::Filled(filled) => Ok(Resolved {
                 value: filled.value.clone(),
                 weak: filled.weak(),
-                lost: filled.lost,
             }),
             Slot::Missing(why) => Err(*why),
             // A slot no line filled yet: the line that fills it was never reached.
@@ -213,6 +210,23 @@ pub(crate) fn resolve(value: &PlanValue, slots: &Slots) -> Result<Resolved, Unfi
         // A form of value this version does not know: nothing to send or hold against.
         _ => Err(Unfilled::Errored),
     }
+}
+
+/// What a loop's variable holds for one value of its `for each`: a name's value with all that
+/// name rests on, or a value the plan wrote, which rests on nothing.
+pub(crate) fn listed(value: &PlanValue, slots: &Slots) -> Result<Filled, Unfilled> {
+    if let PlanValue::Slot(slot) = value
+        && let Slot::Filled(filled) = slots.get(*slot)
+    {
+        return Ok(filled.clone());
+    }
+    resolve(value, slots).map(|resolved| Filled {
+        value: resolved.value,
+        origin: None,
+        not_known: false,
+        inputs: None,
+        lost: false,
+    })
 }
 
 /// Every value of a list of arguments, in order.

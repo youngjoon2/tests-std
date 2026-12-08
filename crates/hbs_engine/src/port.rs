@@ -131,7 +131,8 @@ pub enum CallReply {
     /// The call ended as asked. A verb gives no value; a reading gives its fields.
     Done { values: Vec<Observed> },
     /// An aggregate reading ended as asked (ADR 0061 decision 8): its fields, and what the
-    /// adapter says they stand on. The host gives it for a reading whose type declares an
+    /// adapter says they stand on. A declared field without a value (the smallest or largest of
+    /// no item) is not among them. The host gives it for a reading whose type declares an
     /// aggregate and for nothing else; an aggregate's answer without a basis, or with a span that
     /// runs backwards, is one it does not understand.
     Aggregate { values: Vec<Observed>, basis: Basis },

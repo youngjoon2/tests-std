@@ -10,7 +10,9 @@ use hbs_engine::{CallReply, Input};
 use hbs_record::version7::{Basis, SessionWord};
 use hbs_record::{EventBody, LineValue, VerdictEvent};
 use hbs_schema::fixtures::{name, type_name};
-use hbs_schema::{ClockName, InconclusiveReason, Nanos, Origin, Value, Verdict};
+use hbs_schema::{
+    ClockName, InconclusiveReason, Nanos, NotEvaluatedReason, Origin, Value, Verdict,
+};
 
 use crate::harness::{Hooked, Twin, drive, engine, observed, point};
 use crate::stage_two::{runnable, started_for};
@@ -332,4 +334,61 @@ fn a_name_of_a_sample_that_lost_items_judges_nothing() {
         let good = judged(&body, &[covered(2)]);
         assert_eq!(good.verdict, Verdict::Pass, "{body}");
     }
+}
+
+/// A field an aggregate's answer leaves out (these answers hold `count` alone) has no value in any
+/// line that reads it: inconclusive (no sample; samples lost when the basis says so), without a
+/// value or an origin, and `count` of the same answer is judged. Catches a missing field that
+/// errs the line, one filled in from an earlier sample, and one that decides a line.
+#[test]
+fn a_field_an_aggregate_leaves_out_is_no_value_in_any_line() {
+    let field = "bus.rate.max_dlc id=1 window=25ms";
+    let window =
+        |line: &str| format!("  bus.send id=1 data=hex\"01\"\n    within 300 ms\n      {line}\n");
+    let no_sample = Verdict::Inconclusive(InconclusiveReason::NoSample);
+    for (body, rates, verdict) in [
+        (format!("  expect {field} == 2\n"), covered(2), no_sample),
+        (format!("  expect {field} == 2\n"), lost(2), SAMPLES_LOST),
+        (
+            window(&format!("expect {field} == 2")),
+            covered(2),
+            no_sample,
+        ),
+        (
+            window(&format!("always {field} == 2")),
+            covered(2),
+            no_sample,
+        ),
+        (
+            window(&format!("never {field} == 2")),
+            covered(2),
+            no_sample,
+        ),
+        (window(&format!("let x = {field}")), covered(2), no_sample),
+        (format!("  let x = {field}\n"), covered(2), no_sample),
+        // The timeout of a `wait until` is a fail whatever its samples (D-2).
+        (
+            format!("  wait until {field} == 2 timeout 300 ms\n"),
+            covered(2),
+            Verdict::Fail,
+        ),
+    ] {
+        let line = judged(&body, &[rates]);
+        assert_eq!((line.verdict, line.basis), (verdict, rates.1), "{body}");
+        assert_eq!((line.value, line.origin), (None, None), "{body}");
+        let count = "  expect bus.rate.count id=1 window=25ms == 2\n";
+        if verdict == no_sample {
+            let after = judged(&format!("{body}{count}"), &[rates]);
+            assert_eq!(after.verdict, Verdict::Pass, "{body}");
+        }
+    }
+    // The name such a `let` did not fill is read as any the line failed to fill (X3).
+    let named = judged(
+        &format!("  let x = {field}\n  expect $x == 2\n"),
+        &[covered(2)],
+    );
+    assert_eq!(
+        named.verdict,
+        Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure)
+    );
 }

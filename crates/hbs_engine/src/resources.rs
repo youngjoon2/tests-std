@@ -7,7 +7,7 @@
 use hbs_catalog::DeviceType;
 use hbs_catalog::session::Aggregate;
 use hbs_record::version7::Basis;
-use hbs_schema::{Name, Value};
+use hbs_schema::{InconclusiveReason, Name, Value};
 
 use crate::port::CallReply;
 
@@ -97,6 +97,19 @@ impl Received {
                 (None, Some(_)) | (Some(_), None) => true,
             };
         Received { reply, lost }
+    }
+
+    /// Why a field the answer does not hold has no value, when it may lack one: an aggregate
+    /// reading leaves out what nothing it counted gave (the smallest or largest of no item).
+    /// `None` for every other answer, which holds its every field.
+    pub(crate) fn missing(&self) -> Option<InconclusiveReason> {
+        self.reply.basis().map(|_| {
+            if self.lost {
+                InconclusiveReason::SamplesLost
+            } else {
+                InconclusiveReason::NoSample
+            }
+        })
     }
 
     pub(crate) fn basis(&self) -> Option<Basis> {

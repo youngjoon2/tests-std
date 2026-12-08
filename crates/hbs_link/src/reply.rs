@@ -586,7 +586,8 @@ fn outcome_detail(outcome: Outcome) -> Detail {
 }
 
 /// The values of a done reading, in the reply's order, when the reply holds every field the
-/// reading declares exactly once and nothing else, every value fits its field's type, every
+/// reading declares exactly once and nothing else (an aggregate reading may leave out a field
+/// that has no value: the smallest or largest of no item), every value fits its field's type, every
 /// origin is one this version knows and not above the reading's declared origin, and every
 /// clock is one this version knows. `None` otherwise. The time and the clock are kept as
 /// reported; they are recorded, not used to judge (design 7).
@@ -595,7 +596,7 @@ fn observed(
     reading: &Reading,
     units: &UnitTable,
 ) -> Option<Vec<Observed>> {
-    if values.len() != reading.fields.len() {
+    if !reading.aggregate && values.len() != reading.fields.len() {
         return None;
     }
     let mut seen = vec![false; reading.fields.len()];

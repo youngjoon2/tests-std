@@ -982,6 +982,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `record7/files.txt` | `hbs-digests 1` | `hbs_run_store.md`의 「P3-C2」 | `session/syntax/profiles/ramp.csv`, `artifacts/trace.csv`, `artifacts/dump.txt`의 다이제스트 |
 | `aggregate/basis.cases` | `hbs-basis 1` | `hbs_engine.md`의 「P3-C2」 | 집계의 근거와 그 결과의 사례 아홉 |
 | `aggregate/project/` | UTF-8, LF | 같음 | 꾸러미 P3-AGG가 더함. 팩 `rig`의 타입 `rig.counter@1`(사건 `seen`을 세는 집계 읽기 `rate`와 그 쌍둥이), 프로필, 테스트 넷(통과, 실패, 판정 불가(표본 잃음), 창·`wait until`·`let`). `hbs_cli`의 `tests/p3_agg`가 제 설치의 제품 팩 자리에 팩을 두고 시뮬레이션으로 돌린다 |
+| `aggregate/silent/` | UTF-8, LF | 같음 | 꾸러미 P3-AGG가 더함. 아무것도 오지 않는 `rig.bus`(`session/pack`)의 프로필과 테스트 둘: `count == 0`의 통과, 값이 없는 `max_dlc`의 판정 불가(표본 없음). 같은 시험이 돌린다 |
 | `artifacts/outcomes.cases` | `hbs-artifact-outcomes 1` | `hbs_run_store.md`의 「P3-C2」 | 호스트의 잼의 사례 열하나(결과 여섯, 실행 폴더 밖 포함) |
 | `artifacts/trace.csv`, `artifacts/dump.txt` | 없음(바이트) | 같음 | 손 아티팩트의 내용(24바이트, 16바이트). 선언 이름은 `trace`, `dump`이고 파일 이름의 확장자는 이 폴더의 것이다 |
 | `secret/redact.cases` | `hbs-redact 2` | `hbs_wire.md`의 「P3-C2」 | 가림의 사례 열넷(수정 회차 1에서 판 2: 왼쪽 먼저, `bytes` 값, 이스케이프된 꼴, 표지 글 안, 빈 값, 짧은 값을 더함) |

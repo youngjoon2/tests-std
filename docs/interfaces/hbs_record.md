@@ -1264,7 +1264,7 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 | `command` | `Command { command, output }` | `let x = call …`: 코드 명령의 선언된 출력 하나. `command`는 그 명령의 `command_value` 줄과 같은 철자의 id(`<이름>@<major>`), `output`은 출력 이름. 판 2 |
 | `from` | `From(name)` | `let y = $x`: 다른 이름의 값을 옮긴 것. `$`가 없는 이름. 판 2 |
 
-`origin`은 읽기와 코드 명령의 출력에는 언제나 있다. 이름 복사에는 그 이름이 지닌 출처이고, 그 이름이 출처를 지니지 않으면(계획이 적은 값인 반복 변수) 없다. 이름 복사에는 증거 구간과 시계가 없다: 그 값의 시각은 옮겨 온 이름의 줄에 있다. 값이 없는 이름(오류로 끝났거나 닿지 않은 `let`)을 옮긴 `let`은 값이 없어 줄이 없다. 접기는 `let` 줄을 그 단계의 자리에 두고 판정하지 않는다(6.5절). 판 1 기록에서 `command`와 `from`은 `Misplaced`다. 화면 표시는 FX-UI2e다.
+`origin`은 읽기와 코드 명령의 출력에는 언제나 있다. 이름 복사에는 그 이름이 지닌 출처이고, 그 이름이 출처를 지니지 않으면(계획이 적은 값을 도는 반복 변수) 없다. 이름 복사에는 증거 구간과 시계가 없다: 그 값의 시각은 옮겨 온 이름의 줄에 있다. 값이 없는 이름(오류로 끝났거나 닿지 않은 `let`)을 옮긴 `let`은 값이 없어 줄이 없다. 접기는 `let` 줄을 그 단계의 자리에 두고 판정하지 않는다(6.5절). 판 1 기록에서 `command`와 `from`은 `Misplaced`다. 화면 표시는 FX-UI2e다.
 
 **사건 줄의 약한 항목(D-3을 넓힘, `hbs_engine.md` 16.4절 E8).** 기준 기록 `fixtures/s2/runs/stream_faults.run.jsonl`의 n 40, 41을 손으로 다시 썼다. 약한 출처의 맞는 항목이 이제 `expect`를 끝내지 않으므로 `never`(38행, 통과)와 `expect`(39행, 판정 불가(약한 근거), `through` 3.5 s)가 둘 다 창 끝에 줄 차례로 정해진다(n 40이 `never`, n 41이 `expect`). `events_stream_faults()`, `result_stream_faults()`도 같이 고쳤다. 다른 기준 기록의 바이트는 그대로다.
 
@@ -1532,7 +1532,7 @@ pub mod started_by {
 | `let` | `origin` 뒤에 `computed_from?` | 출처가 `computed`일 때만 있다. 꼴은 `from`과 같다. `let`의 `from`은 이름 복사의 근원 이름(판 2)이라 같은 이름을 쓰지 않는다. 계산 값의 `let`에는 `evidence`와 `clock`이 없다(계산 값에는 장비의 시각이 없다) |
 | `verdict` | `origin?` 뒤에 `computed_from?` | 판정한 값의 출처가 `computed`일 때만 있다. 그 줄에는 `window`, `evidence`, `clock`이 없고 `samples`는 1이다 |
 
-- **근원의 목록.** 원소는 `{arg, origin}`이고 인자의 선언 차례다. 출처가 있는 값을 받은 인자만 든다(리터럴, `$dut.` 값, 반복 변수는 출처가 없다). 계산 값을 받은 인자는 그 값의 근원들로 푼다: 한 인자에 원소가 여럿일 수 있고, 한 인자 안의 차례는 `hbs_schema::Origin`의 철자 표의 차례이며, 같은 (인자, 출처)는 한 번이다. 그래서 `computed`는 원소의 `origin`이 되지 않는다. 출처 있는 인자가 하나도 없으면 `[]`다.
+- **근원의 목록.** 원소는 `{arg, origin}`이고 인자의 선언 차례다. 출처가 있는 값을 받은 인자만 든다(리터럴, `$dut.` 값, 계획이 적은 값을 도는 반복 변수는 출처가 없다). 계산 값을 받은 인자는 그 값의 근원들로 푼다: 한 인자에 원소가 여럿일 수 있고, 한 인자 안의 차례는 `hbs_schema::Origin`의 철자 표의 차례이며, 같은 (인자, 출처)는 한 번이다. 그래서 `computed`는 원소의 `origin`이 되지 않는다. 출처 있는 인자가 하나도 없으면 `[]`다.
 - **약한 근원.** 근원에 `unknown`이나 `commanded_unconfirmed`가 있는 값의 조건은 참도 거짓도 아니다: 판정 불가(`weak_origin`). 그 판정 줄에는 값이 없고 `origin` `computed`와 `computed_from`이 있다(5.2절의 「판정 불가」: 약한 근거면 `origin`).
 - **「모름」 낱말의 근원(판정 J132 4).** 인자가 받은 값이 그 필드가 선언한 「모름」 낱말(L5, `hbs_engine.md` 16.5절)이면 그 원소에 선택 멤버 `weak`가 `origin` 뒤에 선다. 철자는 하나, `not_known`이다(신원 점검의 까닭 `not_known`과 같은 낱말, 4.3절의 낱말 하나짜리 멤버처럼 라벨 타입 없이 참거짓 필드 `ComputedInput::not_known`). 참일 때만 쓰고, 다른 철자나 `false`는 그 멤버의 `WrongType`이다. 계산 값을 받은 인자는 그 값의 원소에서 온다: 같은 (인자, 출처)로 합친 원소는 그 가운데 하나라도 「모름」이면 `weak`를 갖는다. 그런 원소가 하나라도 있는 계산 값의 조건은 판정 불가(`weak_origin`)이고, 그 낱말에 직접 건 조건과 같다. 예: `{"arg":"state","origin":"setpoint_readback","weak":"not_known"}`. 판 5 안의 넓힘이고 판은 그대로다.
 - **이름 복사.** `let y = $x`의 `x`가 계산 값이면 `y`의 줄은 `from` `x`, `origin` `computed`, `computed_from`(그 값의 것 그대로)이다.

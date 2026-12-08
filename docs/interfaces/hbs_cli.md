@@ -691,7 +691,7 @@ S3-N4l 뒤 연결·구독·응답 판정의 구현은 hbs_link에 있다(계약 
 
 | 호스트가 본 것 | `CallReply` | 기록되는 자세한 것 |
 |---|---|---|
-| 결과, `outcome` `done`, 모르는 멤버 없음, 동작이면 `values`가 비었고, 읽기면 `values`가 그 읽기가 선언한 필드를 정확히 하나씩 갖고(값 하나짜리 읽기는 읽기 이름의 필드 하나), 값마다 `value_from_wire`가 받고, 출처가 이 판이 아는 철자이고 그 읽기가 선언한 출처(상한)보다 높지 않고, 시계가 이 판이 아는 철자 | `Done { values }`(집계 읽기는 근거가 있어야 하고 `Aggregate { values, basis }`다, 그 밖의 답에 근거가 있으면 알아듣지 못함: `hbs_wire.md`의 「집계의 근거」). `values`는 응답의 순서로 `Observed { name, value, origin, t, clock }`이고 `t`와 `clock`은 알린 그대로다 | 없다 |
+| 결과, `outcome` `done`, 모르는 멤버 없음, 동작이면 `values`가 비었고, 읽기면 `values`가 그 읽기가 선언한 필드를 정확히 하나씩 갖고(값 하나짜리 읽기는 읽기 이름의 필드 하나), 값마다 `value_from_wire`가 받고, 출처가 이 판이 아는 철자이고 그 읽기가 선언한 출처(상한)보다 높지 않고, 시계가 이 판이 아는 철자 | `Done { values }`(집계 읽기는 값이 없는 선언 필드를 빼도 되고, 근거가 있어야 하며 `Aggregate { values, basis }`다, 그 밖의 답에 근거가 있으면 알아듣지 못함: `hbs_wire.md`의 「집계의 근거」). `values`는 응답의 순서로 `Observed { name, value, origin, t, clock }`이고 `t`와 `clock`은 알린 그대로다 | 없다 |
 | 결과, `outcome` `rejected`, 모르는 멤버 없음, `values` 빔 | `DeviceRejected` | `{kind: rejected}` |
 | 결과, `outcome` `failed`, 모르는 멤버 없음, `values` 빔 | `Failed` | `{kind: failed}` |
 | 오류, 종류 `rejected`, `unsupported`, `out_of_range` | `AdapterRejected` | `{kind: <종류의 철자>, text: <detail>}`(`detail`이 없으면 `text` 없음) |

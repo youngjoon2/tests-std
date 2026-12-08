@@ -1,7 +1,8 @@
 //! Package P3-AGG (ADR 0061 decision 8): tests that read an aggregate reading run through the real
 //! `hbs.exe` and simulator. The hand project is `fixtures/s15/aggregate/project`: the pack `rig`,
 //! whose type `rig.counter@1` counts its event reading `seen` over a window, and one test file
-//! whose tests each end another way. The pack stands in the product pack place of the test's own
+//! whose tests each end another way. `fixtures/s15/aggregate/silent` runs the hand type `rig.bus@1`
+//! of `fixtures/s15/session/pack`, on whose bus nothing comes. The pack stands in the product pack place of the test's own
 //! install, so the run needs no permission of this PC. Each run is awaited to its exit.
 
 use std::ffi::OsString;
@@ -15,17 +16,15 @@ use crate::support::{self, Simulator, supervised};
 
 const MS: u64 = 1_000_000;
 
-/// The install of the real programs with the pack, and the project: `hbs.exe` and the project.
-fn prepared(case: &Path) -> (PathBuf, PathBuf) {
+/// The install of the real programs with the pack of the folder `pack` of the repository, and a
+/// copy of the project `from`: `hbs.exe` and the project.
+fn prepared(case: &Path, from: &str, pack: &str) -> (PathBuf, PathBuf) {
     let install = case.join("install");
     let hbs = support::install(&install, Simulator::Real);
     let project = case.join("project");
+    support::copy_tree(&support::in_repository(from), &project);
     support::copy_tree(
-        &support::in_repository("fixtures/s15/aggregate/project"),
-        &project,
-    );
-    support::copy_tree(
-        &project.join("packs").join("rig"),
+        &support::in_repository(pack),
         &install.join("packs").join("rig"),
     );
     (hbs, project)
@@ -69,14 +68,15 @@ fn hbs_exe(hbs: &Path, project: &Path, words: &[&str]) -> (Option<i64>, String) 
     (ran.exit_code, String::from_utf8(printed).unwrap())
 }
 
-/// `hbs run --simulated` of the test `title` alone, into `runs-<place>`.
-fn run(hbs: &Path, project: &Path, title: &str, place: u32) -> Ran {
+/// `hbs run --simulated` of the test `title` of `file` alone with the profile `dut`, into
+/// `runs-<place>`.
+fn run_of(hbs: &Path, project: &Path, [file, dut]: [&str; 2], title: &str, place: u32) -> Ran {
     let out = format!("runs-{place}");
     let words = [
         "run",
-        "tests/rate.hbt",
+        file,
         "--dut",
-        "duts/rig.dut.toml",
+        dut,
         "--simulated",
         "--out",
         &out,
@@ -97,6 +97,12 @@ fn run(hbs: &Path, project: &Path, title: &str, place: u32) -> Ran {
         out: printed,
         lines,
     }
+}
+
+/// [`run_of`] of the test file of `fixtures/s15/aggregate/project`.
+fn run(hbs: &Path, project: &Path, title: &str, place: u32) -> Ran {
+    let files = ["tests/rate.hbt", "duts/rig.dut.toml"];
+    run_of(hbs, project, files, title, place)
 }
 
 /// What the twin says of a window that ends at `to` ms and starts at `from` ms.
@@ -121,7 +127,11 @@ fn aggregate_readings_pass_fail_and_stay_inconclusive_in_the_simulator() {
         return;
     }
     let case = support::case_folder();
-    let (hbs, project) = prepared(&case);
+    let (hbs, project) = prepared(
+        &case,
+        "fixtures/s15/aggregate/project",
+        "fixtures/s15/aggregate/project/packs/rig",
+    );
 
     let words = ["check", "tests/rate.hbt", "--dut", "duts/rig.dut.toml"];
     let (code, printed) = hbs_exe(&hbs, &project, &words);
@@ -191,4 +201,40 @@ fn aggregate_readings_pass_fail_and_stay_inconclusive_in_the_simulator() {
             (Verdict::Pass, None),
         ]
     );
+}
+
+/// On a bus where nothing came, `count == 0` passes although the same answer has no largest
+/// `dlc`, and only the line that reads that field stays inconclusive (표본 없음), without a value.
+/// Catches the whole answer taken as not understood, and a largest of nothing filled in (the
+/// line's 0 would pass).
+#[test]
+fn nothing_came_is_a_count_of_zero_and_no_largest_value() {
+    if supervised("p3_agg::nothing_came_is_a_count_of_zero_and_no_largest_value") {
+        return;
+    }
+    let case = support::case_folder();
+    let (hbs, project) = prepared(
+        &case,
+        "fixtures/s15/aggregate/silent",
+        "fixtures/s15/session/pack",
+    );
+    let files = ["tests/silent.hbt", "duts/bus.dut.toml"];
+    let covered = Some(basis(0, 0, 25));
+
+    let silent = run_of(&hbs, &project, files, "Nothing came", 1);
+    assert_eq!(silent.code, Some(0), "{}", silent.out);
+    let [verdict] = silent.verdicts()[..] else {
+        panic!("{:#?}", silent.lines);
+    };
+    assert_eq!((verdict.verdict, verdict.basis), (Verdict::Pass, covered));
+
+    let largest = run_of(&hbs, &project, files, "The largest of nothing", 2);
+    assert_eq!(largest.code, Some(1), "{}", largest.out);
+    let [missing, count] = largest.verdicts()[..] else {
+        panic!("{:#?}", largest.lines);
+    };
+    let no_sample = Verdict::Inconclusive(InconclusiveReason::NoSample);
+    assert_eq!((missing.verdict, missing.basis), (no_sample, covered));
+    assert_eq!((&missing.value, missing.origin), (&None, None));
+    assert_eq!(count.verdict, Verdict::Pass);
 }
