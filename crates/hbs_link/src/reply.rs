@@ -7,8 +7,12 @@
 //! `detail`) is not understood: the call's result is unknown and the received `result` or
 //! `error` member is kept as it came. The mapping does not depend on why the engine asked.
 
-use crate::{ReadingDeclaration as Reading, TypeDeclaration as DeviceType};
-use hbs_engine::{CallKind, CallReply, ExchangeOutcome, Observed, SafeChannelResult, UnknownCause};
+use crate::{ReadingDeclaration as Reading, SessionDeclaration, TypeDeclaration as DeviceType};
+use hbs_engine::{
+    CallKind, CallReply, ExchangeOutcome, Observed, SafeChannelResult, SessionOutcome, UnknownCause,
+};
+use hbs_record::SafePlanLine;
+use hbs_record::version7::{SafeSessionLine, SessionWord};
 use hbs_rpc::{Message, MessageKind, RawValue};
 use hbs_schema::{Detail, Name, Nanos, Rating, UnitTable};
 use hbs_wire::device::{
@@ -16,6 +20,7 @@ use hbs_wire::device::{
     SafeChannel, SafeDone, SafePlanStored, SimAdvanced, Subscribed, ValueOut, ratings_from_wire,
     value_from_wire,
 };
+use hbs_wire::session::SessionReply;
 use hbs_wire::{Known, PROTOCOL};
 
 use crate::why::Why;
@@ -377,41 +382,113 @@ pub fn stored(message: &Message, revision: u64) -> ExchangeOutcome {
     }
 }
 
-/// The reply to `device.safe` of a role opened as `endpoint` and `channel`
-/// (`hbs_cli.md` 11.2): done when every channel of the reply is that endpoint's opened
-/// channel, each named once; the channels say, in the reply's order, whether the plan's verb
-/// was sent. A reply that names one channel twice makes two claims about it and is not
-/// understood (FB-8): what it says of that channel would depend on which entry is taken. A
-/// reply that is not done has no channels.
-pub fn safe_done(
+/// The reply to `device.safe` of a device opened with `opened` (endpoint and channel), held
+/// against the plans it may hold (SR2 to SR4, `hbs_cli.md`, "P3-C2A"; none: a plan without
+/// entries). It is understood when its channels are opened ones, each named once, or as often as
+/// one of the plans acts on it, and its sessions are that plan's: a reply that names a channel
+/// otherwise makes two claims about it (FB-8). Then what it says, in its order. A reply that is
+/// not done says nothing.
+pub fn safe_planned(
     message: &Message,
-    endpoint: &str,
-    channel: &str,
-) -> (ExchangeOutcome, Vec<SafeChannelResult>) {
-    match member(message) {
-        Some(Member::Result(raw)) => match safe_body(raw) {
-            Some(body)
-                if body
-                    .channels
-                    .iter()
-                    .all(|entry| entry.endpoint == endpoint && entry.channel == channel)
-                    && each_once(&body.channels) =>
-            {
-                let channels = body
-                    .channels
-                    .into_iter()
-                    .map(|entry| SafeChannelResult {
-                        channel: entry.channel,
-                        commanded: Some(entry.commanded),
-                    })
-                    .collect();
-                (ExchangeOutcome::Done, channels)
+    opened: &[(&str, &str)],
+    plans: &[Vec<SafePlanLine>],
+) -> (
+    ExchangeOutcome,
+    Vec<SafeChannelResult>,
+    Vec<SafeSessionLine>,
+) {
+    let nothing = |outcome| (outcome, Vec::new(), Vec::new());
+    let raw = match member(message) {
+        Some(Member::Result(raw)) => raw,
+        Some(Member::Error(raw)) => return nothing(exchange_answered(message, raw)),
+        None => return nothing(exchange_unknown(message)),
+    };
+    let empty = [Vec::new()];
+    let plans = if plans.is_empty() { &empty } else { plans };
+    let Some((body, sessions)) = understood::<SafeDone>(raw)
+        .filter(|body| plans.iter().any(|plan| answers(body, opened, plan)))
+        .and_then(|body| {
+            let sessions = body.sessions.iter().flatten().map(safe_session);
+            let sessions = sessions.collect::<Option<Vec<_>>>()?;
+            Some((body, sessions))
+        })
+    else {
+        return nothing(exchange_unknown(message));
+    };
+    let channels = body
+        .channels
+        .into_iter()
+        .map(|entry| SafeChannelResult {
+            channel: entry.channel,
+            commanded: Some(entry.commanded),
+        })
+        .collect();
+    (ExchangeOutcome::Done, channels, sessions)
+}
+
+/// Whether `body` can be the answer of a device that ran `plan` (SR3).
+fn answers(body: &SafeDone, opened: &[(&str, &str)], plan: &[SafePlanLine]) -> bool {
+    let every_opened = body.channels.iter().all(|entry| {
+        opened
+            .iter()
+            .any(|(endpoint, channel)| entry.endpoint == *endpoint && entry.channel == *channel)
+    });
+    let as_often = opened.iter().all(|(endpoint, channel)| {
+        let named = body
+            .channels
+            .iter()
+            .filter(|entry| entry.endpoint == *endpoint && entry.channel == *channel)
+            .count();
+        let acted = plan
+            .iter()
+            .filter(|entry| entry.session_id.is_none() && entry.channel == *channel)
+            .count();
+        if acted <= 1 {
+            named <= 1
+        } else {
+            named == 0 || named == acted
+        }
+    });
+    let planned: Vec<&str> = plan
+        .iter()
+        .filter_map(|entry| entry.session_id.as_deref())
+        .collect();
+    let sessions = match &body.sessions {
+        None => planned.is_empty(),
+        Some(said) => {
+            let named = said.iter().map(|session| session.session_id.as_str());
+            !planned.is_empty() && named.eq(planned)
+        }
+    };
+    every_opened && as_often && sessions
+}
+
+/// What a safe's answer says of one session. `None`: a spelling this version does not know.
+fn safe_session(said: &hbs_wire::session::SafeSession) -> Option<SafeSessionLine> {
+    let Known::Known(state) = said.state else {
+        return None;
+    };
+    let reason = match &said.reason {
+        None => None,
+        Some(reason) => {
+            let Known::Known(kind) = reason.kind else {
+                return None;
+            };
+            if reason.detail.as_deref() == Some("") {
+                return None;
             }
-            Some(_) | None => (exchange_unknown(message), Vec::new()),
-        },
-        Some(Member::Error(raw)) => (exchange_answered(message, raw), Vec::new()),
-        None => (exchange_unknown(message), Vec::new()),
-    }
+            Some(Detail {
+                kind: kind.as_str().to_owned(),
+                text: reason.detail.clone(),
+            })
+        }
+    };
+    Some(SafeSessionLine {
+        session_id: said.session_id.clone(),
+        commanded: Some(said.commanded),
+        state: SessionWord::parse(state.as_str())?,
+        reason,
+    })
 }
 
 /// No endpoint and channel is named by two entries of a `device.safe` reply.
@@ -527,6 +604,8 @@ pub fn invoked(
                         CallKind::Reading => {
                             reading.and_then(|reading| observed(&body.values, reading, units))
                         }
+                        // A session's call is not sent as `device.invoke`.
+                        _ => None,
                     };
                     let aggregate = kind == CallKind::Reading
                         && reading.is_some_and(|reading| reading.aggregate);
@@ -552,28 +631,135 @@ pub fn invoked(
                 }
             }
         }
-        Some(Member::Error(raw)) => match answered(raw) {
-            Some((kind, text)) => {
-                let detail = error_detail(kind, text);
-                match kind {
-                    ErrorKind::Rejected | ErrorKind::Unsupported | ErrorKind::OutOfRange => {
-                        CallReply::AdapterRejected { detail }
-                    }
-                    ErrorKind::NotSent => CallReply::NotSent { detail },
-                    ErrorKind::OutcomeUnknown => CallReply::Unknown {
-                        cause: UnknownCause::AdapterSaidUnknown,
-                        detail,
-                    },
-                    ErrorKind::Io => CallReply::Unknown {
-                        cause: UnknownCause::Io,
-                        detail,
-                    },
-                }
-            }
-            None => call_unknown(message),
-        },
+        Some(Member::Error(raw)) => call_error(message, raw),
         None => call_unknown(message),
     }
+}
+
+/// The error reply to a call.
+fn call_error(message: &Message, raw: &RawValue) -> CallReply {
+    let Some((kind, text)) = answered(raw) else {
+        return call_unknown(message);
+    };
+    let detail = error_detail(kind, text);
+    match kind {
+        ErrorKind::Rejected | ErrorKind::Unsupported | ErrorKind::OutOfRange => {
+            CallReply::AdapterRejected { detail }
+        }
+        ErrorKind::NotSent => CallReply::NotSent { detail },
+        ErrorKind::OutcomeUnknown => CallReply::Unknown {
+            cause: UnknownCause::AdapterSaidUnknown,
+            detail,
+        },
+        ErrorKind::Io => CallReply::Unknown {
+            cause: UnknownCause::Io,
+            detail,
+        },
+    }
+}
+
+/// The reply to a session's call of `kind` (the table of `hbs_cli.md`, "P3-C2"). `declared`: the
+/// fields of the session; `None` when the role's type has none of that name: then no reply of it
+/// is understood. No host asks for artifacts yet, so a reply that reports some is not understood.
+pub fn session(
+    message: &Message,
+    kind: CallKind,
+    declared: Option<&SessionDeclaration>,
+    units: &UnitTable,
+) -> CallReply {
+    match member(message) {
+        Some(Member::Result(raw)) => understood::<SessionReply>(raw)
+            .filter(|body| body.artifacts.is_none())
+            .and_then(|body| session_reply(&body, kind, declared?, units))
+            .unwrap_or_else(|| call_unknown(message)),
+        Some(Member::Error(raw)) => call_error(message, raw),
+        None => call_unknown(message),
+    }
+}
+
+fn session_reply(
+    body: &SessionReply,
+    kind: CallKind,
+    declared: &SessionDeclaration,
+    units: &UnitTable,
+) -> Option<CallReply> {
+    use SessionWord::{Failed, Finished, Running, Stopped, Unknown};
+    let (Known::Known(outcome), Known::Known(state)) = (&body.outcome, &body.state) else {
+        return None;
+    };
+    let state = SessionWord::parse(state.as_str())?;
+    let outcome = match outcome {
+        Outcome::Done => {
+            let values = match &body.values {
+                Some(values) => session_values(values, declared, units)?,
+                None => Vec::new(),
+            };
+            let fits = match kind {
+                CallKind::SessionStart(_) => matches!(state, Running | Finished),
+                CallKind::SessionUpdate(_) => state != Unknown,
+                CallKind::SessionRead(_) if state == Running => {
+                    values.len() == declared.fields.len()
+                }
+                CallKind::SessionRead(_) => state != Unknown && body.values.is_none(),
+                CallKind::SessionStop(_) => matches!(state, Stopped | Finished | Failed),
+                CallKind::Verb | CallKind::Reading => false,
+            };
+            if !fits {
+                return None;
+            }
+            SessionOutcome::Done { values }
+        }
+        refused @ (Outcome::Rejected | Outcome::Failed) => {
+            let started = matches!(kind, CallKind::SessionStart(_));
+            let fits = match state {
+                Running => !started,
+                Failed | Unknown => true,
+                Finished | Stopped => false,
+            };
+            if !fits || body.values.is_some() {
+                return None;
+            }
+            let detail = outcome_detail(*refused);
+            match refused {
+                Outcome::Rejected => SessionOutcome::DeviceRejected { detail },
+                _ => SessionOutcome::Failed { detail },
+            }
+        }
+    };
+    Some(CallReply::Session { outcome, state })
+}
+
+/// The fields a session's reply gave, each declared, once, of its type and not above its origin.
+fn session_values(
+    values: &[(String, ValueOut)],
+    declared: &SessionDeclaration,
+    units: &UnitTable,
+) -> Option<Vec<Observed>> {
+    let mut taken: Vec<Observed> = Vec::with_capacity(values.len());
+    for (name, raw) in values {
+        let (field, ceiling) = declared
+            .fields
+            .iter()
+            .find(|(field, _)| field.name.as_str() == name)?;
+        if taken.iter().any(|seen| seen.name == field.name) {
+            return None;
+        }
+        let value = value_from_wire(raw, &field.value_type, units).ok()?;
+        let (Known::Known(origin), Known::Known(clock)) = (&raw.origin, &raw.clock) else {
+            return None;
+        };
+        if !origin.at_most(ceiling) {
+            return None;
+        }
+        taken.push(Observed {
+            name: field.name.clone(),
+            value,
+            origin: *origin,
+            t: raw.t,
+            clock: *clock,
+        });
+    }
+    Some(taken)
 }
 
 /// The detail of a device's own answer `rejected` or `failed`: its spelling, no text (the
@@ -642,7 +828,8 @@ pub struct Advance {
     /// The host's now when the reply came: the instant of the last stream message handed over
     /// under the advance, or `from` (`hbs_cli.md` 21.2).
     pub now: Nanos,
-    /// Whether the connection holds a subscription (a session with one follows V5).
+    /// Whether the connection holds a subscription, or a session that may send its event (V8):
+    /// then the advance follows V5.
     pub subscribed: bool,
     /// The stream messages handed to the engine under the advance.
     pub streams: usize,

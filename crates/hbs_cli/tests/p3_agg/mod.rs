@@ -21,7 +21,7 @@ const MS: u64 = 1_000_000;
 
 /// The install of the real programs with the pack of the folder `pack` of the repository, and a
 /// copy of the project `from`: `hbs.exe` and the project.
-fn prepared(case: &Path, from: &str, pack: &str) -> (PathBuf, PathBuf) {
+pub(crate) fn prepared(case: &Path, from: &str, pack: &str) -> (PathBuf, PathBuf) {
     let install = case.join("install");
     let hbs = support::install(&install, Simulator::Real);
     let project = case.join("project");
@@ -34,10 +34,10 @@ fn prepared(case: &Path, from: &str, pack: &str) -> (PathBuf, PathBuf) {
 }
 
 /// What one run of one test gave.
-struct Ran {
-    code: Option<i64>,
-    out: String,
-    lines: Vec<EventBody>,
+pub(crate) struct Ran {
+    pub(crate) code: Option<i64>,
+    pub(crate) out: String,
+    pub(crate) lines: Vec<EventBody>,
 }
 
 impl Ran {
@@ -52,7 +52,7 @@ impl Ran {
             .collect()
     }
 
-    fn verdicts(&self) -> Vec<&VerdictEvent> {
+    pub(crate) fn verdicts(&self) -> Vec<&VerdictEvent> {
         self.lines
             .iter()
             .filter_map(|line| match line {
@@ -73,7 +73,13 @@ fn hbs_exe(hbs: &Path, project: &Path, words: &[&str]) -> (Option<i64>, String) 
 
 /// `hbs run --simulated` of the test `title` of `file` alone with the profile `dut`, into
 /// `runs-<place>`.
-fn run_of(hbs: &Path, project: &Path, [file, dut]: [&str; 2], title: &str, place: u32) -> Ran {
+pub(crate) fn run_of(
+    hbs: &Path,
+    project: &Path,
+    [file, dut]: [&str; 2],
+    title: &str,
+    place: u32,
+) -> Ran {
     let out = format!("runs-{place}");
     let words = [
         "run",

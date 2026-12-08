@@ -68,7 +68,8 @@ fn a_safe_answer_that_speaks_of_sessions_is_not_understood() {
                 if detail.text.as_deref() == Some(text.as_str())
         )
     };
-    let (outcome, channels) = reply::safe_done(&message, "twin", "twin");
+    let opened = [("twin", "twin")];
+    let (outcome, channels, _) = reply::safe_planned(&message, &opened, &[]);
     assert!(unknown(&outcome), "{outcome:?}");
     assert!(channels.is_empty());
     let (outcome, channels) = reply::session_safe(&message, &device);
@@ -82,7 +83,7 @@ fn a_safe_answer_that_speaks_of_sessions_is_not_understood() {
             ..done
         },
     );
-    let (outcome, channels) = reply::safe_done(&plain, "twin", "twin");
+    let (outcome, channels, _) = reply::safe_planned(&plain, &opened, &[]);
     assert_eq!((outcome, channels.len()), (ExchangeOutcome::Done, 1));
     let (outcome, channels) = reply::session_safe(&plain, &device);
     assert_eq!((outcome, channels.len()), (ExchangeOutcome::Done, 1));
@@ -304,11 +305,10 @@ fn the_hand_cases_the_host_does_not_understand_are_the_ones_it_refuses() {
     assert_eq!(refused, 2);
 }
 
-/// The adapter's messages of bundle E on a connection that runs no session: each request of the
-/// bundle sent back at the host is a request to refuse (`Received::Request`, answered
-/// `unsupported`), and a session event is a message of no known use, which may be dropped. None is
-/// a stream's. Catches a request of the adapter left unanswered and an event taken for a stream's
-/// items.
+/// The adapter's messages of bundle E: each request of the bundle sent back at the host is a
+/// request to refuse (`Received::Request`, answered `unsupported`), and a session event is one,
+/// with a place of its own (SE1). None is a stream's. Catches a request of the adapter left
+/// unanswered, an event taken for a stream's items, and an event that may be dropped.
 #[test]
 fn the_messages_of_bundle_e_reach_no_stream_and_no_request_goes_unanswered() {
     let mut seen = Vec::new();
@@ -329,11 +329,13 @@ fn the_messages_of_bundle_e_reach_no_stream_and_no_request_goes_unanswered() {
             seen.push(method);
             let received = intake::received(&message);
             if method == Method::DeviceSessionEvent {
-                assert_eq!(received, Received::Other);
+                assert_eq!(received, Received::SessionEvent);
+                let places = hbs_link::SESSION_EVENT_BUDGET;
+                assert_eq!(intake::classify(&message), Intake::Budgeted { places });
             } else {
                 assert!(matches!(received, Received::Request(_)), "{received:?}");
+                assert_eq!(intake::classify(&message), Intake::Lossy, "{method:?}");
             }
-            assert_eq!(intake::classify(&message), Intake::Lossy, "{method:?}");
         }
     }
     for method in &Method::ALL[19..] {
@@ -388,4 +390,73 @@ fn a_plan_that_stops_a_session_is_not_sent() {
         sent(vec![entry("bus_off", None)]).kind,
         LinkErrorKind::Closed
     );
+}
+
+/// Every hand case of `safe-reply.cases` (SR2 to SR4): understood or not against the plans the
+/// device may hold, and what it says of the sessions. Catches an answer of one plan taken with the
+/// sessions of another, a channel several verbs act on refused, and an invented repeat taken.
+#[test]
+fn the_hand_cases_of_a_safe_answer_are_read_against_the_plans() {
+    use hbs_record::SafePlanLine;
+    const CASES: &str = include_str!("../../../../fixtures/s15/bundle_e/safe-reply.cases");
+    let (any, _) = answer::<SafeDone>(SIM, |done| done.sessions.is_some());
+    let blocks: Vec<&str> = CASES.split("\ncase ").skip(1).collect();
+    assert_eq!(blocks.len(), 27);
+    for block in blocks {
+        let case = block.lines().next().unwrap();
+        let mut opened: Vec<(&str, &str)> = Vec::new();
+        let mut plans: Vec<Vec<SafePlanLine>> = Vec::new();
+        let (mut message, mut understood, mut sessions) = (None, true, Vec::new());
+        for line in block.lines().skip(1) {
+            let words: Vec<&str> = line.split(' ').collect();
+            match words[0] {
+                "opened" => {
+                    opened = words[1..]
+                        .iter()
+                        .map(|place| place.split_once('/').unwrap())
+                        .collect();
+                }
+                // The plan stored last, and one that may be.
+                word if word.starts_with("stor") || word == "maybe" => {
+                    let items = words[2..].iter().filter(|item| **item != "-");
+                    let plan = items.map(|item| {
+                        let parts: Vec<&str> = item.split(':').collect();
+                        SafePlanLine {
+                            channel: parts[1].split_once('/').unwrap().1.to_owned(),
+                            target: name(parts[2]),
+                            delay_ms: 0,
+                            grace_ms: 0,
+                            session_id: parts.get(3).map(|id| (*id).to_owned()),
+                        }
+                    });
+                    plans.push(plan.collect());
+                }
+                "reply" => {
+                    let result = line.strip_prefix("reply ").unwrap();
+                    let was = any.field("result").unwrap().get();
+                    let line = any.raw().replace(was, result);
+                    message = Some(Message::parse(line.as_bytes()).unwrap());
+                }
+                "expect" if words[1] == "not_understood" => understood = false,
+                "expect" if words[1] == "session" => {
+                    sessions.push(format!("{} {} {}", words[2], words[3], words[4]));
+                }
+                _ => {}
+            }
+        }
+        let (outcome, _, said) = reply::safe_planned(&message.unwrap(), &opened, &plans);
+        assert_eq!(
+            outcome == ExchangeOutcome::Done,
+            understood,
+            "{case}: {outcome:?}"
+        );
+        let said: Vec<String> = said
+            .iter()
+            .map(|said| {
+                let commanded = said.commanded.unwrap();
+                format!("{} {commanded} {}", said.session_id, said.state.as_str())
+            })
+            .collect();
+        assert_eq!(said, sessions, "{case}");
+    }
 }

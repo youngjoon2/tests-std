@@ -429,6 +429,10 @@ pub(crate) fn refusal_spelling_in(
 /// the safe order the engine checks when a session opens (`hbs_engine.md` 17.9).
 fn refusal_guide(lang: hbs_schema::language::Language, spelling: &str) -> Option<&'static str> {
     match spelling {
+        "not-in-this-stage" => Some(lang.label(
+            "Unavailable (not in this stage): a bench does not run sessions yet",
+            "쓸 수 없음(이 단계에 없음): 벤치는 세션을 아직 돌리지 않는다",
+        )),
         "safe_order_incomplete" => Some(lang.label(
             "Write every role the run opens in safe_order, the roles of each device together",
             "이 실행이 여는 역할을 모두 safe_order에 적는다. 한 장비의 역할은 붙여 적는다",

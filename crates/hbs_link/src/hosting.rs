@@ -11,11 +11,15 @@ pub const ENDPOINTS_MAX: usize = 16;
 pub const STREAM_BUDGET: usize = 8;
 pub const STREAM_CREDIT: u64 = 1;
 pub const RECEIVE_RESERVE: usize = 8;
+/// The sessions of one connection that may still send their one event (SE5, `hbs_link.md`): each
+/// has a place of its own in the receive queue.
+pub const SESSION_EVENT_BUDGET: usize = 64;
 
 const _: () = assert!(ENDPOINTS_MAX == hbs_engine::MAX_CONNECTIONS);
 const _: () = assert!(STREAM_BUDGET <= hbs_rpc::FLOW_SEND_SLOTS);
 const _: () = assert!(RECEIVE_RESERVE as u64 >= STREAM_BUDGET as u64 * STREAM_CREDIT);
 const _: () = assert!(RECEIVE_RESERVE < hbs_rpc::EVENT_CAPACITY);
+const _: () = assert!(SESSION_EVENT_BUDGET <= hbs_rpc::BUDGET_MAX);
 
 /// A host decision for the current pack digest, never a claim from the subprocess.
 /// The caller retains the original pack state and evidence in its registry/record.

@@ -126,6 +126,7 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
                 }))
             }
             Effect::Safe { role } => Input::SafeResult {
+                sessions: Vec::new(),
                 role,
                 outcome: ExchangeOutcome::Done,
                 channels: vec![SafeChannelResult {

@@ -774,6 +774,7 @@ impl Run {
                             reading: reading.reading.clone(),
                             cause: ReadCause::SafeConfirm,
                             args: Vec::new(),
+                            handle: None,
                         };
                         let unavailable = matches!(
                             &checked,
@@ -1715,6 +1716,9 @@ impl Run {
             self.journal.completed_image(serial, false);
             let (outcome, detail) = exchange_of(exchange);
             let detail = detail.ok_or_else(|| unexpected("lost exchange has no cause"))?;
+            if let Some((serial, op)) = line.session() {
+                self.session_lost(serial, op, at.is_some())?;
+            }
             out.push(Effect::Record(line.lost(
                 self.now,
                 at,

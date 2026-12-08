@@ -1,0 +1,11 @@
+schema = 1
+name = "rig"
+
+[role.bus]
+type = "rig.bus"
+needs = ["cyclic"]
+[role.bus.limits]
+period = "slowest"
+
+[limit.slowest]
+max = "1 s"

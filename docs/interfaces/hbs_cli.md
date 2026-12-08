@@ -3057,7 +3057,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 ### 세션 메서드의 답 (11.1절의 꼴, 수정 회차 1, 판정 J206의 F4)
 
-지금(P3-N3W) 호스트는 세션 메서드를 보내지 않는다. 코덱만 있고 이 표의 구현은 뒤의 조각이다. 호스트가 짓는 계획, 호출, `command.run`은 묶음 E의 멤버를 쓰지 않으므로 바이트가 그대로다.
+시뮬레이션 실행의 호스트는 이 표로 세션을 돌린다(꾸러미 P3-SES, `hbs_link::reply::session`). 세션이 든 계획의 벤치 실행은 장비를 열기 전에 사전 점검의 거절 `not-in-this-stage`다(`역할.세션`과 그 줄). 결과 줄은 「세션 끝」 행마다 `세션 끝 <핸들>(<id>): <끝 상태의 낱말>`을 채널의 끝 상태 뒤에 보인다.
 
 호스트가 묶음 E의 답을 엔진에 줄 결과로 옮기는 표다. 오류 답, 기한, 연결의 끝, 쓰지 못한 요청의 행은 11.1절 그대로다(`AdapterRejected`, `NotSent`, `Unknown(AdapterSaidUnknown | Io | Deadline | ReplyLost)`, `PortLost`). 결과의 철자는 기록의 `resource` 줄의 `outcome`이다(`hbs_record.md`의 「기록 판 7」).
 

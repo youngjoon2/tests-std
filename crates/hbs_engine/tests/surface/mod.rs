@@ -170,6 +170,7 @@ fn the_boundary_types_are_plain_data() {
             },
         },
         Input::SafeResult {
+            sessions: Vec::new(),
             role: main.clone(),
             outcome: ExchangeOutcome::Done,
             channels: vec![SafeChannelResult {

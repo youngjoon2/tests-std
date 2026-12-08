@@ -911,7 +911,8 @@ pub(super) fn call(
     }
     let mut result = observed(K::CallResult, S::Engine, subject.clone(), None);
     let outcome = match reply {
-        None => None,
+        // The bench sends no session's call.
+        None | Some(CallReply::Session { .. }) => None,
         Some(CallReply::Done { values } | CallReply::Aggregate { values, .. }) => {
             for v in values {
                 let mut entry = observed(

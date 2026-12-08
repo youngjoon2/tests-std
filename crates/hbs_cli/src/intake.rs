@@ -143,16 +143,16 @@ type = \"int\"
     }
 
     #[test]
-    fn a_device_event_is_received_normal_and_everything_else_lossy() {
+    fn a_device_event_is_normal_a_session_s_event_has_its_places_and_everything_else_is_lossy() {
         let notification =
             |method: &str| changed(&banner(), "\"device.event\"", &format!("\"{method}\""));
         let request =
             |method: &str| changed(&mark_request(), "\"device.mark\"", &format!("\"{method}\""));
         for method in Method::ALL {
-            let expected = if method == Method::DeviceEvent {
-                Intake::Normal
-            } else {
-                Intake::Lossy
+            let expected = match method {
+                Method::DeviceEvent => Intake::Normal,
+                Method::DeviceSessionEvent => Intake::Budgeted { places: 64 },
+                _ => Intake::Lossy,
             };
             assert_eq!(
                 classify(&notification(method.as_str())),

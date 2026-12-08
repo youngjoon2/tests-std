@@ -16,6 +16,13 @@ fn fits(rule: Result<(), Misfit>) -> Result<(), WireError> {
     })
 }
 
+/// The session of a stored plan's entry.
+pub(super) fn session_id(out: &mut Object<'_>, id: &str) -> Result<(), WireError> {
+    fits(line_rules::session_id(id))?;
+    out.string("session_id", id);
+    Ok(())
+}
+
 pub(super) fn marker(out: &mut Object<'_>, marker: &SecretMarker) {
     match marker {
         SecretMarker::Stored(name) => out.string("secret", name.as_str()),

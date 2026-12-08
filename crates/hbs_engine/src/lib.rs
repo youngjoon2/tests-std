@@ -33,6 +33,7 @@ pub use inspect::{
 mod journal;
 mod judge;
 mod ladder;
+mod live;
 pub mod manual;
 mod port;
 mod run;
@@ -59,7 +60,8 @@ pub use guard::CheckedCall;
 pub use guard::{RecoveryConfirmation, RecoverySession};
 pub use port::{
     CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding,
-    PersonLine, PersonRequest, RunEnd, SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
+    PersonLine, PersonRequest, RunEnd, SafeChannelResult, SessionOutcome, StreamBatch, StreamItem,
+    UnknownCause,
 };
 pub use safe_order::{SafeOrderBinding, validate_safe_order, validate_session_order};
 pub use safety::*;

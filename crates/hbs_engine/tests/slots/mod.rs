@@ -243,7 +243,7 @@ impl Timeline {
     fn answered_at(&self, call: &CallParts, now: Nanos) -> u64 {
         match call.kind {
             CallKind::Reading => now.0 + self.case.read,
-            CallKind::Verb => {
+            _ => {
                 let line = call.step.as_ref().map_or(0, |step| step.line);
                 now.0 + self.case.replies.get(&line).copied().unwrap_or(0)
             }
@@ -350,7 +350,7 @@ impl Port for Timeline {
                 },
                 clock: ClockName::Virtual,
             }],
-            CallKind::Verb => {
+            _ => {
                 if call.member.as_str() == "bus_off" {
                     self.safed.push(call.role.as_str().to_owned());
                 }
@@ -396,6 +396,7 @@ impl Port for Timeline {
             })
             .collect();
         Input::SafeResult {
+            sessions: Vec::new(),
             role: role.clone(),
             outcome: ExchangeOutcome::Done,
             channels,

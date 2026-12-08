@@ -310,6 +310,7 @@ fn exercise_session(
                 outcome,
             },
             Effect::Safe { role } => Input::SafeResult {
+                sessions: Vec::new(),
                 role,
                 outcome,
                 channels: vec![SafeChannelResult {

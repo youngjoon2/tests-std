@@ -196,6 +196,7 @@ impl Port for Random {
                 CallKind::Reading => CallReply::Done {
                     values: self.values_of(&call.member, now),
                 },
+                other => panic!("no generated plan starts a session: {other:?}"),
             },
         };
         Input::Reply {
@@ -256,6 +257,7 @@ impl Port for Random {
             Vec::new()
         };
         Input::SafeResult {
+            sessions: Vec::new(),
             role: role.clone(),
             outcome,
             channels,

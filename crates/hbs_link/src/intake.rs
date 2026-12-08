@@ -5,7 +5,8 @@
 //!
 //! - The receive classification of the connection ([`classify`]), built from
 //!   `hbs_wire::device::Method::parse` and `class()` (annex C 3.2.2): `device.event` is
-//!   `Normal`, everything else `Lossy`.
+//!   `Normal`, `device.session_event` has places of its own (SE1, `hbs_link.md`), everything else
+//!   is `Lossy`.
 //! - What a received message is to the host ([`received`]): a stream message, a `log`, a
 //!   request of the adapter, or another message.
 //! - The subscription table of the connection ([`Subscriptions`]): subscription id, stream, the
@@ -21,18 +22,21 @@
 //! the stage-wide review's arch-1).
 
 use crate::ReadingDeclaration as Reading;
+use hbs_engine::resources::SessionSerial;
 use hbs_engine::{ItemIn, StreamBatch, StreamItem};
+use hbs_record::version7::SessionWord;
 use hbs_record::{LineThrough, StreamRef};
 use hbs_rpc::{Id, Intake, Message, MessageKind, RawValue};
-use hbs_schema::{ClockName, Nanos, UnitTable};
+use hbs_schema::{ClockName, Detail, Nanos, UnitTable};
 use hbs_wire::Known;
 use hbs_wire::device::{
     Body, Direction, EventItem, Log, MessageClass, Method, ReceivedEvent, data_from_wire,
     event_from_wire,
 };
+use hbs_wire::session::SessionEvent;
 
 use crate::why::Why;
-use crate::{STREAM_BUDGET, STREAM_CREDIT};
+use crate::{SESSION_EVENT_BUDGET, STREAM_BUDGET, STREAM_CREDIT};
 
 /// The envelope member of a request's or a notification's body (JSON-RPC 2.0, `hbs_rpc`'s
 /// vocabulary).
@@ -56,6 +60,9 @@ pub fn classify(message: &Message) -> Intake {
             {
                 Intake::Normal
             }
+            Some(Method::DeviceSessionEvent) => Intake::Budgeted {
+                places: SESSION_EVENT_BUDGET,
+            },
             _ => Intake::Lossy,
         },
         MessageKind::Request { .. } | MessageKind::Response { .. } => Intake::Lossy,
@@ -67,6 +74,8 @@ pub fn classify(message: &Message) -> Intake {
 pub enum Received {
     /// A `device.event` notification.
     Stream,
+    /// A `device.session_event` notification.
+    SessionEvent,
     /// A `log` notification: its level as received and its text.
     Log { level: String, text: String },
     /// A request of the adapter (a message with an `id`, bundle D): answered `unsupported`.
@@ -82,6 +91,7 @@ pub fn received(message: &Message) -> Received {
         MessageKind::Request { id, .. } => Received::Request(id.clone()),
         MessageKind::Notification { method } => match Method::parse(method) {
             Some(Method::DeviceEvent) => Received::Stream,
+            Some(Method::DeviceSessionEvent) => Received::SessionEvent,
             Some(Method::Log) => match message.field(PARAMS).map(Log::decode) {
                 Some(Ok(log)) => Received::Log {
                     level: match log.value.level {
@@ -96,6 +106,110 @@ pub fn received(message: &Message) -> Received {
         },
         // `hbs_rpc` hands a reply to its request, never as a message.
         MessageKind::Response { .. } => Received::Other,
+    }
+}
+
+/// A session of the connection that may still send its event.
+#[derive(Clone, Debug)]
+struct Waiting {
+    session: SessionSerial,
+    device: String,
+    /// Its start was answered.
+    started: bool,
+}
+
+/// The sessions of one connection that may still send their one event (SE3, `hbs_link.md`,
+/// "P3-C2A"): started on it, not known to have ended, no event received.
+#[derive(Clone, Debug, Default)]
+pub struct Sessions {
+    waiting: Vec<Waiting>,
+}
+
+/// A `device.session_event` the host read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionTaken {
+    /// The event of a session that waits. `fault`: it does not read as one (`event_gap`,
+    /// `not_understood`), and the session is `unknown`.
+    Event {
+        session: SessionSerial,
+        state: SessionWord,
+        fault: Option<Detail>,
+        /// The instant of the run clock it carries.
+        instant: Option<Nanos>,
+        /// The text of the received `params`.
+        raw: String,
+    },
+    /// No waiting session's event: the port is lost (SE4).
+    Lost(Why),
+}
+
+impl Sessions {
+    /// [`SESSION_EVENT_BUDGET`] sessions wait: one more is not started (SE5).
+    pub fn full(&self) -> bool {
+        self.waiting.len() >= SESSION_EVENT_BUDGET
+    }
+
+    /// No session of the connection may send an event.
+    pub fn is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+
+    /// The start of `session` on `device` is written.
+    pub(crate) fn starting(&mut self, session: SessionSerial, device: String) {
+        self.waiting.push(Waiting {
+            session,
+            device,
+            started: false,
+        });
+    }
+
+    /// An answer left `session` running, or not known (`may_run`), or ended.
+    pub(crate) fn answered(&mut self, session: SessionSerial, may_run: bool) {
+        if !may_run {
+            self.waiting.retain(|row| row.session != session);
+        }
+        for row in &mut self.waiting {
+            row.started |= row.session == session;
+        }
+    }
+
+    /// A `device.session_event` as received.
+    pub fn take(&mut self, message: &Message, run_clock: ClockName) -> SessionTaken {
+        let params = message.field(PARAMS);
+        let raw = params.map_or(message.raw(), RawValue::get).to_owned();
+        let Some(Ok(read)) = params.map(SessionEvent::decode) else {
+            return SessionTaken::Lost(Why::NotUnderstood(raw));
+        };
+        let event = read.value;
+        let Some(at) = self.waiting.iter().position(|row| {
+            row.started && row.device == event.device && row.session.as_text() == event.session_id
+        }) else {
+            return SessionTaken::Lost(Why::NotUnderstood(raw));
+        };
+        let session = self.waiting.remove(at).session;
+        let fault = |kind: &str| {
+            Some(Detail {
+                kind: kind.to_owned(),
+                text: Some(raw.clone()),
+            })
+        };
+        let said = match &event.state {
+            Known::Known(state) => SessionWord::parse(state.as_str()),
+            Known::Unrecognized(_) => None,
+        }
+        .filter(|state| *state != SessionWord::Running && read.unknown_fields.is_empty());
+        let (state, fault) = match said {
+            _ if event.seq != 1 => (SessionWord::Unknown, fault("event_gap")),
+            Some(state) => (state, None),
+            None => (SessionWord::Unknown, fault("not_understood")),
+        };
+        SessionTaken::Event {
+            session,
+            state,
+            fault,
+            instant: (event.clock == Known::Known(run_clock)).then_some(event.t.latest),
+            raw,
+        }
     }
 }
 

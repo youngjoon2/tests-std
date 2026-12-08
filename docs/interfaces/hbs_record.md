@@ -1827,6 +1827,7 @@ pub mod version6 {                                 // hbs_record::version6
 | `resource` | `reading?` 뒤에 `session?`, `session_id?`, `args?`, `t?`, `at?`, `clock?`. `outcome` 뒤에 `error?`, `refusal?`, `state?`, `values?` | 세션의 줄에만(아래). 스트림 핸들의 줄은 판 6 그대로다 |
 | `read` | `reading` 뒤에 `handle?`. `values?` 뒤에 `basis?` | `handle`: 핸들 읽기 `h.<필드>`의 읽기(`device.session_read`)이고 그때 `reading`은 `<역할>.<세션>`이다. `basis`: 집계 읽기의 답의 근거 |
 | `verdict` | `read_late?` 뒤에 `basis?` | 집계 읽기를 판정한 줄에 그 근거(판정에 쓴 표본의 것) |
+| `safe_plan` | `plan`의 원소의 `grace_ms` 뒤에 `session_id?` | 꾸러미 P3-SES가 더함: 세션 항목이 멈추는 세션(`SafePlanLine::session_id`). `target`은 그 세션의 선언 이름이다. 동작 항목에는 없다 |
 | `safe` | `channels` 뒤에 `sessions?` | `device.safe`의 답의 `sessions`: `[{session_id, commanded, state, reason?}]`(`version7::SafeSessionLine`), 계획 차례. `commanded`는 `channels`의 것과 같이 참, 거짓, `null`(답이 말하지 않음)이고 `state`는 `SessionWord`다(답이 말하지 않았으면 `unknown`). `reason`은 채널의 `reason`과 같은 꼴 `{kind, text?}`이고 받은 까닭과 원문 그대로다(수정 회차 1, 판정 J206의 F3). 계획에 세션 항목이 없었으면 없다 |
 | 모든 줄 | `source` 앞에 `redacted?` | 호스트가 그 줄의 글을 가린 곳의 수(1 이상, `hbs_wire.md`의 「P3-C2」의 가림) |
 | 값의 자리 | 표지 `{"secret":"<이름>"}`, `{"sensitive":"<역할>.<읽기>"}` | 값이 서는 모든 자리(인자, 읽은 값, 판정의 `value`, `let`의 값, 회차의 `vars`, `command_value`)에 값 대신 선다. 비밀의 해시는 싣지 않는다(ADR 0062 「근거」) |

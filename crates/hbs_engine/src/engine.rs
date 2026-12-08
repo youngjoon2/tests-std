@@ -214,6 +214,7 @@ impl Engine {
         config: RunConfig,
     ) -> Result<Engine, EngineError> {
         let fitted = fit::fit(&plan, &registry, &dut)?;
+        fit::sessions_simulated(&plan, config)?;
         let slots = plan.plan().slots().len();
         Ok(Engine {
             context: Context {
@@ -286,6 +287,7 @@ impl Engine {
             ));
         }
         let fitted = fit::fit(&plan, &self.context.registry, &self.context.dut)?;
+        fit::sessions_simulated(&plan, self.context.config)?;
         if fitted
             .open
             .iter()

@@ -510,7 +510,9 @@ impl Run {
                         | CallReply::AdapterRejected { detail }
                         | CallReply::DeviceRejected { detail }
                         | CallReply::Failed { detail } => detail,
-                        CallReply::Done { .. } | CallReply::Aggregate { .. } => reason(
+                        CallReply::Done { .. }
+                        | CallReply::Aggregate { .. }
+                        | CallReply::Session { .. } => reason(
                             "command_ended",
                             "command ended with an outstanding callback",
                         ),
@@ -625,6 +627,7 @@ impl Run {
                     reading: member.clone(),
                     cause: hbs_record::ReadCause::Line,
                     args: args.clone(),
+                    handle: None,
                 };
                 match guard::read(
                     &ask,

@@ -180,6 +180,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             target: name("off"),
             delay_ms: 2,
             grace_ms: 3,
+            session_id: None,
         }
     );
     assert_eq!(

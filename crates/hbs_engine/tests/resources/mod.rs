@@ -17,6 +17,8 @@ use hbs_schema::{
 use crate::harness::{Hooked, Twin, drive, engine, observed, point};
 use crate::stage_two::{runnable, started_for};
 
+mod sessions;
+
 const CASES: &str = include_str!("../../../../fixtures/s15/aggregate/basis.cases");
 
 /// The session id of bundle E is `r` and the serial without a leading zero. Catches another

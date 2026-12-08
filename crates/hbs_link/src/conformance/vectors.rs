@@ -216,6 +216,7 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
                 target: name(target, line_no)?,
                 delay_ms: number(delay, line_no)?,
                 grace_ms: number(grace, line_no)?,
+                session_id: None,
             });
             continue;
         }

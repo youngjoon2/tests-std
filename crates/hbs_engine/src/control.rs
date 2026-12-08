@@ -429,18 +429,11 @@ impl Run {
             return Ok(());
         }
         self.control.simulator_safety = true;
-        if let Some(deferred) = self.sim_deferred.take() {
-            out.push(Effect::Record(deferred.line.lost(
-                self.now,
-                None,
-                cx.clock(),
-                hbs_record::LineOutcome::NotSent,
-                reason(
-                    "interrupted",
-                    "safety interrupted release-plan authorization",
-                ),
-            )));
-        }
+        let why = reason(
+            "interrupted",
+            "safety interrupted release-plan authorization",
+        );
+        self.deferred_lost(cx, why, out);
         if let Pending::Call { serial, sent, .. } = &self.pending {
             let at = after(*sent, cx.config.call_deadline_ms)?;
             self.control.cancel_at = Some(at);

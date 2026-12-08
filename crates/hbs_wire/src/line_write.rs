@@ -515,6 +515,9 @@ impl Writer<'_> {
                     out.string("target", line.target.as_str());
                     out.number("delay_ms", line.delay_ms);
                     out.number("grace_ms", line.grace_ms);
+                    if let Some(id) = &line.session_id {
+                        version7::session_id(out, id)?;
+                    }
                     Ok(())
                 })
             })

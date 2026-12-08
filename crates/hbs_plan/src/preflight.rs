@@ -143,6 +143,9 @@ pub enum PreflightKind {
     GroupNotOffered,
     /// Bench: the wired driver belongs to a pack that is not enabled on this machine.
     DriverNotEnabled,
+    /// Bench: the plan starts a session, which no bench runs in this stage. The subject is
+    /// `role.session`.
+    NotInThisStage,
     /// Host requirement: no stage-three evidence is real-device verification.
     VerificationUnavailable,
     /// The target has no admitted host for this external command.
@@ -186,6 +189,7 @@ impl PreflightKind {
             PreflightKind::DriverTypeMismatch => "driver-type-mismatch",
             PreflightKind::GroupNotOffered => "group-not-offered",
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
+            PreflightKind::NotInThisStage => "not-in-this-stage",
             PreflightKind::VerificationUnavailable => "verification-unavailable",
             PreflightKind::CodeHostUnavailable => "code-host-unavailable",
             PreflightKind::TestNameAmbiguous => "test-name-ambiguous",
@@ -220,7 +224,7 @@ impl PreflightKind {
 /// - A bench: every role has a wire to a device of the bench (`RoleNotWired`), whose driver a
 ///   selected pack declares and implements the role's type (`DriverTypeMismatch`), whose pack
 ///   is enabled (`DriverNotEnabled`) and whose groups cover the role's `needs`
-///   (`GroupNotOffered`).
+///   (`GroupNotOffered`); no line starts a session (`NotInThisStage`).
 /// - Either target: when a line makes a call the guard reads the identity before, every
 ///   condition of the profile's `[identify]` binds ([`identity_refusals`], `IdentifyUnbound`).
 ///   Every image a line loads by `$dut.image.<name>` has a fact that is `Present`
@@ -677,8 +681,16 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
             );
         }
     }
-    // Contract change P3-C1: a session the twin does not declare cannot be simulated.
+    // Contract change P3-C1: a session the twin does not declare cannot be simulated, nor one the
+    // engine's safe plan stops with a verb the twin does not have.
     for (start, at) in &lines.sessions {
+        if let Some((kind, twin)) = twin_of(&start.role)
+            && let Some(session) = kind.resources.session(&start.session)
+            && session.resides == hbs_catalog::session::Resides::Device
+            && let Some(verb) = &session.stopped_by
+        {
+            verb_entry(&start.role, twin, verb, Some(*at), found);
+        }
         if let Some((kind, _)) = twin_of(&start.role)
             && !kind
                 .resources
@@ -769,6 +781,13 @@ fn bench_wiring(
     lines: &Lines<'_>,
     found: &mut Found,
 ) {
+    for (start, at) in &lines.sessions {
+        found.refuse(
+            PreflightKind::NotInThisStage,
+            Some(*at),
+            member(&start.role, &start.session),
+        );
+    }
     let wires = wires_for(bench, &input.dut.name);
     for role in plan.roles() {
         let subject = role.role.as_str().to_owned();

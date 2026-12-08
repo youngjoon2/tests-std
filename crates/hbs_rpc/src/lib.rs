@@ -26,7 +26,7 @@ mod termination;
 pub use containment::{Containment, containment};
 pub use deadline::{Elapsed, wait_until};
 pub use device::{
-    DevicePolicy, DropCount, Intake, Lane, Reaped, StderrCapture, connect_device,
+    BUDGET_MAX, DevicePolicy, DropCount, Intake, Lane, Reaped, StderrCapture, connect_device,
     connect_device_capturing_stderr,
 };
 pub use error::{Error, ErrorKind};

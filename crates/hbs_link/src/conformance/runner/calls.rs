@@ -199,6 +199,13 @@ impl Run<'_> {
                     declaration.output.clone(),
                 )
             }
+            // The vectors call verbs and readings only.
+            _ => {
+                return Err(human!(
+                    "a vector calls no session",
+                    "벡터는 세션을 부르지 않는다"
+                ));
+            }
         };
         if group
             .as_ref()

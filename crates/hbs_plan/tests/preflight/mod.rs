@@ -477,6 +477,39 @@ fn a_bench_wires_every_role_to_an_enabled_driver_of_its_type_and_groups() {
     assert_eq!(answer.selected, [0]);
 }
 
+/// A plan that starts a session is refused on every bench, on the line that starts it, before
+/// anything is opened (package P3-SES). Catches a bench run that would start a session.
+#[test]
+fn a_bench_refuses_a_plan_that_starts_a_session() {
+    let roles = vec![hbs_bench::fixtures::role(
+        name("bus"),
+        type_name("rig.bus"),
+        vec![name("cyclic")],
+    )];
+    let profile = hbs_bench::fixtures::dut_profile(name("rig"), Vec::new(), roles);
+    let start = "start bus.burst id=1 period=5ms length=1s as b";
+    let planned = Planned::with_registry(
+        &format!(
+            "uses rig.bus bus
+test T
+  {start}
+  stop b
+"
+        ),
+        &profile,
+        &hbs_catalog::fixtures::registry_rig_bus(),
+    );
+    let answer = on_bench(&planned.runnable(), &bench_desk3(), &profile);
+    assert_eq!(
+        planned.said(&answer.refusals).first(),
+        Some(&(
+            PreflightKind::NotInThisStage,
+            "bus.burst",
+            Some(start.to_owned())
+        ))
+    );
+}
+
 /// A plan with an unresolved line or a code command does not reach preflight: `preflight`
 /// takes a `RunnablePlan`, and such a plan is held back by `into_runnable` with its
 /// diagnostics. So `CodeHostUnavailable` has no plan of this stage to say it of (4.9).

@@ -341,6 +341,9 @@ impl Core {
                 None | Some(Intake::Normal) => queue::Intake::Normal,
                 Some(Intake::Urgent) => queue::Intake::Urgent,
                 Some(Intake::Lossy) => queue::Intake::LossyMessage,
+                Some(Intake::Budgeted { places }) => {
+                    queue::Intake::Budgeted(places.min(crate::BUDGET_MAX))
+                }
             };
             return self.deliver(Event::Message(message), intake);
         };

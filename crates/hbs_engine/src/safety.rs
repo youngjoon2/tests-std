@@ -61,6 +61,7 @@ impl SessionPlanEntry {
             target: self.target.clone(),
             delay_ms: self.delay_ms,
             grace_ms: self.grace_ms,
+            session_id: None,
         }
     }
 }

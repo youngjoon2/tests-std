@@ -507,10 +507,13 @@ spellings!(LineOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafePlanLine {
     pub channel: String,
-    /// The verb that reaches the safe state.
+    /// The verb that reaches the safe state; of a session's entry the session's declared name.
     pub target: Name,
     pub delay_ms: u64,
     pub grace_ms: u64,
+    /// A session's entry (record version 7, ADR 0061 decision 6): the session it stops (`r<n>`).
+    /// `None`: an action entry, which every plan without a session has only.
+    pub session_id: Option<String>,
 }
 
 /// The safe plan the host stored for a role, and how storing it ended.

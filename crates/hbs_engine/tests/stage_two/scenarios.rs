@@ -311,6 +311,7 @@ impl Served {
                     });
                 }
                 let answer = Input::SafeResult {
+                    sessions: Vec::new(),
                     role: role.clone(),
                     outcome: ExchangeOutcome::Done,
                     channels,
