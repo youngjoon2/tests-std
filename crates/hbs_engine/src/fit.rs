@@ -95,7 +95,7 @@ pub(crate) enum Use<'p> {
     /// A form this version does not know (a later variant of a `#[non_exhaustive]` enum of
     /// contract 25: a node, a source, a test, a value). It names no role (plan 9, S1-11 F5).
     Unknown,
-    /// A form of contract change P3-C1 this stage does not run (package P3-N1): a session's
+    /// A form of contract change P3-C1 this stage does not run: a session's
     /// `start`, an `update`, a handle read, a secret value. The planner refuses them
     /// (`not-in-this-stage`); a runnable plan that holds one anyway is not started.
     NotInThisStage,
@@ -114,12 +114,13 @@ impl Use<'_> {
 }
 
 /// The answer to a plan with a form of contract change P3-C1 (package P3-N1): the engine does not
-/// run sessions, aggregate readings, sensitive readings or secrets yet (P3-N2, P3-N4, P3-N6).
-const NOT_IN_THIS_STAGE: &str = "not in this stage: the engine does not run sessions, aggregate readings, sensitive readings or secrets yet";
+/// run sessions, sensitive readings or secrets yet (P3-N2, P3-N4, P3-N6).
+const NOT_IN_THIS_STAGE: &str =
+    "not in this stage: the engine does not run sessions, sensitive readings or secrets yet";
 
-/// Whether a line of the plan reads an aggregate reading or a sensitive reading of its role's type
-/// (contract change P3-C1): forms this stage does not run.
-fn reads_resources(uses: &[Use<'_>], plan: &Plan, registry: &Registry) -> bool {
+/// Whether a line of the plan reads a sensitive reading of its role's type (contract change
+/// P3-C1): a form this stage does not run.
+fn reads_sensitive(uses: &[Use<'_>], plan: &Plan, registry: &Registry) -> bool {
     uses.iter().any(|used| {
         let Use::Observe(reading) = used else {
             return false;
@@ -128,10 +129,7 @@ fn reads_resources(uses: &[Use<'_>], plan: &Plan, registry: &Registry) -> bool {
             .iter()
             .find(|role| role.role == reading.role)
             .and_then(|role| registry.type_by_id(&role.type_id))
-            .is_some_and(|kind| {
-                kind.resources.aggregate(&reading.reading).is_some()
-                    || kind.resources.is_sensitive(&reading.reading)
-            })
+            .is_some_and(|kind| kind.resources.is_sensitive(&reading.reading))
     })
 }
 
@@ -158,7 +156,7 @@ pub(crate) fn fit(
     // (`not-in-this-stage`); a runnable plan that holds one anyway is not started. Package P3-N2
     // removes this answer.
     if uses.iter().any(|used| matches!(used, Use::NotInThisStage))
-        || reads_resources(&uses, plan, registry)
+        || reads_sensitive(&uses, plan, registry)
     {
         return Err(EngineError::UnexpectedInput {
             detail: NOT_IN_THIS_STAGE.to_owned(),

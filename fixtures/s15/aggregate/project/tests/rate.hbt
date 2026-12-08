@@ -1,0 +1,28 @@
+uses rig.counter bus
+
+test Counted over the whole window
+  wait 10 ms
+  bus.pulse id=1
+  wait 10 ms
+  bus.pulse id=1
+  wait 5 ms
+  expect bus.rate.count id=1 window=25ms == 2
+  expect bus.rate.max_gap id=1 window=25ms <= 10 ms
+
+test Not the count
+  wait 25 ms
+  bus.pulse id=1
+  expect bus.rate.count id=1 window=25ms == 2
+
+test The window starts before the world
+  wait 25 ms
+  bus.pulse id=1
+  expect bus.rate.count id=1 window=1s == 1
+
+test Sampled, waited for and named
+  bus.pulse id=1
+    within 300 ms
+      expect bus.rate.count id=1 window=100ms == 1
+  wait until bus.rate.count id=1 window=100ms == 0 timeout 1 s
+  let count = bus.rate.count id=1 window=100ms
+  expect $count == 0

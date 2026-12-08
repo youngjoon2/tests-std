@@ -1,0 +1,8 @@
+uses rig.counter bus
+
+test A measured output of a covered and of a short window
+  wait 10 ms
+  bus.pulse id=1
+  wait 15 ms
+  expect call lab.gap bus=bus in 20 ms .. 30 ms
+  expect call lab.gap bus=bus <= 16 ms

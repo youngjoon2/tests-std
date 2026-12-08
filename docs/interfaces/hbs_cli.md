@@ -691,7 +691,7 @@ S3-N4l 뒤 연결·구독·응답 판정의 구현은 hbs_link에 있다(계약 
 
 | 호스트가 본 것 | `CallReply` | 기록되는 자세한 것 |
 |---|---|---|
-| 결과, `outcome` `done`, 모르는 멤버 없음, 동작이면 `values`가 비었고, 읽기면 `values`가 그 읽기가 선언한 필드를 정확히 하나씩 갖고(값 하나짜리 읽기는 읽기 이름의 필드 하나), 값마다 `value_from_wire`가 받고, 출처가 이 판이 아는 철자이고 그 읽기가 선언한 출처(상한)보다 높지 않고, 시계가 이 판이 아는 철자 | `Done { values }`. `values`는 응답의 순서로 `Observed { name, value, origin, t, clock }`이고 `t`와 `clock`은 알린 그대로다 | 없다 |
+| 결과, `outcome` `done`, 모르는 멤버 없음, 동작이면 `values`가 비었고, 읽기면 `values`가 그 읽기가 선언한 필드를 정확히 하나씩 갖고(값 하나짜리 읽기는 읽기 이름의 필드 하나), 값마다 `value_from_wire`가 받고, 출처가 이 판이 아는 철자이고 그 읽기가 선언한 출처(상한)보다 높지 않고, 시계가 이 판이 아는 철자 | `Done { values }`(집계 읽기는 값이 없는 선언 필드를 빼도 되고, 근거가 있어야 하며 `Aggregate { values, basis }`다, 그 밖의 답에 근거가 있으면 알아듣지 못함: `hbs_wire.md`의 「집계의 근거」). `values`는 응답의 순서로 `Observed { name, value, origin, t, clock }`이고 `t`와 `clock`은 알린 그대로다 | 없다 |
 | 결과, `outcome` `rejected`, 모르는 멤버 없음, `values` 빔 | `DeviceRejected` | `{kind: rejected}` |
 | 결과, `outcome` `failed`, 모르는 멤버 없음, `values` 빔 | `Failed` | `{kind: failed}` |
 | 오류, 종류 `rejected`, `unsupported`, `out_of_range` | `AdapterRejected` | `{kind: <종류의 철자>, text: <detail>}`(`detail`이 없으면 `text` 없음) |
@@ -3053,7 +3053,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 ### 시뮬레이터 호스트
 
 - `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 구현은 꾸러미 P3-N2S다(`hbs_sim.md`의 「P3-N2S」).
-- 집계 읽기는 `device.invoke`(읽기)로 오고 `World::aggregate`의 답의 근거를 `basis`로 싣는다.
+- 집계 읽기는 `device.invoke`(읽기)로 오고 `World::aggregate`의 답의 근거를 `basis`로 싣는다. 호스트는 시뮬레이션과 벤치에서 그 근거를 엔진에 넘긴다(꾸러미 P3-AGG, `link_schema::called`). 코드 명령의 콜백이 읽은 집계의 답에도 근거가 실린다. 표본을 잃은 집계의 값은 그 명령의 측정 출력의 증거가 아니다.
 
 ### 세션 메서드의 답 (11.1절의 꼴, 수정 회차 1, 판정 J206의 F4)
 

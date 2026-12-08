@@ -1,6 +1,7 @@
 //! Package P3-N3W: the host side of bundle E (`hbs_wire.md`, "P3-C2") while it runs no session.
 //! What the codec now reads and this host does not act on is not understood, as it was when the
-//! codec did not know it: the answers are the hand transcripts' own lines.
+//! codec did not know it: the answers are the hand transcripts' own lines. Package P3-AGG: the
+//! basis of an aggregate reading's answer reaches the engine.
 
 #![cfg(test)]
 
@@ -8,11 +9,14 @@ use hbs_engine::{CallKind, CallReply, ExchangeOutcome, UnknownCause};
 use hbs_link::intake::{self, Received};
 use hbs_link::{FieldDeclaration, ReadingDeclaration, reply};
 use hbs_rpc::{Intake, Message, MessageKind};
-use hbs_schema::{Name, Origin, UnitTable, ValueType};
-use hbs_wire::device::{Body, Invoked, Method, SafeDone};
+use hbs_schema::{ClockName, Name, Origin, UnitTable, ValueType};
+use hbs_wire::Known;
+use hbs_wire::device::{Body, Invoked, Method, Outcome, SafeDone};
+use hbs_wire::session::Basis;
 
 const SIM: &str = include_str!("../../../../fixtures/s15/bundle_e/session.transcript");
 const BENCH: &str = include_str!("../../../../fixtures/s15/bundle_e/bench.transcript");
+const BASIS: &str = include_str!("../../../../fixtures/s15/aggregate/basis.cases");
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
@@ -84,54 +88,220 @@ fn a_safe_answer_that_speaks_of_sessions_is_not_understood() {
     assert_eq!((outcome, channels.len()), (ExchangeOutcome::Done, 1));
 }
 
-/// A call's answer with a basis or with artifacts is not understood, with its text; without them
-/// the same answer is done. Catches a basis dropped (its reading would be judged whatever it lost)
-/// and reported artifacts dropped.
-#[test]
-fn a_call_answer_with_a_basis_or_artifacts_is_not_understood() {
+/// The fields the hand transcript's answers of `rate` hold, declared an aggregate or a plain level.
+fn rate(aggregate: bool, units: &UnitTable) -> ReadingDeclaration {
     let field = |text: &str, value_type| FieldDeclaration {
         name: name(text),
         value_type,
     };
-    let units = UnitTable::product();
     let duration = units.lookup("ms").unwrap().dimension.clone();
-    let rate = ReadingDeclaration {
+    ReadingDeclaration {
         fields: vec![
             field("count", ValueType::Int),
             field("max_gap", ValueType::Quantity(duration)),
         ],
         origin: Origin::Measured,
+        aggregate,
+    }
+}
+
+/// Whether `got` is the answer `message` not understood, with its text.
+fn not_understood(message: &Message, got: &CallReply) -> bool {
+    let text = message.field("result").unwrap().get();
+    matches!(
+        got,
+        CallReply::Unknown { cause: UnknownCause::NotUnderstood, detail }
+            if detail.text.as_deref() == Some(text)
+    )
+}
+
+/// A call's answer with artifacts is not understood, with its text; without them the same answer
+/// is done. Catches reported artifacts dropped.
+#[test]
+fn a_call_answer_with_artifacts_is_not_understood() {
+    let units = UnitTable::product();
+    let (message, invoked) = answer::<Invoked>(BENCH, |invoked| invoked.artifacts.is_some());
+    let got = reply::invoked(&message, CallKind::Verb, None, &units);
+    assert!(not_understood(&message, &got), "{got:?}");
+    let plain = with_result(
+        &message,
+        &Invoked {
+            artifacts: None,
+            ..invoked
+        },
+    );
+    let got = reply::invoked(&plain, CallKind::Verb, None, &units);
+    assert_eq!(got, CallReply::Done { values: Vec::new() });
+}
+
+/// The answer to an aggregate reading holds a basis, and no other answer does: a basis on a level
+/// that is no aggregate, on a verb and on a call the device refused, an aggregate's answer without
+/// one and one on a clock this version does not know are not understood. Catches a basis dropped
+/// or not asked for (its reading would be judged whatever it lost).
+#[test]
+fn a_basis_stands_on_an_aggregates_answer_and_nowhere_else() {
+    let units = UnitTable::product();
+    let (message, invoked) = answer::<Invoked>(SIM, |invoked| invoked.basis.is_some());
+    let plain = with_result(
+        &message,
+        &Invoked {
+            basis: None,
+            ..invoked.clone()
+        },
+    );
+    let read = |message: &Message, aggregate| {
+        reply::invoked(
+            message,
+            CallKind::Reading,
+            Some(&rate(aggregate, &units)),
+            &units,
+        )
     };
-    let basis = answer::<Invoked>(SIM, |invoked| invoked.basis.is_some());
-    let artifacts = answer::<Invoked>(BENCH, |invoked| invoked.artifacts.is_some());
-    for ((message, invoked), kind, reading, values) in [
-        (basis, CallKind::Reading, Some(&rate), 2),
-        (artifacts, CallKind::Verb, None, 0),
-    ] {
-        let got = reply::invoked(&message, kind, reading, &units);
-        let text = message.field("result").unwrap().get();
+    let basis = invoked.basis.clone().unwrap();
+    let CallReply::Aggregate { values, basis: got } = read(&message, true) else {
+        panic!("{:?}", read(&message, true));
+    };
+    assert_eq!(values.len(), 2);
+    assert_eq!(
+        (got.samples, got.lost, got.from.0, got.to.0, got.clock),
+        (
+            basis.samples,
+            basis.lost,
+            basis.from_ns,
+            basis.to_ns,
+            ClockName::Virtual
+        )
+    );
+    assert!(matches!(read(&plain, false), CallReply::Done { values } if values.len() == 2));
+    for (message, aggregate) in [(&message, false), (&plain, true)] {
+        let got = read(message, aggregate);
+        assert!(not_understood(message, &got), "{got:?}");
+    }
+    let verb = with_result(
+        &message,
+        &Invoked {
+            values: Vec::new(),
+            ..invoked.clone()
+        },
+    );
+    let got = reply::invoked(&verb, CallKind::Verb, None, &units);
+    assert!(not_understood(&verb, &got), "{got:?}");
+    let refused = with_result(
+        &message,
+        &Invoked {
+            outcome: Known::Known(Outcome::Rejected),
+            values: Vec::new(),
+            ..invoked.clone()
+        },
+    );
+    let got = read(&refused, true);
+    assert!(not_understood(&refused, &got), "{got:?}");
+    let clock = with_result(
+        &message,
+        &Invoked {
+            basis: Some(Basis {
+                clock: Known::Unrecognized("sundial".to_owned()),
+                ..basis
+            }),
+            ..invoked
+        },
+    );
+    let got = read(&clock, true);
+    assert!(not_understood(&clock, &got), "{got:?}");
+}
+
+/// An aggregate's answer may leave out a declared field that has no value, down to all of them; a
+/// plain level's may not, and neither may hold one that is not declared. Catches
+/// a largest of nothing that makes the count of the same answer not understood, and the rule of
+/// every other reading loosened with it.
+#[test]
+fn only_an_aggregates_answer_may_leave_out_a_field() {
+    let units = UnitTable::product();
+    let (message, invoked) = answer::<Invoked>(SIM, |invoked| invoked.basis.is_some());
+    let given = invoked.values.clone();
+    let read = |values: Vec<_>, aggregate: bool| {
+        let body = Invoked {
+            values,
+            basis: invoked.basis.clone().filter(|_| aggregate),
+            ..invoked.clone()
+        };
+        let raw = message.field("result").unwrap().get();
+        let line = message.raw().replace(raw, body.encode().unwrap().get());
+        let message = Message::parse(line.as_bytes()).unwrap();
+        reply::invoked(
+            &message,
+            CallKind::Reading,
+            Some(&rate(aggregate, &units)),
+            &units,
+        )
+    };
+    for left in 0..=given.len() {
+        let got = read(given[..left].to_vec(), true);
         assert!(
-            matches!(
-                &got,
-                CallReply::Unknown { cause: UnknownCause::NotUnderstood, detail }
-                    if detail.text.as_deref() == Some(text)
-            ),
+            matches!(&got, CallReply::Aggregate { values, .. } if values.len() == left),
             "{got:?}"
         );
-        let plain = with_result(
-            &message,
-            &Invoked {
-                basis: None,
-                artifacts: None,
-                ..invoked
-            },
-        );
-        let got = reply::invoked(&plain, kind, reading, &units);
-        assert!(
-            matches!(&got, CallReply::Done { values: taken } if taken.len() == values),
+        let got = read(given[..left].to_vec(), false);
+        assert_eq!(
+            matches!(got, CallReply::Done { .. }),
+            left == given.len(),
             "{got:?}"
         );
     }
+    let mut other = given.clone();
+    other[1].0 = "other".to_owned();
+    let got = read(other, true);
+    assert!(matches!(got, CallReply::Unknown { .. }), "{got:?}");
+}
+
+/// Every hand case of the aggregate rule as an answer's basis: the host takes the answer as not
+/// understood exactly where the case says so (no basis, a span that runs backwards), and hands
+/// the others to the engine to judge. Catches a span that runs backwards handed on, and a lost
+/// item or a short span refused before the engine judged it.
+#[test]
+fn the_hand_cases_the_host_does_not_understand_are_the_ones_it_refuses() {
+    let units = UnitTable::product();
+    let (message, invoked) = answer::<Invoked>(SIM, |invoked| invoked.basis.is_some());
+    let mut refused = 0;
+    for line in BASIS.lines().filter(|line| line.starts_with("case|")) {
+        let cells: Vec<&str> = line.split('|').collect();
+        let [_, case, _, basis, cover] = cells.as_slice() else {
+            panic!("not five cells: {line}");
+        };
+        let basis = (*basis != "none").then(|| {
+            let parts: Vec<u64> = basis.split(',').map(|part| part.parse().unwrap()).collect();
+            Basis {
+                samples: parts[0],
+                lost: parts[1],
+                from_ns: parts[2],
+                to_ns: parts[3],
+                clock: Known::Known(ClockName::Virtual),
+            }
+        });
+        let answered = Invoked {
+            basis,
+            ..invoked.clone()
+        };
+        let raw = message.field("result").unwrap().get();
+        let line = message.raw().replace(raw, answered.encode().unwrap().get());
+        let answered = Message::parse(line.as_bytes()).unwrap();
+        let got = reply::invoked(
+            &answered,
+            CallKind::Reading,
+            Some(&rate(true, &units)),
+            &units,
+        );
+        if *cover == "not_understood" {
+            assert!(not_understood(&answered, &got), "{case}: {got:?}");
+            refused += 1;
+        } else {
+            assert!(
+                matches!(got, CallReply::Aggregate { .. }),
+                "{case}: {got:?}"
+            );
+        }
+    }
+    assert_eq!(refused, 2);
 }
 
 /// The adapter's messages of bundle E on a connection that runs no session: each request of the

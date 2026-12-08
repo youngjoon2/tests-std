@@ -428,6 +428,7 @@ mod tests {
                 value_type: ValueType::Int,
             }],
             origin,
+            aggregate: false,
         };
         let units = UnitTable::product();
         let taken = |origin: Origin, declared: Origin| {

@@ -955,8 +955,7 @@ impl Drive<'_, '_, '_> {
                         let decl = self
                             .registry
                             .type_by_id(&self.route(&call.role)?.type_id)
-                            .and_then(|k| k.reading(&call.member))
-                            .map(crate::link_schema::reading);
+                            .and_then(|k| crate::link_schema::called(k, &call.member));
                         let value = reply::invoked(
                             &message,
                             call.kind,
@@ -965,7 +964,7 @@ impl Drive<'_, '_, '_> {
                         );
                         if let Output::Live(live) = &mut self.host {
                             let failure = match &value {
-                                CallReply::Done { .. } => None,
+                                CallReply::Done { .. } | CallReply::Aggregate { .. } => None,
                                 CallReply::AdapterRejected { detail }
                                 | CallReply::DeviceRejected { detail }
                                 | CallReply::Failed { detail } => Some((detail, true)),

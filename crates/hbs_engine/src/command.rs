@@ -1,5 +1,7 @@
 //! One outstanding external command in the engine. The adapter acts on formal roles
 //! and the host maps its connection-local request ids to the engine invocation.
+use crate::resources::Received;
+use crate::value::Computed;
 use crate::walk::CommandAction;
 use crate::{
     CallReply, EngineError, UnknownCause, guard,
@@ -10,7 +12,6 @@ use hbs_catalog::{
     CommandDef, CommandId, CommandKind, CommandLookup, CommandOrigin, Effects, Output, PackState,
     Param,
 };
-use hbs_record::version5::ComputedInput;
 use hbs_schema::{Detail, EffectClass, Name, Nanos, Origin, StepRef, TypeName, Value, ValueType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,7 +67,13 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Empty,
-    Invoked(CallReply),
+    /// The result of a device callback. `lost`: an aggregate that lost samples or does not cover
+    /// its window (`hbs_engine.md`, "P3-C2"): the command may see its values, and no measured
+    /// output of the command rests on them.
+    Invoked {
+        reply: CallReply,
+        lost: bool,
+    },
     Rejected(Detail),
     /// The refusal of a computed command's callback (ADR 0059): a computed command reaches no
     /// device. The host writes it as an error reply `rejected` with the contract's word
@@ -106,9 +113,9 @@ pub(crate) struct Active {
     pub(crate) waiting: Waiting,
     pub(crate) seen: u64,
     pub(crate) evidence: Origin,
-    /// A computed command (ADR 0059): the inputs its computed outputs rest on. Such a command
+    /// A computed command (ADR 0059): what its computed outputs rest on. Such a command
     /// reaches no device; the engine refuses its callbacks.
-    pub(crate) computed: Option<Vec<ComputedInput>>,
+    pub(crate) computed: Option<Computed>,
 }
 pub(crate) fn reason(kind: &str, why: &str) -> Detail {
     Detail {
@@ -226,8 +233,8 @@ pub(crate) struct Bound<'a> {
     pub(crate) id: &'a CommandId,
     pub(crate) args: Vec<(Name, Value)>,
     pub(crate) roles: &'a [(Name, Name)],
-    /// The inputs a computed output of the call rests on (`value::inputs_of`).
-    pub(crate) inputs: Vec<ComputedInput>,
+    /// What a computed output of the call rests on (`value::computed_of`).
+    pub(crate) computed: Computed,
 }
 impl Active {
     pub(crate) fn close_device_callback(
@@ -331,7 +338,7 @@ impl Run {
             waiting: Waiting::Adapter,
             seen: 0,
             evidence: Origin::Unknown,
-            computed: hbs_catalog::is_computed(def).then_some(call.inputs),
+            computed: hbs_catalog::is_computed(def).then_some(call.computed),
         });
         send(out, Effect::Launch(launch));
         Ok(())
@@ -429,7 +436,7 @@ impl Active {
         // A computed result carries the inputs it rests on (record version 5, ADR 0059); `at`
         // is when the engine took it.
         let from = match origin {
-            Some(Origin::Computed) => self.computed.clone(),
+            Some(Origin::Computed) => self.computed.as_ref().map(|rests| rests.inputs.clone()),
             _ => None,
         };
         out.push(crate::Effect::Record(hbs_record::EventBody::CommandValue(
@@ -503,7 +510,7 @@ impl Run {
                         | CallReply::AdapterRejected { detail }
                         | CallReply::DeviceRejected { detail }
                         | CallReply::Failed { detail } => detail,
-                        CallReply::Done { .. } => reason(
+                        CallReply::Done { .. } | CallReply::Aggregate { .. } => reason(
                             "command_ended",
                             "command ended with an outstanding callback",
                         ),
@@ -721,7 +728,7 @@ impl Run {
     pub(crate) fn command_call_answer(
         &mut self,
         cx: &Context,
-        reply: &CallReply,
+        received: &Received,
         out: &mut Vec<crate::Effect>,
     ) -> Result<(), EngineError> {
         let mut active = self
@@ -729,15 +736,18 @@ impl Run {
             .take()
             .ok_or_else(|| unexpected("no command requested this call"))?;
         let (ticket, got) = match &mut active.waiting {
-            Waiting::Read { ticket } => (*ticket, Some(reply.clone())),
-            Waiting::Action { ticket, action } => (*ticket, action.received(self, cx, reply, out)?),
+            Waiting::Read { ticket } => (*ticket, Some(received.reply.clone())),
+            Waiting::Action { ticket, action } => {
+                (*ticket, action.received(self, cx, received, out)?)
+            }
             _ => return Err(unexpected("command is not waiting for a device")),
         };
         if let Some(answered) = got {
-            if let CallReply::Done { values } = &answered {
-                for received in values {
-                    if !received.origin.at_most(&active.evidence) {
-                        active.evidence = received.origin;
+            // An aggregate that lost samples proves nothing: no output rests on it.
+            if let Some(values) = answered.values().filter(|_| !received.lost) {
+                for value in values {
+                    if !value.origin.at_most(&active.evidence) {
+                        active.evidence = value.origin;
                     }
                 }
             }
@@ -745,7 +755,10 @@ impl Run {
                 out,
                 active.launch.invocation,
                 ticket,
-                Answer::Invoked(answered),
+                Answer::Invoked {
+                    reply: answered,
+                    lost: received.lost,
+                },
             );
             active.waiting = Waiting::Adapter;
         }
@@ -785,7 +798,7 @@ impl Run {
                 start: active.start,
                 end: self.now,
             },
-            active.computed.as_deref(),
+            active.computed.as_ref(),
             out,
         )?;
         self.stage = crate::run::Stage::Walking(walk);

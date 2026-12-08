@@ -1995,7 +1995,7 @@ P3-N1이 더할 것(P3-C1 때 더하면 이 크레이트 안의 빠짐없는 `ma
 | `table-file-invalid` | error | 표 파일의 머리 행, 칸, 행 수가 선언과 맞지 않는다 | 경로 값 |
 
 - 모두 결합 층(`binding`)이다. 오류인 줄에는 노드가 없다. 넓힌 종류: `stop-without-start`(`update`와 필드 읽기), `left-held`(세션 핸들), `then-needs-event`(핸들 읽기), `limit-exceeded`·`limit-unbound`(세션의 시작과 갱신의 인자), `arg-unknown`(갱신의 인자, 핸들 읽기의 인자).
-- **단계 거부 `not-in-this-stage`.** 엔진(P3-N2)과 호스트(P3-N4, P3-N6)가 돌리기 전까지 P3-N1의 결합은 묶인 세션의 `start`, `update`, 핸들 읽기, 집계 읽기, 비밀 참조, 표 인자의 줄마다(그 노드 범위) 오류 `not-in-this-stage`를 낸다(「SLOT-C」의 SLOT-N1 회차 2와 같은 꼴과 글, 이유만 「엔진이 세션, 집계, 비밀을 아직 돌리지 않는다」). 그것을 없애는 것은 그 몫을 돌리는 꾸러미다.
+- **단계 거부 `not-in-this-stage`.** 엔진(P3-N2)과 호스트(P3-N4, P3-N6)가 돌리기 전까지 P3-N1의 결합은 묶인 세션의 `start`, `update`, 핸들 읽기, 집계 읽기, 비밀 참조, 표 인자의 줄마다(그 노드 범위) 오류 `not-in-this-stage`를 낸다(「SLOT-C」의 SLOT-N1 회차 2와 같은 꼴과 글, 이유만 「엔진이 세션, 집계, 비밀을 아직 돌리지 않는다」). 그것을 없애는 것은 그 몫을 돌리는 꾸러미다. 집계 읽기의 거부는 꾸러미 P3-AGG가 없앴다.
 
 ### 계획 글, 투영, 사전 점검, 완성
 
@@ -2028,8 +2028,8 @@ P3-C1 뒤의 단계(결합이 세션의 꼴을 묶지 않던 때)는 끝났다. 
   - 핸들 읽기의 원천 범위는 `h.<읽기>`, 필드 읽기의 폴 주기는 세션의 `poll_period`이고 `needs-hold`는 필드 읽기에 선다(상태는 폴하지 않는다).
   - `session-never-finishes`는 `until_stop` 세션의 `h.state == finished`(비교 `==`, 낱말 `finished`)에 선다.
   - 비밀: `$secret.<이름>`은 `secret` 인자에서만 값이고 그 밖은 `secret-flow`다. `secret` 인자의 글자 값, `$dut.` 값, 비밀이 아닌 이름은 `secret-literal`이다. 민감한 `let`의 이름과 그룹의 `secret` 인자는 `secret` 인자에서만 받고, 조건의 원천, 다른 인자, `for each`의 값에서는 `secret-flow`다.
-- **단계 거부 `not-in-this-stage`.** 줄마다 한 번(그 줄의 노드 범위): 세션의 `start`, `update`, 핸들 읽기가 묶인 줄, 집계 읽기를 읽는 줄, 비밀 값(`$secret.`, 민감한 이름, 그룹의 `secret` 인자)이 묶인 줄, 그리고 민감한 읽기를 읽는 줄. 민감한 읽기를 넣은 까닭: 엔진이 그 값을 기록에 표지로 쓰는 길(P3-C2, P3-N4)이 아직 없어서 돌리면 값이 기록에 남는다. 표 인자는 세션의 `start`에만 있으므로 그 거부가 덮는다. 글은 `쓸 수 없음(이 단계에 없음): 엔진이 세션, 집계, 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다`. 종류는 97개다. 구조 편집의 삽입 검사(`hbs_workspace`의 `form/author.rs`)는 이 종류를 넣은 줄의 오류로 세지 않는다(SLOT-N1의 전례).
-- **이중 방어.** `hbs_engine`의 `fit`: 세션의 `start`, `update`, 핸들 읽기, 비밀 값이 든 계획과, 역할 타입의 집계 읽기나 민감한 읽기를 읽는 계획은 `UnexpectedInput`(`not in this stage: …`)로 시작하지 않는다.
+- **단계 거부 `not-in-this-stage`.** 줄마다 한 번(그 줄의 노드 범위): 세션의 `start`, `update`, 핸들 읽기가 묶인 줄, 비밀 값(`$secret.`, 민감한 이름, 그룹의 `secret` 인자)이 묶인 줄, 그리고 민감한 읽기를 읽는 줄. 민감한 읽기를 넣은 까닭: 엔진이 그 값을 기록에 표지로 쓰는 길(P3-C2, P3-N4)이 아직 없어서 돌리면 값이 기록에 남는다. 표 인자는 세션의 `start`에만 있으므로 그 거부가 덮는다. 글은 `쓸 수 없음(이 단계에 없음): 엔진이 세션과 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다`. 종류는 97개다. (집계 읽기의 줄은 꾸러미 P3-AGG부터 돈다.) 구조 편집의 삽입 검사(`hbs_workspace`의 `form/author.rs`)는 이 종류를 넣은 줄의 오류로 세지 않는다(SLOT-N1의 전례).
+- **이중 방어.** `hbs_engine`의 `fit`: 세션의 `start`, `update`, 핸들 읽기, 비밀 값이 든 계획과, 역할 타입의 민감한 읽기를 읽는 계획은 `UnexpectedInput`(`not in this stage: …`)로 시작하지 않는다.
 - **표 파일.** `session::table_rows(columns, bytes, units) -> Result<u32, TableFileFault>`(`NotText`, `Header`, `Cell { row, column }`, `TooManyRows`)가 위 「표 인자」의 꼴을 본다. 결합이 그 파일의 바이트를 읽는 길(`PlanInput`의 멤버)은 P3-C2의 것이므로 결합은 아직 `table-file-missing`·`table-file-invalid`를 내지 않는다. 표 인자의 줄은 세션의 `start`라서 단계 거부가 선다. P3-C2가 입력을 더하면 결합이 이 함수로 두 종류를 낸다.
 - **잡기의 어림.** `capture_items(max_rate, held) -> u64`(헤르츠 × 초를 내림, 넘치면 `u64::MAX`, 기준 값을 못 셈이면 0). `SessionPlanError`는 지웠다. `warn_record_lines(plan, limit)`이 같은 상한으로 `capture-lines-exceeded`도 낸다: 계획이 `max_rate`를 선언한 스트림의 `start`마다 핸들 이름의 자리를 지니고(`Plan`의 비공개 멤버), 테스트마다 파일 `setup`, 테스트의 `setup`, 본문, `teardown`, 파일 `teardown`의 차례로 걸으며 그 `start`부터 그 핸들의 첫 `stop`(없으면 끝)까지 확실한 시간을 더한다: 알려진 `wait`, 슬롯 step의 알려진 W(그 step의 줄이 덜 걸리면 나머지), `within … full`의 알려진 길이, 핸들을 잡거나 놓지 않는 반복의 본문 × 알려진 횟수(잡거나 놓는 본문은 한 번).
 - **계획 글.** `start session <역할>.<세션><인자> as <슬롯> at …`, `update <슬롯><인자> at …`(그 아래 창), 관측의 원천 `handle <슬롯> state level` 또는 `handle <슬롯> field <이름> level poll <주기>`, 값 `secret(<이름>)`과 `sensitive(<슬롯>)`.

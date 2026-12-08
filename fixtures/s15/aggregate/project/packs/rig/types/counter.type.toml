@@ -1,0 +1,37 @@
+type = "rig.counter@1"
+per_channel = false
+safe = "none"
+
+[verb.pulse]
+effect = "stimulate"
+[verb.pulse.param.id]
+type = "int"
+
+[reading.seen]
+class = "event"
+origin = "measured"
+[reading.seen.field.id]
+type = "int"
+
+[reading.rate]
+class = "level"
+origin = "measured"
+poll_period = "100 ms"
+aggregate = { of = "seen", over = "window" }
+[reading.rate.param.id]
+type = "int"
+filter = "id"
+[reading.rate.param.window]
+type = "duration"
+range = "10 ms .. 60 s"
+[reading.rate.field.count]
+type = "int"
+[reading.rate.field.max_gap]
+unit = "ms"
+
+[twin]
+[twin.verb.pulse]
+set = {}
+emit = { seen = { id = "{id}" } }
+[twin.reading.rate]
+fields = { count = { aggregate = "count" }, max_gap = { aggregate = "max_gap" } }

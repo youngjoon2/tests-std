@@ -33,6 +33,7 @@ use hbs_schema::{
 use crate::call::{CallCause, CallKind, CallParts, CallSerial};
 use crate::judge::{self, Holds};
 use crate::port::{CallReply, OpenedRole};
+use crate::resources::Received;
 use crate::value::Test;
 
 /// A device call that passed the guard.
@@ -873,10 +874,11 @@ impl Awaiting {
     /// A read that did not end `done` refuses with its cause. A `done` read is looked at field
     /// by field, the limit-bound fields in declared order, and the first problem refuses: the
     /// field is missing, its value is not a quantity of the dimension the field declares, its
-    /// origin is not the one the reading declares. When every field can be used, each value is
+    /// origin is not the one the reading declares (an aggregate that lost samples is taken for a
+    /// weaker one). When every field can be used, each value is
     /// held against the role's effective limit as an argument is: every refused field is
     /// listed, and a field below its minimum is noted for the action line.
-    pub(crate) fn judge(self, ask: &Ask<'_>, reply: &CallReply) -> Result<Admitted, Refusal> {
+    pub(crate) fn judge(self, ask: &Ask<'_>, received: &Received) -> Result<Admitted, Refusal> {
         if self.admitted.generation != ask.generation {
             let mut admitted = self.admitted;
             admitted.generation = ask.generation;
@@ -890,8 +892,8 @@ impl Awaiting {
                 cause,
             }))
         };
-        let values = match reply {
-            CallReply::Done { values } => values,
+        let values = match &received.reply {
+            CallReply::Done { values } | CallReply::Aggregate { values, .. } => values,
             CallReply::Failed { .. } => return unverified(PreconditionCause::ReadFailed),
             CallReply::DeviceRejected { .. } | CallReply::AdapterRejected { .. } => {
                 return unverified(PreconditionCause::ReadRejected);
@@ -917,7 +919,7 @@ impl Awaiting {
             if !readable {
                 return unverified(PreconditionCause::ValueUnreadable);
             }
-            if seen.origin != declared.origin {
+            if received.lost || seen.origin != declared.origin {
                 return unverified(PreconditionCause::OriginLowered);
             }
             limited.push((&seen.value, limit_kind, &field.name));
@@ -983,7 +985,7 @@ pub(crate) struct IdentityCheck {
 /// What one identity read gave.
 #[derive(Clone, Debug)]
 pub(crate) enum IdentityRead {
-    Answered(CallReply),
+    Answered(Received),
     /// The guard refused the read.
     Refused,
 }
@@ -1025,8 +1027,8 @@ pub(crate) fn identity(
         let place = u32::try_from(index + 1).unwrap_or(u32::MAX);
         let cause = match read {
             IdentityRead::Refused => Some(IdentityCause::ReadRefused),
-            IdentityRead::Answered(reply) => match reply {
-                CallReply::Done { .. } => None,
+            IdentityRead::Answered(received) => match &received.reply {
+                CallReply::Done { .. } | CallReply::Aggregate { .. } => None,
                 CallReply::Failed { .. } => Some(IdentityCause::ReadFailed),
                 CallReply::DeviceRejected { .. } | CallReply::AdapterRejected { .. } => {
                     Some(IdentityCause::ReadRejected)
@@ -1037,19 +1039,24 @@ pub(crate) fn identity(
         };
         let shown = match (cause, read) {
             (Some(cause), _) => Err(cause),
-            (None, IdentityRead::Answered(reply)) => match judge::field(reply, &check.field) {
-                None => Err(IdentityCause::FieldMissing),
-                Some(seen) if judge::not_known(&seen.value, &check.not_known) => {
-                    Err(IdentityCause::NotKnown)
+            (None, IdentityRead::Answered(received)) => {
+                match judge::field(&received.reply, &check.field) {
+                    None => Err(IdentityCause::FieldMissing),
+                    Some(seen) if judge::not_known(&seen.value, &check.not_known) => {
+                        Err(IdentityCause::NotKnown)
+                    }
+                    // Only the declared origin shows a match: a weaker one cannot, nor can an
+                    // aggregate that lost samples.
+                    Some(seen) if received.lost || seen.origin != check.origin => {
+                        Err(IdentityCause::OriginWeak)
+                    }
+                    Some(seen) => match judge::holds(&check.test, &seen.value) {
+                        Holds::Yes => Ok(None),
+                        Holds::No => Ok(Some(seen.value.clone())),
+                        Holds::Incomparable => Err(IdentityCause::ValueUnreadable),
+                    },
                 }
-                // Only the declared origin shows a match: a weaker one cannot.
-                Some(seen) if seen.origin != check.origin => Err(IdentityCause::OriginWeak),
-                Some(seen) => match judge::holds(&check.test, &seen.value) {
-                    Holds::Yes => Ok(None),
-                    Holds::No => Ok(Some(seen.value.clone())),
-                    Holds::Incomparable => Err(IdentityCause::ValueUnreadable),
-                },
-            },
+            }
             (None, IdentityRead::Refused) => Err(IdentityCause::ReadRefused),
         };
         match shown {
@@ -1196,6 +1203,7 @@ impl<C> RecoverySession<C> {
 /// Construction checks the type, the saved targets and the groups the endpoint actually offers.
 pub struct RecoveryConfirmation<'a> {
     role: Name,
+    kind: &'a DeviceType,
     reading: &'a hbs_catalog::Reading,
     field: &'a hbs_catalog::ReadingField,
     test: Test,
@@ -1283,6 +1291,7 @@ impl<'a> RecoveryConfirmation<'a> {
             .ok_or_else(invalid)?;
         Ok(Some(Self {
             role: role.clone(),
+            kind,
             reading,
             field,
             test,
@@ -1291,6 +1300,11 @@ impl<'a> RecoveryConfirmation<'a> {
 
     pub fn role(&self) -> &Name {
         &self.role
+    }
+
+    /// The type that declares the reading.
+    pub fn kind(&self) -> &DeviceType {
+        self.kind
     }
 
     pub fn reading(&self) -> &hbs_catalog::Reading {
@@ -1319,7 +1333,7 @@ impl<'a> RecoveryConfirmation<'a> {
                 weak_operand: None,
             },
             self.reading.origin,
-            reply,
+            &Received::reading(self.kind, &self.reading.name, &[], reply.clone()),
             true,
             Some(commanded),
         )
@@ -1340,6 +1354,7 @@ mod tests {
 
     use super::{Identity, IdentityCheck, IdentityRead, identity};
     use crate::port::{CallReply, Observed};
+    use crate::resources::Received;
     use crate::value::Test;
 
     fn name(text: &str) -> Name {
@@ -1364,7 +1379,7 @@ mod tests {
 
     /// The read of `check` that answered `7` with the declared origin.
     fn holds() -> IdentityRead {
-        IdentityRead::Answered(CallReply::Done {
+        IdentityRead::Answered(Received::plain(CallReply::Done {
             values: vec![Observed {
                 name: name("read32"),
                 value: Value::Int(7),
@@ -1375,7 +1390,7 @@ mod tests {
                 },
                 clock: ClockName::Virtual,
             }],
-        })
+        }))
     }
 
     #[test]

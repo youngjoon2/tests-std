@@ -130,11 +130,12 @@ fn the_binding_findings_of_the_session_forms_are_the_hand_table() {
 }
 
 /// Acceptance: `session.hbt` binds with the stage refusal on each line that binds a session's
-/// `start`, an `update`, a handle read, an aggregate read, a secret or a sensitive reading, and
-/// no other finding but the one the refusal brings: the call of `unlock_with` (line 54), whose
-/// expanded line `port.unlock key=$key` passes a secret, is `call-has-errors`. Catches a form the
-/// binder refuses (a handle read taken for a role, a table path, a group's role or `secret`
-/// parameter), and a refused line that would run: the engine does not run these yet.
+/// `start`, an `update`, a handle read, a secret or a sensitive reading, and no other finding but
+/// the one the refusal brings: the call of `unlock_with` (line 54), whose expanded line
+/// `port.unlock key=$key` passes a secret, is `call-has-errors`. Catches a form the binder refuses
+/// (a handle read taken for a role, a table path, a group's role or `secret` parameter), a refusal
+/// left on the aggregate reads (lines 28 and 29), and a refused line that would run: the engine
+/// does not run these yet.
 #[test]
 fn the_session_file_has_the_stage_refusal_only() {
     let built = built(SESSION_HBT);
@@ -166,7 +167,7 @@ fn the_session_file_has_the_stage_refusal_only() {
     assert_eq!(
         refused,
         [
-            8, 12, 15, 18, 19, 21, 24, 25, 28, 29, 33, 34, 41, 42, 44, 46, 47, 48, 53, 54, 55, 56
+            8, 12, 15, 18, 19, 21, 24, 25, 33, 34, 41, 42, 44, 46, 47, 48, 53, 54, 55, 56
         ]
     );
     let Err(plan) = built.plan.into_runnable() else {

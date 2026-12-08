@@ -19,7 +19,8 @@ use hbs_script::{CompareOp, ConditionTest, Radix, ValueExpr};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Filled {
     pub(crate) value: Value,
-    /// The origin of a `let` value; `None` for a loop variable, which the plan wrote.
+    /// The origin of a `let` value, and of a loop variable whose value is such a name's; `None`
+    /// for a loop variable whose value the plan wrote.
     pub(crate) origin: Option<Origin>,
     /// The value is a word its field declares "not known" (L5): a condition over it is
     /// neither true nor false.
@@ -27,13 +28,39 @@ pub(crate) struct Filled {
     /// The inputs of a computed value (ADR 0059), present exactly when `origin` is
     /// [`Origin::Computed`]: the origins it rests on, by argument.
     pub(crate) inputs: Option<Vec<ComputedInput>>,
+    /// The value is an aggregate's that lost samples or does not cover its window, or rests on
+    /// one: a condition over it is neither true nor false (`hbs_engine.md`, "P3-C2").
+    pub(crate) lost: bool,
+}
+
+/// What a computed value rests on (ADR 0059): the inputs its lines show, and whether one of the
+/// arguments is a value an aggregate lost samples for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Computed {
+    pub(crate) inputs: Vec<ComputedInput>,
+    pub(crate) lost: bool,
+}
+
+/// What a computed value of a code command called with `args` rests on.
+pub(crate) fn computed_of(args: &[(Name, PlanValue)], slots: &Slots) -> Computed {
+    let lost = args.iter().any(|(_, value)| match value {
+        PlanValue::Slot(slot) => {
+            matches!(slots.get(*slot), Slot::Filled(filled) if filled.lost)
+        }
+        _ => false,
+    });
+    Computed {
+        inputs: inputs_of(args, slots),
+        lost,
+    }
 }
 
 impl Filled {
     /// Whether a condition that reads this value rests on a weak ground (X3, L5). A computed
     /// value is weak when an input it rests on is (`hbs_engine.md`, "계산 코드 명령").
     pub(crate) fn weak(&self) -> bool {
-        self.not_known
+        self.lost
+            || self.not_known
             || self.origin.is_some_and(|origin| origin.is_weak())
             || self
                 .inputs
@@ -53,9 +80,9 @@ pub(crate) fn weak_input(input: &ComputedInput) -> bool {
 /// declared order (`hbs_record.md`, "근원의 목록"): an argument that holds a name the run filled
 /// with an origin gives that origin; one that holds a computed value gives the origins that
 /// value rests on, in the order of the spelling table, each once; a written value, a profile's
-/// value, a default and a loop variable give none. An entry is "not known" (L5) when a value it
+/// value, a default and a loop variable over one give none. An entry is "not known" (L5) when a value it
 /// stands for is: the name's own value, or one entry of that origin of the computed value.
-pub(crate) fn inputs_of(args: &[(Name, PlanValue)], slots: &Slots) -> Vec<ComputedInput> {
+fn inputs_of(args: &[(Name, PlanValue)], slots: &Slots) -> Vec<ComputedInput> {
     let mut inputs: Vec<ComputedInput> = Vec::new();
     for (arg, value) in args {
         let PlanValue::Slot(slot) = value else {
@@ -183,6 +210,23 @@ pub(crate) fn resolve(value: &PlanValue, slots: &Slots) -> Result<Resolved, Unfi
         // A form of value this version does not know: nothing to send or hold against.
         _ => Err(Unfilled::Errored),
     }
+}
+
+/// What a loop's variable holds for one value of its `for each`: a name's value with all that
+/// name rests on, or a value the plan wrote, which rests on nothing.
+pub(crate) fn listed(value: &PlanValue, slots: &Slots) -> Result<Filled, Unfilled> {
+    if let PlanValue::Slot(slot) = value
+        && let Slot::Filled(filled) = slots.get(*slot)
+    {
+        return Ok(filled.clone());
+    }
+    resolve(value, slots).map(|resolved| Filled {
+        value: resolved.value,
+        origin: None,
+        not_known: false,
+        inputs: None,
+        lost: false,
+    })
 }
 
 /// Every value of a list of arguments, in order.
@@ -402,7 +446,7 @@ mod tests {
     use hbs_record::version5::ComputedInput;
     use hbs_schema::{Name, Origin, Value};
 
-    use super::{Filled, Slot, Slots, inputs_of, weak_input};
+    use super::{Filled, Slot, Slots, computed_of, inputs_of, weak_input};
 
     fn name(text: &str) -> Name {
         Name::new(text).unwrap_or_else(|| panic!("{text} is a name"))
@@ -422,6 +466,7 @@ mod tests {
             origin,
             not_known,
             inputs,
+            lost: false,
         })
     }
 
@@ -469,5 +514,27 @@ mod tests {
         );
         let weak: Vec<bool> = inputs.iter().map(weak_input).collect();
         assert_eq!(weak, [true, false, true, true, true]);
+    }
+
+    /// A computed value rests on an aggregate that lost samples when an argument of its call
+    /// does. Catches a calculation that makes such a value judgeable.
+    #[test]
+    fn a_computed_value_of_a_lost_one_is_lost() {
+        let mut slots = Slots::new(2);
+        slots.set(SlotId(0), filled(Some(Origin::Measured), false, None));
+        slots.set(
+            SlotId(1),
+            Slot::Filled(Filled {
+                value: Value::Int(1),
+                origin: Some(Origin::Measured),
+                not_known: false,
+                inputs: None,
+                lost: true,
+            }),
+        );
+        let a = (name("a"), PlanValue::Slot(SlotId(0)));
+        let b = (name("b"), PlanValue::Slot(SlotId(1)));
+        assert!(!computed_of(std::slice::from_ref(&a), &slots).lost);
+        assert!(computed_of(&[a, b], &slots).lost);
     }
 }

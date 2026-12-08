@@ -5,8 +5,9 @@
 //! of `supply@1` is polled every 100 ms.
 
 use hbs_engine::{CallReply, Input};
+use hbs_record::EventBody;
 use hbs_schema::fixtures::amps;
-use hbs_schema::{Nanos, Origin, TimeInterval, TimeSpan, Value};
+use hbs_schema::{InconclusiveReason, Nanos, Origin, TimeInterval, TimeSpan, Value, Verdict};
 
 use super::{Case, MS, assert_lines, between};
 use crate::harness::{Hooked, detail};
@@ -546,6 +547,56 @@ fn a_condition_over_a_weak_let_is_inconclusive() {
         lines.contains(&"verdict expect file/test:1 inconclusive:weak_origin samples=1".to_owned()),
         "{lines:#?}"
     );
+}
+
+/// A `for each` over a `let`'s name: its variable rests on what the name rests on, so a condition
+/// over it is inconclusive where the name's value is weak, and judged with the name's origin where
+/// it is not. Catches a loop that makes a weak value one the plan wrote.
+#[test]
+fn a_loop_variable_keeps_the_origin_of_the_name_it_goes_over() {
+    let text = powered(
+        "Loop",
+        "  let idle = main.current\n  for each level in $idle\n    expect $level == 0 A +- 1 A\n",
+    );
+    for (origin, expected) in [
+        (
+            Origin::CommandedUnconfirmed,
+            Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
+        ),
+        (Origin::Measured, Verdict::Pass),
+    ] {
+        let ran = Case::ecu(&[&text])
+            .hook(move |call, now| {
+                if call.member.as_str() != "current" {
+                    return Hooked::Twin;
+                }
+                Hooked::Instead(Input::Reply {
+                    serial: call.serial,
+                    reply: CallReply::Done {
+                        values: vec![crate::harness::observed(
+                            "current",
+                            Value::Quantity(amps(0, 0)),
+                            origin,
+                            now,
+                        )],
+                    },
+                    at: TimeSpan {
+                        start: now,
+                        end: now,
+                    },
+                })
+            })
+            .run();
+        let judged: Vec<_> = ran
+            .lines
+            .iter()
+            .filter_map(|line| match line {
+                EventBody::Verdict(line) => Some((line.verdict, line.origin)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(judged, [(expected, Some(origin))]);
+    }
 }
 
 /// `wait_until_*` (X4), met: samples from the line on every period; the first holding sample

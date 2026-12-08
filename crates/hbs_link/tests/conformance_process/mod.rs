@@ -68,6 +68,7 @@ fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
     let empty = ReadingDeclaration {
         fields: Vec::new(),
         origin: Origin::Acknowledged,
+        aggregate: false,
     };
     let kind = TypeCase {
         id: TypeId::parse("relay@1").unwrap(),
@@ -94,6 +95,7 @@ fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
                     value_type: ValueType::Enum(vec![name("open"), name("closed")]),
                 }],
                 origin: Origin::Acknowledged,
+                aggregate: false,
             },
         }],
         streams: Vec::new(),

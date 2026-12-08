@@ -85,7 +85,7 @@ fn every_reply_becomes_the_line_result_as_it_is() {
         let mut twin = twin;
         let ran = drive(&mut engine, started(&["main"]), &mut twin);
         let detail = match &reply {
-            CallReply::Done { .. } => None,
+            CallReply::Done { .. } | CallReply::Aggregate { .. } => None,
             CallReply::DeviceRejected { detail }
             | CallReply::Failed { detail }
             | CallReply::AdapterRejected { detail }

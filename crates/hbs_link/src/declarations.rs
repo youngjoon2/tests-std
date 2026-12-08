@@ -21,4 +21,7 @@ pub struct FieldDeclaration {
 pub struct ReadingDeclaration {
     pub fields: Vec<FieldDeclaration>,
     pub origin: Origin,
+    /// The type declares the reading an aggregate (ADR 0061): its answer, and no other's, holds
+    /// the basis its values stand on.
+    pub aggregate: bool,
 }

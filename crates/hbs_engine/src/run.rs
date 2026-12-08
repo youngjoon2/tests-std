@@ -36,6 +36,7 @@ use crate::port::{
     CallReply, Effect, ExchangeOutcome, Input, ItemIn, OpenedRole, Outstanding, RunEnd,
     SafeChannelResult, StreamBatch, UnknownCause,
 };
+use crate::resources::Received;
 use crate::session::Session;
 use crate::stream::Subscription;
 use crate::target::RunConfig;
@@ -311,7 +312,7 @@ pub(crate) fn record(out: &mut Vec<Effect>, body: EventBody) {
 /// as the host gave it).
 fn outcome_of(reply: &CallReply) -> (LineOutcome, Option<Detail>) {
     match reply {
-        CallReply::Done { .. } => (LineOutcome::Done, None),
+        CallReply::Done { .. } | CallReply::Aggregate { .. } => (LineOutcome::Done, None),
         CallReply::DeviceRejected { detail } => (LineOutcome::DeviceRejected, Some(detail.clone())),
         CallReply::Failed { detail } => (LineOutcome::Failed, Some(detail.clone())),
         CallReply::AdapterRejected { detail } => {
@@ -370,6 +371,19 @@ impl CallLine {
             _ => None,
         }
     }
+    /// The answer to the call as the engine judges it.
+    pub(crate) fn received(&self, cx: &Context, reply: CallReply) -> Result<Received, EngineError> {
+        Ok(match self {
+            Self::Read {
+                role,
+                reading,
+                args,
+                ..
+            } => Received::reading(cx.kind(role)?, reading, args, reply),
+            // Nothing is judged by a person's read.
+            Self::Action { .. } | Self::Manual(_) => Received::plain(reply),
+        })
+    }
     /// The line of a call whose answer came.
     pub(crate) fn record_answer(
         self,
@@ -379,19 +393,19 @@ impl CallLine {
         out: &mut Vec<Effect>,
     ) {
         let (outcome, detail) = outcome_of(reply);
-        let values = match reply {
-            CallReply::Done { values } => values
-                .iter()
-                .map(|value| ReadValue {
-                    field: value.name.clone(),
-                    value: value.value.clone().into(),
-                    origin: value.origin,
-                    t: value.t,
-                    clock: value.clock,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let values = reply
+            .values()
+            .unwrap_or_default()
+            .iter()
+            .map(|value| ReadValue {
+                field: value.name.clone(),
+                value: value.value.clone().into(),
+                origin: value.origin,
+                t: value.t,
+                clock: value.clock,
+            })
+            .collect();
+        let basis = reply.basis().copied();
         if let Self::Manual(e) = &self
             && let hbs_record::ManualMember::Read(reading) = &e.member
         {
@@ -409,7 +423,7 @@ impl CallLine {
                     values,
                     detail: detail.clone(),
                     handle: None,
-                    basis: None,
+                    basis,
                 }),
             );
             record(
@@ -424,16 +438,17 @@ impl CallLine {
             );
             return;
         }
-        record(
-            out,
-            self.line(
-                Some(at),
-                clock,
-                ActionOutcome::Issued(outcome),
-                values,
-                detail,
-            ),
+        let mut line = self.line(
+            Some(at),
+            clock,
+            ActionOutcome::Issued(outcome),
+            values,
+            detail,
         );
+        if let EventBody::Read(read) = &mut line {
+            read.basis = basis;
+        }
+        record(out, line);
     }
 
     /// The line of a call whose answer will not come: the port was lost.
@@ -1307,7 +1322,7 @@ impl Run {
             ));
         }
         self.now = at.end;
-        let done = matches!(reply, CallReply::Done { .. });
+        let done = reply.values().is_some();
         self.journal.completed_image(serial, done);
         if let Some((role, verb)) = line.verb()
             && done
@@ -1329,20 +1344,21 @@ impl Run {
         {
             self.refresh_sim_plan(cx, role, out)?;
         }
-        line.record_answer(&reply, at, cx.clock(), out);
+        let received = line.received(cx, reply)?;
+        line.record_answer(&received.reply, at, cx.clock(), out);
         if self.manual.is_some() {
-            return self.manual_answer(cx, &reply, out);
+            return self.manual_answer(cx, &received, out);
         }
         if self.command.is_some() {
-            return self.command_call_answer(cx, &reply, out);
+            return self.command_call_answer(cx, &received, out);
         }
         let stage = mem::replace(&mut self.stage, Stage::Finished);
         self.stage = match stage {
             Stage::Walking(mut walk) => {
-                walk::answered(self, cx, &mut walk, &reply, at, out)?;
+                walk::answered(self, cx, &mut walk, &received, at, out)?;
                 Stage::Walking(walk)
             }
-            Stage::Safing(safing) => self.confirmed(cx, safing, &reply, out)?,
+            Stage::Safing(safing) => self.confirmed(cx, safing, &received, out)?,
             _ => return Err(lost_place()),
         };
         Ok(())
@@ -1780,7 +1796,7 @@ impl Run {
         &mut self,
         cx: &Context,
         mut safing: Safing,
-        reply: &CallReply,
+        received: &Received,
         out: &mut Vec<Effect>,
     ) -> Result<Stage, EngineError> {
         let SafeStep::Confirming { done, channels } =
@@ -1793,7 +1809,7 @@ impl Run {
             .get(safing.index)
             .cloned()
             .ok_or_else(lost_place)?;
-        self.end_states(cx, &role, Some(reply), done, &channels, out)?;
+        self.end_states(cx, &role, Some(received), done, &channels, out)?;
         safing.index += 1;
         Ok(Stage::Safing(safing))
     }
@@ -1804,7 +1820,7 @@ impl Run {
         &mut self,
         cx: &Context,
         role: &Name,
-        reply: Option<&CallReply>,
+        received: Option<&Received>,
         done: bool,
         channels: &[SafeChannelResult],
         out: &mut Vec<Effect>,
@@ -1853,8 +1869,8 @@ impl Run {
             .ok_or_else(lost_place)?;
         for channel in &opened.channels {
             let commanded = commanded(channels, channel);
-            let state = match reply {
-                Some(reply) => judge::end_state(against, declared.origin, reply, done, commanded),
+            let state = match received {
+                Some(read) => judge::end_state(against, declared.origin, read, done, commanded),
                 None => judge::unconfirmed(done, commanded),
             };
             let state = if releasing {

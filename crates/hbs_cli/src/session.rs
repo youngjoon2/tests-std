@@ -850,19 +850,15 @@ fn end_early(
     host.tail()
 }
 
-/// The declaration of reading `member` of the type of `role`.
-fn reading<'r>(
+/// What the answer to a call of the reading `member` of `role` is read against.
+fn called(
     roles: &[PlanRole],
-    registry: &'r Registry,
+    registry: &Registry,
     role: &Name,
     member: &Name,
-) -> Option<&'r Reading> {
+) -> Option<hbs_link::ReadingDeclaration> {
     let type_id = &roles.iter().find(|planned| planned.role == *role)?.type_id;
-    registry
-        .type_by_id(type_id)?
-        .readings
-        .iter()
-        .find(|reading| reading.name == *member)
+    crate::link_schema::called(registry.type_by_id(type_id)?, member)
 }
 
 /// The event reading whose items a subscription of `stream` of `role` carries (`hbs_engine.md`
@@ -1394,7 +1390,7 @@ impl Drive<'_, '_, '_> {
                 let (parts, started) = self.link.invoke(call, deadline_ms);
                 let registry = self.registry;
                 let declared = match parts.kind {
-                    CallKind::Reading => reading(self.roles, registry, &parts.role, &parts.member),
+                    CallKind::Reading => called(self.roles, registry, &parts.role, &parts.member),
                     CallKind::Verb => None,
                 };
                 match self.wait(started, &mut Under::Other)? {
@@ -1407,7 +1403,7 @@ impl Drive<'_, '_, '_> {
                                 reply: reply::invoked(
                                     &message,
                                     parts.kind,
-                                    declared,
+                                    declared.as_ref(),
                                     registry.units(),
                                 ),
                                 at,

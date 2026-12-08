@@ -75,7 +75,8 @@ struct Peer {
 /// The invocation the engine waits for.
 struct Active {
     launch: Launch,
-    /// The values the device callbacks of this invocation gave.
+    /// The values the device callbacks of this invocation gave, but those the engine says prove
+    /// nothing.
     evidence: Vec<Observed>,
     /// Under [`Bound::RealTime`], the real instant past which the process is ended.
     due: Option<Instant>,
@@ -596,7 +597,7 @@ impl Host {
                     )
                     .map_err(|fault| fault.detail);
             }
-            Answer::Invoked(reply) => {
+            Answer::Invoked { reply, lost } => {
                 let failure = match &reply {
                     CallReply::NotSent { detail } => Some((ErrorKind::NotSent, detail)),
                     CallReply::Unknown { detail, .. } => Some((ErrorKind::OutcomeUnknown, detail)),
@@ -613,7 +614,8 @@ impl Host {
                         )
                         .map_err(|fault| fault.detail);
                 }
-                if let CallReply::Done { values } = &reply {
+                // An aggregate that lost samples is no evidence of a measured output.
+                if let Some(values) = reply.values().filter(|_| !lost) {
                     if active.evidence.len().saturating_add(values.len()) > EVIDENCE_MAX {
                         return Err("command observation evidence limit".into());
                     }

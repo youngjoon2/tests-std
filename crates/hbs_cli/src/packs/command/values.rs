@@ -78,7 +78,9 @@ pub(crate) fn callback<'a>(
 }
 pub(crate) fn invoked(reply: &CallReply) -> Result<device::Invoked, Fault> {
     let (outcome, values) = match reply {
-        CallReply::Done { values } => (Outcome::Done, values.as_slice()),
+        CallReply::Done { values } | CallReply::Aggregate { values, .. } => {
+            (Outcome::Done, values.as_slice())
+        }
         CallReply::Failed { .. } => (Outcome::Failed, &[][..]),
         CallReply::DeviceRejected { .. } => (Outcome::Rejected, &[][..]),
         _ => {
@@ -101,7 +103,14 @@ pub(crate) fn invoked(reply: &CallReply) -> Result<device::Invoked, Fault> {
                     .map_err(|e| Fault::unencodable(&e))
             })
             .collect::<Result<_, _>>()?,
-        basis: None,
+        // What an aggregate reading's values stand on goes with them.
+        basis: reply.basis().map(|basis| hbs_wire::session::Basis {
+            samples: basis.samples,
+            lost: basis.lost,
+            from_ns: basis.from.0,
+            to_ns: basis.to.0,
+            clock: Known::Known(basis.clock),
+        }),
         artifacts: None,
     })
 }

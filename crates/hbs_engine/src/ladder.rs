@@ -1194,7 +1194,7 @@ impl Run {
             Phase::Cancelled { sent, line, .. } => {
                 valid_span(self.now, sent, at)?;
                 self.journal
-                    .completed_image(serial, matches!(reply, CallReply::Done { .. }));
+                    .completed_image(serial, reply.values().is_some());
                 if let Some(line) = line {
                     line.record_answer(&reply, at, cx.clock(), &mut out);
                 } else {
@@ -1221,12 +1221,13 @@ impl Run {
                 ..
             } => {
                 valid_span(self.now, sent, at)?;
-                line.record_answer(&reply, at, cx.clock(), &mut out);
+                let received = line.received(cx, reply)?;
+                line.record_answer(&received.reply, at, cx.clock(), &mut out);
                 let before = out.len();
                 self.end_states(
                     cx,
                     &role,
-                    Some(&reply),
+                    Some(&received),
                     true,
                     &plain_channels(&channels, self.session_channel(&role)?.endpoint.as_str()),
                     &mut out,
@@ -1245,7 +1246,7 @@ impl Run {
                 // more. A failure or an unanswered read climbs the ladder once; on the
                 // restarted round the read stands as it is, and the next device of the
                 // connection is still confirmed (FR-FNA-6).
-                let answered = matches!(reply, CallReply::Done { .. });
+                let answered = received.reply.values().is_some();
                 let failed = states.contains(&EndState::Failed);
                 if confirmed || (answered && !failed) || lane.restarted {
                     self.settle_ends(before, &out)?;
@@ -1269,7 +1270,7 @@ impl Run {
                     self.ended.retain(|ended| *ended != role);
                     lane.cause = Some(reason(
                         "safe_unconfirmed",
-                        format!("{}: {reply:?}", role.as_str()),
+                        format!("{}: {:?}", role.as_str(), received.reply),
                     ));
                     lane.phase = if lane.restarted {
                         Phase::WaitT2 { until }

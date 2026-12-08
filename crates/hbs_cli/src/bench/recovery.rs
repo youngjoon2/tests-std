@@ -220,7 +220,8 @@ impl Ready<'_> {
                     let reply = reply::invoked(
                         &answer,
                         hbs_engine::CallKind::Reading,
-                        Some(&crate::link_schema::reading(confirm.reading())),
+                        crate::link_schema::called(confirm.kind(), &confirm.reading().name)
+                            .as_ref(),
                         units,
                     );
                     Ok(confirm.state(&reply, commanded))

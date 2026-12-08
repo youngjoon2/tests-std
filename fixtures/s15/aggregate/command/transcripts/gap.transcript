@@ -1,0 +1,15 @@
+hbs-transcript 1 lab.gap in a simulation run: a window the basis covers and one it does not
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"lab","version":"1.0.0"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"command.run","params":{"command":"lab.gap@1","args":{},"roles":{"bus":"bus"},"deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:1","method":"host.invoke","params":{"parent":"rpc:2","role":"bus","member":"rate","args":{"id":{"value":"2","as":"int"},"window":{"value":"25","unit":"ms"}}}}
+> {"id":"rpc:1","jsonrpc":"2.0","result":{"outcome":"done","values":{"count":{"value":"0","as":"int","origin":"measured","t":[25000000,25000000],"clock":"virtual"},"max_gap":{"value":"25","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}},"basis":{"samples":0,"lost":0,"span":[0,25000000],"clock":"virtual"}}}
+< {"jsonrpc":"2.0","id":"rpc:2","method":"host.invoke","params":{"parent":"rpc:2","role":"bus","member":"rate","args":{"id":{"value":"1","as":"int"},"window":{"value":"1","unit":"s"}}}}
+> {"id":"rpc:2","jsonrpc":"2.0","result":{"outcome":"done","values":{"count":{"value":"1","as":"int","origin":"measured","t":[25000000,25000000],"clock":"virtual"},"max_gap":{"value":"15","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}},"basis":{"samples":1,"lost":0,"span":[0,25000000],"clock":"virtual"}}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"outcome":"done","outputs":{"value":{"value":"25","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"command.run","params":{"command":"lab.gap@1","args":{},"roles":{"bus":"bus"},"deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:3","method":"host.invoke","params":{"parent":"rpc:3","role":"bus","member":"rate","args":{"id":{"value":"2","as":"int"},"window":{"value":"25","unit":"ms"}}}}
+> {"id":"rpc:3","jsonrpc":"2.0","result":{"outcome":"done","values":{"count":{"value":"0","as":"int","origin":"measured","t":[25000000,25000000],"clock":"virtual"},"max_gap":{"value":"25","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}},"basis":{"samples":0,"lost":0,"span":[0,25000000],"clock":"virtual"}}}
+< {"jsonrpc":"2.0","id":"rpc:4","method":"host.invoke","params":{"parent":"rpc:3","role":"bus","member":"rate","args":{"id":{"value":"1","as":"int"},"window":{"value":"1","unit":"s"}}}}
+> {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{"count":{"value":"1","as":"int","origin":"measured","t":[25000000,25000000],"clock":"virtual"},"max_gap":{"value":"15","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}},"basis":{"samples":1,"lost":0,"span":[0,25000000],"clock":"virtual"}}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"outcome":"done","outputs":{"value":{"value":"15","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}}}}

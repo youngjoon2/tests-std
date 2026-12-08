@@ -81,6 +81,7 @@ mod limits;
 mod link;
 mod load;
 mod machine_host;
+mod p3_agg;
 mod pack_commands;
 mod results;
 mod run_digests;

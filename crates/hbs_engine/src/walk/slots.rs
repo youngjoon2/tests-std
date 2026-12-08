@@ -15,20 +15,19 @@ use hbs_plan::step_slot::{EndRead, OrderedExpect, PlannedAnchor, SlotEntry, Step
 use hbs_plan::{ObserveMode, ObservedSource, PlanNodeKind, PlanStep, SlotId};
 use hbs_record::version6::{Overrun, OverrunCause, SlotAnchor, SlotEvent};
 use hbs_record::{EventBody, Flow, Mode, ReadCause, VerdictNote};
-use hbs_schema::{
-    InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, StepRef, TimeSpan, Verdict,
-};
+use hbs_schema::{InconclusiveReason, Name, Nanos, NotEvaluatedReason, StepRef, TimeSpan, Verdict};
 
 use super::{
     Arming, Ctx, Frame, Iter, Polled, Section, Shape, Stop, Then, Watcher, Work, after_child,
     arming_step, block, cadence, candidates, event_line, iters, leave, lost_place, mismatch,
-    not_evaluated, not_known_of, note_stop, outcome_lines, read_call, record, rewrite, stop_now,
-    stop_of, top, verdict, wait_for, watermark_of, weak_origin,
+    not_evaluated, not_known_of, note_stop, operand_ground, outcome_lines, read_call, record,
+    rewrite, stop_now, stop_of, top, verdict, wait_for, watermark_of,
 };
 use crate::call::CallCause;
 use crate::engine::EngineError;
-use crate::judge::{self, Against, Judgement, Kind, Line, Span};
-use crate::port::{CallReply, Effect};
+use crate::judge::{self, Against, Ground, Judgement, Kind, Line, Span};
+use crate::port::Effect;
+use crate::resources::Received;
 use crate::run::{Context, Run};
 use crate::slot::{PreviousSlot, SlotFacts, SlotOverrun, SlotStart, slot_overrun, slot_start};
 use crate::stream::{EventKind, EventLine, OrderedPart, Outcome};
@@ -126,7 +125,7 @@ pub(crate) struct EndReading {
     field: Name,
     not_known: Vec<Name>,
     test: Test,
-    weak: Option<Origin>,
+    weak: Option<Ground>,
 }
 
 /// How the last slot of a list ended, for a slot step right after it (the grid).
@@ -358,7 +357,7 @@ pub(super) fn ordered_line(
             Ok((test, weak)) => parts.push(OrderedPart {
                 step,
                 test,
-                weak: weak_origin(weak, &run.slots, &planned.observation.test),
+                weak: operand_ground(weak, &run.slots, &planned.observation.test),
             }),
             Err(why) => {
                 unfilled.get_or_insert(why);
@@ -681,7 +680,7 @@ fn polled(
     let resolved = kind.and_then(|kind| {
         let (test, weak) = match test {
             Some(test) => value::resolve_test(test, &run.slots)
-                .map(|(resolved, weak)| (resolved, weak_origin(weak, &run.slots, test)))?,
+                .map(|(resolved, weak)| (resolved, operand_ground(weak, &run.slots, test)))?,
             None => (Test::Occurs, None),
         };
         let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
@@ -938,7 +937,11 @@ fn read_next(
         let resolved =
             value::resolve_test(&observation.test, &run.slots).and_then(|(test, weak)| {
                 let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
-                Ok((test, weak_origin(weak, &run.slots, &observation.test), args))
+                Ok((
+                    test,
+                    operand_ground(weak, &run.slots, &observation.test),
+                    args,
+                ))
             });
         let judged = match resolved {
             Err(Unfilled::Failed) => Judgement::not_evaluated(NotEvaluatedReason::EarlierFailure),
@@ -993,7 +996,7 @@ fn read_next(
 /// of the last one (A4).
 pub(super) fn end_read_answered(
     section: &mut Section,
-    reply: &CallReply,
+    received: &Received,
     at: TimeSpan,
 ) -> Result<(), EngineError> {
     let frame = top(section)?;
@@ -1008,7 +1011,7 @@ pub(super) fn end_read_answered(
             test: &reading.test,
             weak_operand: reading.weak,
         },
-        reply,
+        received,
         at,
     );
     let judged = Judgement {

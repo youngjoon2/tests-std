@@ -1,0 +1,14 @@
+id = "lab"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "gap.exe"]
+
+[[command]]
+id = "lab.gap@1"
+run = { program = "gap.exe" }
+params = {}
+outputs = { value = { unit = "ms", origin = "measured", class = "level" } }
+roles = { bus = "rig.counter" }
+effects = ["observe"]
+sim = "host_only"

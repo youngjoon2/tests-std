@@ -1,0 +1,6 @@
+schema = 1
+name = "bus"
+
+[role.bus]
+type = "rig.bus"
+needs = ["stats"]
