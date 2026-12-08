@@ -2,7 +2,7 @@
 //! directory atomically before unlinking the validated files. A partial cleanup is
 //! outside the history and can be retried with the same selection.
 use super::{CleanupError, DELETED_FOLDER, access};
-use crate::{ATTACHMENTS_FOLDER, RECORD_FILE, attachment_path};
+use crate::{ATTACHMENTS_FOLDER, RECORD_FILE, artifacts::ARTIFACTS_DIR, attachment_path};
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
@@ -183,7 +183,7 @@ impl Selected {
         // Open every member for delete before changing any. All path components are
         // held without share-delete; the exact handle validated is the one unlinked.
         let mut leaves = Vec::new();
-        let mut attachments = None;
+        let mut folders = Vec::new();
         for (name, stamp) in &remaining {
             let path = target.join(name);
             let (file, found) = opened(&path, stamp.directory, true, FILE_SHARE_READ.0)?;
@@ -191,12 +191,13 @@ impl Selected {
                 return Err(CleanupError::IdentityChanged(path));
             }
             if stamp.directory {
-                attachments = Some((file, path));
+                folders.push((file, path));
             } else {
                 leaves.push((file, path));
             }
         }
-        for (file, path) in leaves.into_iter().chain(attachments) {
+        // A folder comes before what it holds in the map: the deepest is unlinked first.
+        for (file, path) in leaves.into_iter().chain(folders.into_iter().rev()) {
             dispose(file, &path)?;
         }
         dispose(folder, target)
@@ -235,11 +236,47 @@ fn contents(path: &Path) -> Result<BTreeMap<PathBuf, Stamp>, CleanupError> {
                 let (_, stamp) = opened(&p, false, false, FILE_SHARE_READ.0 | FILE_SHARE_DELETE.0)?;
                 entries.insert(name.join(a.file_name()), stamp);
             }
+        } else if name == Path::new(ARTIFACTS_DIR) {
+            artifacts(path, name, &mut entries)?;
         } else {
             return Err(CleanupError::UnexpectedEntry(child));
         }
     }
     Ok(entries)
+}
+/// Everything below the artifacts folder is the run's: a call's folder holds what its pack wrote,
+/// whatever its name. A link or a reparse point is refused, as everywhere in a run.
+fn artifacts(
+    run: &Path,
+    folder: PathBuf,
+    entries: &mut BTreeMap<PathBuf, Stamp>,
+) -> Result<(), CleanupError> {
+    // Every folder listed stays pinned until all are, so that none is moved away under a listing.
+    let mut pins = Vec::new();
+    let mut folders = vec![folder];
+    while let Some(folder) = folders.pop() {
+        let path = run.join(&folder);
+        let (pin, stamp) = opened(&path, true, false, FILE_SHARE_READ.0)?;
+        pins.push(pin);
+        for entry in fs::read_dir(&path).map_err(|e| access(&path, e))? {
+            let entry = entry.map_err(|e| access(&path, e))?;
+            let name = folder.join(entry.file_name());
+            let child = entry.path();
+            if entry.file_type().map_err(|e| access(&child, e))?.is_dir() {
+                folders.push(name);
+            } else {
+                let (_, stamp) = opened(
+                    &child,
+                    false,
+                    false,
+                    FILE_SHARE_READ.0 | FILE_SHARE_DELETE.0,
+                )?;
+                entries.insert(name, stamp);
+            }
+        }
+        entries.insert(folder, stamp);
+    }
+    Ok(())
 }
 fn dispose(file: File, path: &Path) -> Result<(), CleanupError> {
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };

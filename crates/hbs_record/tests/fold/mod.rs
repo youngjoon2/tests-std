@@ -20,20 +20,21 @@ use crate::support::scenarios;
 /// FX-STOP raised the record version to 2, FX-GEN2 to 3 (judgment D-22: the header names every
 /// procedure file the run used), FX-ASK1 to 4 (the person lines), 5 once for contract change P2-C
 /// (CALC-N1: the origin `computed` and its inputs; LB-N: the bench layers of a bench run), 6 for
-/// contract change SLOT-C (package SLOT-N2: a step's slot, ADR 0067), and the fold reads versions
-/// 1 to 5 as before. The slips it catches: a writer of an old version, a fold that no longer
-/// reads the records of version 1 to 5, and a fold that reads a version it does not know.
+/// contract change SLOT-C (package SLOT-N2: a step's slot, ADR 0067), 7 for contract change P3-C2
+/// (package P3-N3R: sessions, artifacts, secrets, ADR 0061 and 0062), and the fold reads versions
+/// 1 to 6 as before. The slips it catches: a writer of an old version, a fold that no longer
+/// reads the records of version 1 to 6, and a fold that reads a version it does not know.
 #[test]
-fn the_record_version_is_6_and_versions_1_to_5_are_still_read() {
-    assert_eq!(RECORD_VERSION, 6);
-    assert_eq!(RECORD_VERSIONS_READ, [1, 2, 3, 4, 5, 6]);
+fn the_record_version_is_7_and_versions_1_to_6_are_still_read() {
+    assert_eq!(RECORD_VERSION, 7);
+    assert_eq!(RECORD_VERSIONS_READ, [1, 2, 3, 4, 5, 6, 7]);
     for version in RECORD_VERSIONS_READ {
         let folded = fold(&numbered(vec![header_version(version), EventBody::Tail])).unwrap();
         assert!(folded.complete && folded.tests.is_empty());
     }
     assert_eq!(
-        fold(&numbered(vec![header_version(7), EventBody::Tail])),
-        Err(FoldError::UnknownRecordVersion { record: 7 })
+        fold(&numbered(vec![header_version(8), EventBody::Tail])),
+        Err(FoldError::UnknownRecordVersion { record: 8 })
     );
 }
 
@@ -313,18 +314,18 @@ fn no_line_or_a_first_line_that_is_no_header_is_no_header() {
 
 #[test]
 fn a_header_of_another_record_version_is_refused() {
-    for version in [0, 7, u32::MAX] {
+    for version in [0, 8, u32::MAX] {
         assert_eq!(
             fold(&numbered(vec![header_version(version), EventBody::Tail])),
             Err(FoldError::UnknownRecordVersion { record: version })
         );
     }
     // Nothing else of such a record is read: not its numbers.
-    let mut events = numbered(vec![header_version(7), EventBody::Tail]);
+    let mut events = numbered(vec![header_version(8), EventBody::Tail]);
     events[0].n = 9;
     assert_eq!(
         fold(&events),
-        Err(FoldError::UnknownRecordVersion { record: 7 })
+        Err(FoldError::UnknownRecordVersion { record: 8 })
     );
 }
 
@@ -388,6 +389,7 @@ fn a_line_after_the_tail_is_after_tail() {
         n,
         source: Source::Simulated,
         body: end_state("1", EndState::Confirmed),
+        redacted: None,
     });
     assert_eq!(fold(&extra), Err(FoldError::AfterTail { n }));
     let mut second_tail = events_pass();
@@ -395,6 +397,7 @@ fn a_line_after_the_tail_is_after_tail() {
         n,
         source: Source::Simulated,
         body: EventBody::Tail,
+        redacted: None,
     });
     assert_eq!(fold(&second_tail), Err(FoldError::AfterTail { n }));
     // A tail in the middle.
@@ -616,6 +619,7 @@ fn the_first_problem_from_the_start_is_the_answer() {
         n,
         source: Source::Bench,
         body: wait(in_body(1, 1), 0),
+        redacted: None,
     });
     assert_eq!(fold(&after), Err(FoldError::MixedSource { n }));
     after[n as usize].source = Source::Simulated;

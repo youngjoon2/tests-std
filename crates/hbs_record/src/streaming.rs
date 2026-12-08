@@ -3,6 +3,7 @@
 use hbs_schema::{Source, Verdict};
 
 use crate::fold::{Folder, Refusal};
+use crate::version7::VERSION as VERSION_7;
 use crate::{
     Event, EventBody, FoldError, MAX_RECORD_LINES, RECORD_VERSION, RECORD_VERSIONS_READ, RunResult,
     ScopeKind,
@@ -23,6 +24,8 @@ const SUITE_SINCE: u32 = 5;
 /// Keeps only open scopes and accumulated results, never the event log or its header.
 pub struct RecordFold {
     folder: Folder,
+    /// The header's record version.
+    version: u32,
     next: u64,
     failed: Option<FoldError>,
 }
@@ -88,6 +91,18 @@ impl RecordFold {
         {
             return Err(FoldError::Misplaced { n: 0 });
         }
+        // Only a header of version 7 names the plan's secrets and the tables a session reads (ADR
+        // 0061, ADR 0062), and only a line of version 7 counts masked places.
+        if header.record < VERSION_7
+            && (header.secrets.is_some()
+                || event.redacted.is_some()
+                || header
+                    .inputs
+                    .iter()
+                    .any(|input| input.kind == crate::InputKind::Table))
+        {
+            return Err(FoldError::Misplaced { n: 0 });
+        }
         if event.source != header.target {
             return Err(FoldError::MixedSource { n: event.n });
         }
@@ -100,7 +115,9 @@ impl RecordFold {
                     .is_some_and(|arming| arming.rehearsal),
                 header.record,
                 header.suite.as_ref().map(|suite| suite.stop_on.clone()),
+                header.secrets.clone(),
             ),
+            version: header.record,
             next: 1,
             failed: None,
         })
@@ -139,6 +156,9 @@ impl RecordFold {
         }
         if self.folder.complete {
             return Err(FoldError::AfterTail { n });
+        }
+        if self.version < VERSION_7 && event.redacted.is_some() {
+            return Err(FoldError::Misplaced { n });
         }
         self.folder
             .take(n, &event.body)
@@ -198,6 +218,7 @@ impl TestFold {
                 false,
                 RECORD_VERSION,
                 Some(Vec::new()),
+                None,
             ));
             self.next = 1;
         }

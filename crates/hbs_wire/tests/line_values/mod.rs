@@ -315,6 +315,7 @@ fn every_place(value: LineValue, quantity: LineQuantity) -> Vec<(&'static str, E
                     evidence: None,
                     clock: None,
                 }),
+                redacted: None,
             },
         ),
         (
@@ -340,6 +341,7 @@ fn every_place(value: LineValue, quantity: LineQuantity) -> Vec<(&'static str, E
                     }],
                     through: None,
                 }),
+                redacted: None,
             },
         ),
     ]

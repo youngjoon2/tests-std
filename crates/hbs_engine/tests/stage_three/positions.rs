@@ -525,6 +525,7 @@ fn exercise_session(
             n: n as u64,
             source,
             body,
+            redacted: None,
         })
         .collect::<Vec<_>>();
     let folded = hbs_record::fold(&events)

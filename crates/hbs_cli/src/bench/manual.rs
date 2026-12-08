@@ -473,6 +473,7 @@ impl Idle {
             selection: Default::default(),
             images: Vec::new(),
             suite: None,
+            secrets: None,
         };
         binding.stamp(&mut header);
         Ok(Self { store, header })

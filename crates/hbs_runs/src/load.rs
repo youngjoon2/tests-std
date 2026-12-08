@@ -322,7 +322,11 @@ fn read_record(
                 source: event.source,
                 event: binding.clone(),
             }),
-            EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
+            // A session's `attach` (record version 7) names no file of its own: its artifacts are
+            // lines of their own, which the fold makes attachments.
+            EventBody::Resource(resource)
+                if resource.op == ResourceOp::Attach && resource.session.is_none() =>
+            {
                 attachments.push(attachment(folder, event.n, event.source, resource));
             }
             _ => {}

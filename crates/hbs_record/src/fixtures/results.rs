@@ -66,6 +66,10 @@ fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResul
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     }
 }
 
@@ -95,6 +99,8 @@ fn test(
         operator_cut: None,
         slot_overruns: Vec::new(),
         suite_setup_failed: false,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     }
 }
 

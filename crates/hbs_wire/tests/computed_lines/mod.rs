@@ -93,6 +93,7 @@ fn the_computed_lines_of_the_calc_record_read_and_write_as_their_hand_bytes() {
             at: Nanos(0),
             clock: ClockName::Virtual,
         }),
+        redacted: None,
     };
     round_trip(line_of(CALC_RUN, 8), &value);
     let verdict = Event {
@@ -116,7 +117,9 @@ fn the_computed_lines_of_the_calc_record_read_and_write_as_their_hand_bytes() {
             hold: None,
             through: None,
             notes: Vec::new(),
+            basis: None,
         }),
+        redacted: None,
     };
     round_trip(line_of(CALC_RUN, 10), &verdict);
 }
@@ -144,6 +147,7 @@ fn the_let_of_the_calc_record_reads_and_writes_as_its_hand_bytes() {
             evidence: None,
             clock: None,
         }),
+        redacted: None,
     };
     round_trip(line_of(CALC_RUN, 9), &event);
 }
@@ -174,6 +178,7 @@ fn the_computed_lines_of_the_version_5_variants_read_and_write_as_their_hand_byt
             at: Nanos(0),
             clock: ClockName::Virtual,
         }),
+        redacted: None,
     };
     round_trip(lines[2], &ratio);
     let copy = Event {
@@ -192,6 +197,7 @@ fn the_computed_lines_of_the_version_5_variants_read_and_write_as_their_hand_byt
             evidence: None,
             clock: None,
         }),
+        redacted: None,
     };
     round_trip(lines[3], &copy);
     let weak = Event {
@@ -218,7 +224,9 @@ fn the_computed_lines_of_the_version_5_variants_read_and_write_as_their_hand_byt
             hold: None,
             through: None,
             notes: Vec::new(),
+            basis: None,
         }),
+        redacted: None,
     };
     round_trip(lines[4], &weak);
 }

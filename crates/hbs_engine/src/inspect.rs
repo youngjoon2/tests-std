@@ -466,6 +466,7 @@ mod tests {
             hold: None,
             through: None,
             notes: Vec::new(),
+            basis: None,
         };
         let record = |line| crate::Effect::Record(EventBody::Verdict(line));
         let mut ledger = VerdictLedger::default();

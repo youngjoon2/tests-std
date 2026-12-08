@@ -346,7 +346,7 @@ proptest! {
         lines.push(EventBody::Tail);
         let events: Vec<Event> = (0u64..)
             .zip(lines)
-            .map(|(n, body)| Event { n, source: Source::Simulated, body })
+            .map(|(n, body)| Event { n, source: Source::Simulated, body, redacted: None })
             .collect();
         let folded = fold(&events);
         let Ok(result) = folded else {
@@ -368,7 +368,7 @@ proptest! {
         bodies.extend(lines);
         let events: Vec<Event> = (0u64..)
             .zip(bodies)
-            .map(|(n, body)| Event { n, source: Source::Simulated, body })
+            .map(|(n, body)| Event { n, source: Source::Simulated, body, redacted: None })
             .collect();
         let folded = fold(&events);
         prop_assert_eq!(&folded, &fold(&events));

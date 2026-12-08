@@ -80,6 +80,7 @@ pub fn header(
         selection: RunSelection::default(),
         images: Vec::new(),
         suite: None,
+        secrets: None,
     }
 }
 
@@ -269,6 +270,8 @@ pub fn read_event(
         values,
         detail: None,
         args: Vec::new(),
+        handle: None,
+        basis: None,
     }
 }
 
@@ -304,6 +307,7 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
         hold: None,
         through: None,
         notes: Vec::new(),
+        basis: None,
     }
 }
 
@@ -326,6 +330,7 @@ pub fn safe_event(role: Name, outcome: LineOutcome, channels: Vec<SafeChannelLin
         outcome,
         channels,
         detail: None,
+        sessions: Vec::new(),
     }
 }
 
@@ -342,7 +347,12 @@ pub fn end_state_event(role: Name, channel: String, state: EndState) -> EndState
 
 /// One record line.
 pub fn event(n: u64, source: Source, body: EventBody) -> Event {
-    Event { n, source, body }
+    Event {
+        n,
+        source,
+        body,
+        redacted: None,
+    }
 }
 
 /// The verdict of one judging line.
@@ -383,6 +393,8 @@ pub fn test_result(
         operator_cut: None,
         slot_overruns: Vec::new(),
         suite_setup_failed: false,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     }
 }
 
@@ -424,5 +436,9 @@ pub fn run_result(
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     }
 }

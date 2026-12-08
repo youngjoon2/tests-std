@@ -4,6 +4,8 @@
 //! and 7). Nothing of a [`RunResult`] is stored in the record: it is always folded again from
 //! the lines.
 
+use std::collections::HashMap;
+
 use hbs_schema::{
     Digest, InconclusiveReason, Name, NotEvaluatedReason, Origin, ScopeSeg, Source, StepRef,
     StopOn, Verdict,
@@ -11,7 +13,7 @@ use hbs_schema::{
 
 use crate::event::{
     ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
-    LineOutcome, Mode, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
+    LineOutcome, Mode, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, SafeEvent, ScopeKind,
 };
 use crate::person::{OperatorAnswer, PersonCut};
 use crate::stage_three::{
@@ -20,6 +22,10 @@ use crate::stage_three::{
 use crate::value::LineValue;
 use crate::version5::SuiteStopEvent;
 use crate::version6::{Overrun, SlotEvent};
+use crate::version7::{
+    self, ArtifactEvent, ArtifactOutcome, SecretsHeader, SessionEndRow, SessionEndWarning,
+    SessionWord,
+};
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
 /// iteration inside it one more (a file's setup or teardown counts one, as a test does). A
@@ -150,6 +156,13 @@ pub struct TestResult {
     /// the step of its `slot` line and how it overran, in record order. A warning: it changes
     /// neither the verdict nor the exit code.
     pub slot_overruns: Vec<(StepRef, Overrun)>,
+    /// Record version 7 (ADR 0061): each session that ended `failed` or `unknown` by itself while
+    /// the test was open, in record order. A warning: it changes neither the verdict nor the exit
+    /// code.
+    pub session_ends: Vec<SessionEndWarning>,
+    /// Record version 7 (ADR 0061): the `artifact` lines of the test, as recorded, in record
+    /// order.
+    pub artifacts: Vec<ArtifactEvent>,
 }
 
 /// The fold of the file scope of one test file.
@@ -172,6 +185,12 @@ pub struct FileResult {
     /// setup or teardown (a group's step it calls) that did not keep its time, as
     /// [`TestResult::slot_overruns`]: the `slot` line's step and its overrun, in record order.
     pub slot_overruns: Vec<(StepRef, Overrun)>,
+    /// Record version 7 (ADR 0061), as [`TestResult::session_ends`]: in its setup or teardown, or
+    /// outside every scope when the file's scope started the session.
+    pub session_ends: Vec<SessionEndWarning>,
+    /// Record version 7 (ADR 0061): the `artifact` lines of its setup and teardown, as
+    /// [`TestResult::artifacts`].
+    pub artifacts: Vec<ArtifactEvent>,
 }
 
 /// The end state of one channel.
@@ -250,6 +269,18 @@ pub struct RunResult {
     /// `engine_released` say a failed cleanup of the suite and a holding of the suite's scope
     /// the engine released (엔진이 해제).
     pub suite_scope: Option<FileResult>,
+    /// Record version 7 (ADR 0061 decision 25): one row per session of the run that did not end
+    /// on a stop the run saw done, in the order of their starts. Each is in the exit code as a
+    /// channel's end state is.
+    pub session_ends: Vec<SessionEndRow>,
+    /// Record version 7: the sessions that ended `failed` or `unknown` by themselves outside every
+    /// open scope and that no file's or suite's scope started, as [`TestResult::session_ends`].
+    pub session_warnings: Vec<SessionEndWarning>,
+    /// Record version 7: the `artifact` lines outside every open scope, as
+    /// [`TestResult::artifacts`].
+    pub artifacts: Vec<ArtifactEvent>,
+    /// Record version 7 (ADR 0062): the header's `secrets`, as recorded.
+    pub secrets: Option<SecretsHeader>,
 }
 
 /// The exit code of `hbs run` (design 7).
@@ -264,7 +295,7 @@ pub enum ExitCode {
     Errored = 2,
     /// No test ran: none was entered, or every one entered was skipped.
     NothingRan = 3,
-    /// The record is incomplete or an opened channel's end state is not confirmed.
+    /// The record is incomplete, or an opened channel's or session's end is not confirmed.
     Unconfirmed = 4,
 }
 
@@ -422,6 +453,32 @@ fn exchange_kind<'a>(
     }
 }
 
+/// What a `resource` line that did not end `done` is called among the failed cleanups: the
+/// guard's refusal, or the cause it recorded.
+fn resource_kind(resource: &ResourceEvent) -> &str {
+    match resource.session.as_ref().and_then(|s| s.refusal.as_ref()) {
+        Some(refusal) => refusal.as_str(),
+        None => resource
+            .detail
+            .as_ref()
+            .map_or(resource.outcome.as_str(), |detail| &detail.kind),
+    }
+}
+
+/// Whether a line of the test file that asked something of a handle went wrong as an action that
+/// did not end `done` does: a stream's `start` that failed, and from record version 7 (rule 2) a
+/// session's `start`, `update` or `stop` that did not end `done`.
+fn went_wrong(resource: &ResourceEvent) -> bool {
+    let of_session = resource.session.is_some() || resource.op == ResourceOp::Update;
+    match resource.op {
+        ResourceOp::Start | ResourceOp::Update | ResourceOp::Stop if of_session => {
+            resource.outcome != ResourceOutcome::Done
+        }
+        ResourceOp::Start => resource.outcome == ResourceOutcome::Failed,
+        _ => false,
+    }
+}
+
 /// The fold so far.
 #[derive(Clone, Debug)]
 pub(crate) struct Folder {
@@ -466,6 +523,160 @@ pub(crate) struct Folder {
     /// Record version 6, rule 1: the `slot` line just taken, the step of its scope and whether
     /// it was cut (neither `held_to` nor `overrun`): the scope's `leave` is the next line.
     slot_taken: Option<(StepRef, bool)>,
+    sessions: Sessions,
+    session_warnings: Vec<SessionEndWarning>,
+    artifacts: Vec<ArtifactEvent>,
+    secrets: Option<SecretsHeader>,
+}
+
+/// The sessions of the record (record version 7), in the order of their starts. A session's facts
+/// are its `resource` lines and the elements of the safe lines that name it.
+#[derive(Clone, Debug, Default)]
+struct Sessions {
+    all: Vec<Session>,
+    /// The place in `all` of the session of a name.
+    by_id: HashMap<String, usize>,
+    /// The session the last line of a handle named: an `artifact` line names the handle, right
+    /// after the line of the call that ended its session.
+    by_handle: HashMap<Name, usize>,
+}
+
+#[derive(Clone, Debug)]
+struct Session {
+    id: String,
+    handle: Name,
+    /// The start took the handle: the session may have run.
+    held: bool,
+    /// What the last fact leaves of the session.
+    end: Option<EndState>,
+    /// The scope whose line started it. `None`: a test's, which ends with the test.
+    owner: Option<Owner>,
+    /// Its saved artifacts so far, until an `attach` made them part of the result.
+    saved: Vec<String>,
+    attached: bool,
+}
+
+/// The scope that outlives its part and may hold a session after it was left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Owner {
+    File(Digest),
+    Suite,
+}
+
+/// Whether a session in this state has ended, as the adapter said.
+fn has_ended(state: Option<SessionWord>) -> bool {
+    matches!(
+        state,
+        Some(SessionWord::Stopped | SessionWord::Finished | SessionWord::Failed)
+    )
+}
+
+/// Whether a start with this outcome and state took its handle (`hbs_engine.md`, the table of a
+/// start's outcomes): it ended `done` or nobody knows how it ended, or the device answered
+/// otherwise and the session's state is not known to be `failed`.
+fn holds_handle(outcome: ResourceOutcome, state: Option<SessionWord>) -> bool {
+    match outcome {
+        ResourceOutcome::Done | ResourceOutcome::Unknown => true,
+        ResourceOutcome::DeviceRejected | ResourceOutcome::Failed => {
+            state != Some(SessionWord::Failed)
+        }
+        ResourceOutcome::NotStarted
+        | ResourceOutcome::AdapterRejected
+        | ResourceOutcome::NotSent
+        | ResourceOutcome::Refused => false,
+    }
+}
+
+impl Sessions {
+    /// The row a session's last fact gives it (`hbs_record.md`, "P3-C2A"), a `resource` line of
+    /// this op. `None`: a stop the run saw done.
+    fn end_after(line: &ResourceEvent, state: Option<SessionWord>) -> Option<EndState> {
+        match line.op {
+            ResourceOp::Stop if has_ended(state) && line.outcome == ResourceOutcome::Done => None,
+            ResourceOp::Ended if has_ended(state) => Some(EndState::Commanded),
+            ResourceOp::Stop if state == Some(SessionWord::Running) => Some(EndState::Failed),
+            _ => Some(EndState::Unknown),
+        }
+    }
+
+    /// A `resource` line. A start begins a session; a line of a session the record did not start
+    /// is no fact of it.
+    fn line(&mut self, line: &ResourceEvent, owner: Option<Owner>) {
+        let Some(part) = &line.session else {
+            return;
+        };
+        let Some(id) = &part.session_id else {
+            return;
+        };
+        if line.op == ResourceOp::Start {
+            self.by_id.insert(id.clone(), self.all.len());
+            self.by_handle.insert(line.handle.clone(), self.all.len());
+            self.all.push(Session {
+                id: id.clone(),
+                handle: line.handle.clone(),
+                held: holds_handle(line.outcome, part.state),
+                end: Sessions::end_after(line, part.state),
+                owner,
+                saved: Vec::new(),
+                attached: false,
+            });
+            return;
+        }
+        let Some(&at) = self.by_id.get(id) else {
+            return;
+        };
+        self.by_handle.insert(line.handle.clone(), at);
+        if line.op != ResourceOp::Attach
+            && let Some(session) = self.all.get_mut(at)
+        {
+            session.end = Sessions::end_after(line, part.state);
+        }
+    }
+
+    /// The elements of a safe line.
+    fn safe(&mut self, safe: &SafeEvent) {
+        for element in &safe.sessions {
+            let Some(session) = self
+                .by_id
+                .get(&element.session_id)
+                .and_then(|at| self.all.get_mut(*at))
+            else {
+                continue;
+            };
+            session.end = Some(if has_ended(Some(element.state)) {
+                EndState::Commanded
+            } else if element.state == SessionWord::Running {
+                EndState::Failed
+            } else {
+                EndState::Unknown
+            });
+        }
+    }
+
+    fn of_id(&mut self, id: &str) -> Option<&mut Session> {
+        self.by_id.get(id).and_then(|at| self.all.get_mut(*at))
+    }
+
+    fn of_handle(&mut self, handle: &Name) -> Option<&mut Session> {
+        self.by_handle
+            .get(handle)
+            .and_then(|at| self.all.get_mut(*at))
+    }
+
+    /// The rows of the run's session ends.
+    fn rows(self) -> Vec<SessionEndRow> {
+        self.all
+            .into_iter()
+            .filter(|session| session.held)
+            .filter_map(|session| {
+                session.end.map(|end| SessionEndRow {
+                    session_id: session.id,
+                    handle: session.handle,
+                    end,
+                })
+            })
+            .collect()
+    }
 }
 
 /// Whether a verdict carries a reason of the person lines (record version 4): `no_operator` or
@@ -495,6 +706,7 @@ fn bare(verdict: &crate::VerdictEvent) -> bool {
         && verdict.notes.is_empty()
         && verdict.ordinal.is_none()
         && verdict.read_late.is_none()
+        && verdict.basis.is_none()
 }
 
 /// The first record version whose lines may hold a step's slot: the line `slot`, the members
@@ -550,6 +762,7 @@ impl Folder {
         rehearsal: bool,
         version: u32,
         suite: Option<Vec<StopOn>>,
+        secrets: Option<SecretsHeader>,
     ) -> Folder {
         Folder {
             source,
@@ -578,6 +791,10 @@ impl Folder {
             suite_scope: None,
             suite_closed: false,
             slot_taken: None,
+            sessions: Sessions::default(),
+            session_warnings: Vec::new(),
+            artifacts: Vec::new(),
+            secrets,
         }
     }
 
@@ -619,6 +836,10 @@ impl Folder {
 
     /// Takes the line numbered `n`, after the header.
     pub(crate) fn take(&mut self, n: u64, body: &EventBody) -> Result<(), Refusal> {
+        // What only record version 7 has stands nowhere in a record of version 1 to 6.
+        if self.version < version7::VERSION && version7::only_here(body) {
+            return Err(Refusal::Misplaced);
+        }
         // Record version 4: an `ask` line is followed by its verdict line of mode `ask`, of the
         // same step, and by nothing else.
         let asked = self.asked.take();
@@ -793,10 +1014,8 @@ impl Folder {
             // The safing of the run belongs to no test and gives no verdict; how it ended
             // shows in the end states. A subscription and the stream lines stand anywhere
             // after the header and give no verdict (rules 2, 4 and 7 of section 6.5).
-            EventBody::SafePlan(_)
-            | EventBody::Safe(_)
-            | EventBody::Subscribe(_)
-            | EventBody::Stream(_) => {}
+            EventBody::SafePlan(_) | EventBody::Subscribe(_) | EventBody::Stream(_) => {}
+            EventBody::Safe(safe) => self.sessions.safe(safe),
             EventBody::Enter(enter) => self.enter(enter)?,
             EventBody::Leave(leave) => self.leave(n, leave)?,
             // A release of the scope of a file without a teardown stands after the file's last
@@ -982,16 +1201,10 @@ impl Folder {
             EventBody::Resource(resource) => {
                 self.resource(n, resource)?;
                 if resource.engine_release && resource.outcome != ResourceOutcome::Done {
-                    self.cleanup(
-                        n,
-                        resource.step.as_ref(),
-                        resource
-                            .detail
-                            .as_ref()
-                            .map_or(resource.outcome.as_str(), |d| &d.kind),
-                    );
+                    self.cleanup(n, resource.step.as_ref(), resource_kind(resource));
                 }
             }
+            EventBody::Artifact(artifact) => self.artifact(artifact)?,
             EventBody::EndState(end) => self.end_states.push(EndStateResult {
                 role: end.role.clone(),
                 channel: end.channel.clone(),
@@ -1262,6 +1475,9 @@ impl Folder {
                 scope.setup_failed |= left.setup_failed;
                 scope.cleanup_failed |= left.cleanup_failed;
                 scope.engine_released |= left.engine_released;
+                scope.slot_overruns.extend(left.slot_overruns);
+                scope.session_ends.extend(left.session_ends);
+                scope.artifacts.extend(left.artifacts);
                 if let Some(setup) = left.setup {
                     scope.setup = Some(setup);
                 } else {
@@ -1277,9 +1493,10 @@ impl Folder {
     /// release of a run suite's scope carries the suite's step (record version 5, F3 of the
     /// SUITE-N1 review): inside the suite's teardown it is the teardown's, outside every scope
     /// the suite setup's ([`Folder::suite_released`]). An `attach` that ended `done` makes its
-    /// file part of the result.
+    /// file part of the result. A session's lines (record version 7) are [`Folder::session`]'s.
     fn resource(&mut self, n: u64, resource: &ResourceEvent) -> Result<(), Refusal> {
         let done = resource.outcome == ResourceOutcome::Done;
+        self.session(n, resource)?;
         if let Some(step) = &resource.step {
             if resource.engine_release && self.open.is_none() {
                 return self.suite_released(step, done);
@@ -1288,19 +1505,10 @@ impl Folder {
             let place = open.place(step)?;
             if resource.engine_release {
                 open.released(done);
-            } else if resource.op == ResourceOp::Start
-                && resource.outcome == ResourceOutcome::Failed
-            {
+            } else if went_wrong(resource) {
                 open.exchange(n, place, false);
                 if place.context == Context::Teardown {
-                    self.cleanup(
-                        n,
-                        Some(step),
-                        resource
-                            .detail
-                            .as_ref()
-                            .map_or(resource.outcome.as_str(), |d| &d.kind),
-                    );
+                    self.cleanup(n, Some(step), resource_kind(resource));
                 }
             }
         } else if resource.engine_release {
@@ -1316,6 +1524,107 @@ impl Folder {
         {
             self.attachments.push(path.clone());
         }
+        Ok(())
+    }
+
+    /// What a session's `resource` line is besides a line of its step (record version 7, rules 1
+    /// and 3): a fact of its session, and for an `ended` with the state `failed` or `unknown` a
+    /// warning of the open test or file scope; outside every scope, of the file or the suite
+    /// whose scope started the session. An `ended` has no step and releases nothing. An `attach`
+    /// makes the session's saved artifacts part of the result, those still to come too.
+    fn session(&mut self, n: u64, line: &ResourceEvent) -> Result<(), Refusal> {
+        if line.op == ResourceOp::Ended && (line.step.is_some() || line.engine_release) {
+            return Err(Refusal::Misplaced);
+        }
+        let owner = match &self.open {
+            Some(Open {
+                outer: Outer::File(file),
+                ..
+            }) if is_suite_scope(file.kind) => Some(Owner::Suite),
+            Some(Open {
+                outer: Outer::File(file),
+                ..
+            }) => Some(Owner::File(file.step.input.clone())),
+            _ => None,
+        };
+        self.sessions.line(line, owner);
+        let Some(part) = &line.session else {
+            return Ok(());
+        };
+        let Some(id) = &part.session_id else {
+            return Ok(());
+        };
+        if line.op == ResourceOp::Attach
+            && line.outcome == ResourceOutcome::Done
+            && let Some(session) = self.sessions.of_id(id)
+        {
+            session.attached = true;
+            self.attachments.append(&mut session.saved);
+        }
+        if line.op != ResourceOp::Ended {
+            return Ok(());
+        }
+        let Some(state @ (SessionWord::Failed | SessionWord::Unknown)) = part.state else {
+            return Ok(());
+        };
+        let warning = SessionEndWarning {
+            n,
+            session_id: id.clone(),
+            handle: line.handle.clone(),
+            state,
+            detail: line.detail.clone(),
+        };
+        let owner = self.sessions.of_id(id).and_then(|s| s.owner.clone());
+        let warnings = match &mut self.open {
+            Some(open) => match &mut open.outer {
+                Outer::Test(test) => &mut test.session_ends,
+                Outer::File(file) => &mut file.result.session_ends,
+            },
+            None => match owner {
+                Some(Owner::Suite) => self.suite_scope.as_mut(),
+                Some(Owner::File(input)) => self.files.iter_mut().rfind(|file| file.input == input),
+                None => None,
+            }
+            .map_or(&mut self.session_warnings, |file| &mut file.session_ends),
+        };
+        warnings.push(warning);
+        Ok(())
+    }
+
+    /// An `artifact` line (record version 7, rule 4): with a step it has the place of its step,
+    /// without one it stands anywhere. It belongs to the open test or file scope, or to the run,
+    /// and gives no verdict. Outside every open scope a step is that of a release by the engine
+    /// of what a file's or a run suite's scope held: the artifact is that scope's.
+    fn artifact(&mut self, artifact: &ArtifactEvent) -> Result<(), Refusal> {
+        if let (Some(step), Some(open)) = (&artifact.step, &self.open) {
+            open.place(step)?;
+        }
+        if artifact.outcome == ArtifactOutcome::Saved
+            && let Some(handle) = &artifact.handle
+            && let Some(session) = self.sessions.of_handle(handle)
+        {
+            if session.attached {
+                self.attachments.push(artifact.path.clone());
+            } else {
+                session.saved.push(artifact.path.clone());
+            }
+        }
+        if let Some(open) = &mut self.open {
+            match &mut open.outer {
+                Outer::Test(test) => &mut test.artifacts,
+                Outer::File(file) => &mut file.result.artifacts,
+            }
+        } else if let Some(step) = &artifact.step {
+            // As for the release itself, no file's comes after the suite's teardown began.
+            if self.suite_closed {
+                return Err(Refusal::Misplaced);
+            }
+            let scope = self.released_outside(step).ok_or(Refusal::Misplaced)?;
+            &mut scope.artifacts
+        } else {
+            &mut self.artifacts
+        }
+        .push(artifact.clone());
         Ok(())
     }
 
@@ -1386,6 +1695,9 @@ impl Folder {
                 file.setup_failed |= left.setup_failed;
                 file.cleanup_failed |= left.cleanup_failed;
                 file.engine_released |= left.engine_released;
+                file.slot_overruns.extend(left.slot_overruns);
+                file.session_ends.extend(left.session_ends);
+                file.artifacts.extend(left.artifacts);
                 if let Some(setup) = left.setup {
                     file.setup = Some(setup);
                 } else {
@@ -1437,6 +1749,10 @@ impl Folder {
             suite_stop: self.suite_stop,
             suite_setup_failed: self.suite_setup_failed,
             suite_scope: self.suite_scope,
+            session_ends: self.sessions.rows(),
+            session_warnings: self.session_warnings,
+            artifacts: self.artifacts,
+            secrets: self.secrets,
         }
     }
 }
@@ -2022,6 +2338,8 @@ struct OpenTest {
     cut_by: Option<NotRunReason>,
     operator_cut: Option<PersonCut>,
     slot_overruns: Vec<(StepRef, Overrun)>,
+    session_ends: Vec<SessionEndWarning>,
+    artifacts: Vec<ArtifactEvent>,
 }
 
 impl OpenTest {
@@ -2042,6 +2360,8 @@ impl OpenTest {
             cut_by: None,
             operator_cut: None,
             slot_overruns: Vec::new(),
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }
     }
 
@@ -2082,6 +2402,8 @@ impl OpenTest {
             cut_by: self.cut_by,
             operator_cut: self.operator_cut,
             slot_overruns: self.slot_overruns,
+            session_ends: self.session_ends,
+            artifacts: self.artifacts,
         }
     }
 }
@@ -2118,6 +2440,8 @@ impl OpenFile {
                 cleanup_failed: false,
                 engine_released: false,
                 slot_overruns: Vec::new(),
+                session_ends: Vec::new(),
+                artifacts: Vec::new(),
             },
         }
     }
@@ -2192,7 +2516,8 @@ impl OpenScope {
 
 /// The exit code of a folded record: the first rule that matches.
 ///
-/// 1. [`ExitCode::Unconfirmed`] for an incomplete record or an unconfirmed bench/rehearsal end.
+/// 1. [`ExitCode::Unconfirmed`] for an incomplete record or an unconfirmed bench/rehearsal end of
+///    a channel or (record version 7) of a session.
 /// 2. [`ExitCode::Errored`] for an unconfirmed simulated end, lost control, a person's stop
 ///    (record version 2), a selected test the run's end left unrun, the run's end without a line
 ///    of its own (`run_end`, record version 3), refusal, fault, or test whose verdict is `Error`
@@ -2208,10 +2533,11 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
     if !result.complete {
         return ExitCode::Unconfirmed;
     }
-    if result
-        .end_states
-        .iter()
-        .any(|end| end.state != EndState::Confirmed)
+    let ends = result.end_states.iter().map(|end| end.state);
+    let session_ends = result.session_ends.iter().map(|row| row.end);
+    if ends
+        .chain(session_ends)
+        .any(|end| end != EndState::Confirmed)
     {
         return if result.source == Source::Bench || result.rehearsal {
             ExitCode::Unconfirmed

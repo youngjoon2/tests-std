@@ -167,6 +167,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
             selection: RunSelection::default(),
             images: Vec::new(),
             suite: None,
+            secrets: None,
         }),
         EventBody::Refused(Refused {
             session: None,
@@ -221,6 +222,10 @@ pub fn result_demo_fan_limit() -> RunResult {
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     }
 }
 
@@ -357,6 +362,7 @@ fn variant_header(
         selection,
         images,
         suite: None,
+        secrets: None,
     })
 }
 
@@ -470,6 +476,8 @@ fn read_done(
         }],
         detail: None,
         args: named(args),
+        handle: None,
+        basis: None,
     })
 }
 
@@ -493,6 +501,7 @@ fn verdict(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> Verdict
         hold: None,
         through: None,
         notes: Vec::new(),
+        basis: None,
     }
 }
 
@@ -520,6 +529,7 @@ fn resource(
         path: None,
         items: None,
         detail: None,
+        session: None,
     }
 }
 

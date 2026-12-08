@@ -24,6 +24,8 @@ fn test(verdict: Verdict) -> TestResult {
         operator_cut: None,
         slot_overruns: Vec::new(),
         suite_setup_failed: false,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     }
 }
 
@@ -57,6 +59,10 @@ fn run(tests: Vec<TestResult>) -> RunResult {
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     }
 }
 
@@ -153,6 +159,7 @@ fn failures_and_inconclusive_tests_are_1() {
         InconclusiveReason::ObservationGap,
         InconclusiveReason::TooFewSamples,
         InconclusiveReason::WeakOrigin,
+        InconclusiveReason::SamplesLost,
     ] {
         assert_eq!(
             exit_code(&run(vec![
@@ -262,6 +269,7 @@ fn last_arm_refusal_before_any_test_preserves_its_reason_and_code_precedence() {
                 n: i as u64,
                 source: base[0].source,
                 body,
+                redacted: None,
             })
             .collect::<Vec<_>>();
         fold(&events).unwrap()
@@ -295,6 +303,7 @@ fn last_arm_refusal_before_any_test_preserves_its_reason_and_code_precedence() {
             n: 1,
             source: ran[0].source,
             body: arm(ArmState::Refused),
+            redacted: None,
         },
     );
     for (n, e) in ran.iter_mut().enumerate() {

@@ -500,6 +500,7 @@ fn verdicts() -> Vec<Verdict> {
             InconclusiveReason::ObservationGap,
             InconclusiveReason::TooFewSamples,
             InconclusiveReason::WeakOrigin,
+            InconclusiveReason::SamplesLost,
         ]
         .map(Verdict::Inconclusive),
     );

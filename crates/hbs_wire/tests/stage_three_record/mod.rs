@@ -243,6 +243,7 @@ fn a_virtual_simulation_can_hold_without_a_deadline_and_a_bench_cannot() {
                 at: Nanos(0),
                 until: None,
             }),
+            redacted: None,
         };
         let line = rows.next().unwrap();
         assert_eq!(decode_line(line, &units).unwrap().value, expected);
@@ -262,6 +263,7 @@ fn a_virtual_simulation_can_hold_without_a_deadline_and_a_bench_cannot() {
                         at: Nanos(0),
                         until: None,
                     }),
+                    redacted: None,
                 };
                 let bytes = line
                     .replace("simulated", source.as_str())

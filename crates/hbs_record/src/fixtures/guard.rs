@@ -55,6 +55,7 @@ pub fn guard_refusals() -> Vec<Event> {
                 detail: None,
                 engine_release: false,
             }),
+            redacted: None,
         })
         .collect()
 }

@@ -370,7 +370,7 @@ pub fn measure_artifact(dir: &Path, declared: &Declared<'_>, run_left: u64) -> R
 
 ### 정리와 크기
 
-- `owned_bytes`와 `delete_selected`(「5단계 · 기록 정리」)는 `artifacts\`와 그 아래 모든 것을 그 실행의 것으로 센다: 호출 폴더 아래의 파일과 폴더는 알 수 없는 항목(`UnexpectedEntry`)이 아니다. 재분석 지점은 지금처럼 거부한다. 바꾸는 것은 P3-N3이다(지금의 정리는 `artifacts\`가 있는 실행 폴더를 알 수 없는 항목으로 거부한다).
+- `owned_bytes`와 `delete_selected`(「5단계 · 기록 정리」)는 `artifacts\`와 그 아래 모든 것을 그 실행의 것으로 센다: 호출 폴더 아래의 파일과 폴더는 알 수 없는 항목(`UnexpectedEntry`)이 아니다. 재분석 지점은 지금처럼 거부한다. 꾸러미 P3-N3R이 바꾸었다.
 - 결과 화면과 「기록 정리」가 아티팩트 크기를 함께 보이는 것은 P3-G2다.
 
 ### 손 기준과 시험
@@ -381,4 +381,4 @@ pub fn measure_artifact(dir: &Path, declared: &Declared<'_>, run_left: u64) -> R
 | `fixtures/s15/artifacts/trace.csv`, `dump.txt` | 없음(바이트) | 손 아티팩트의 내용. 다이제스트는 `fixtures/s15/record7/files.txt`이고 손 대화록과 판 7 손 기록이 그 값을 쓴다 |
 
 - 이 꾸러미(P3-C2)의 시험(`tests/artifacts`): `the_place_and_the_bound_are_the_contracts_and_the_calls_are_skeletons`, `the_hand_digests_are_the_files`(`files.txt`가 그 파일의 `hbs_files::digest`), `the_hand_cases_keep_the_rule`(사례가 위 표의 차례대로이고 결과 여섯에 사례가 있다), `the_digest_sample_is_its_text_and_the_record_cites_it`(수정 회차 1, 판정 J206의 F9: `digests.txt`의 견본이 그 해시한 글의 SHA-256이고 줄이 `test`, `dut`, `table`, `registry`이며 판 7 손 기록의 머리 둘이 그 값을 쓴다).
-- P3-N4의 시험: 스크래치 폴더(TS-12)에 사례마다 파일을 두고 `measure_artifact`가 사례의 결과·크기·다이제스트·까닭을 냄, 자리의 배타적 만들기, 재분석 지점과 장치 이름을 열지 않음. P3-N3의 시험: `artifacts\`가 있는 실행의 정리와 크기.
+- P3-N4의 시험: 스크래치 폴더(TS-12)에 사례마다 파일을 두고 `measure_artifact`가 사례의 결과·크기·다이제스트·까닭을 냄, 자리의 배타적 만들기, 재분석 지점과 장치 이름을 열지 않음. P3-N3R의 시험(`tests/cleanup`): `a_run_s_artifacts_are_counted_and_removed_with_it`(`artifacts\`가 있는 실행의 정리와 크기).

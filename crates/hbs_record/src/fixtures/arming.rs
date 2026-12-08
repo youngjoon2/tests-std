@@ -20,5 +20,6 @@ pub fn arming_checks() -> Event {
             at: Nanos(1000),
             clock: ClockName::Engine,
         }),
+        redacted: None,
     }
 }

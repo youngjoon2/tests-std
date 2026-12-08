@@ -259,6 +259,8 @@ pub(crate) fn read(
             .collect(),
         detail: None,
         args: named(args),
+        handle: None,
+        basis: None,
     })
 }
 
@@ -347,6 +349,7 @@ pub(crate) fn verdict(step: StepRef, mode: Mode, verdict: Verdict, judge: Judge)
         hold: judge.hold,
         through: judge.through.map(Nanos),
         notes: judge.notes,
+        basis: None,
     })
 }
 
@@ -479,6 +482,7 @@ pub(crate) fn resource(
         path: path.map(str::to_owned),
         items,
         detail: None,
+        session: None,
     })
 }
 
@@ -496,6 +500,7 @@ pub(crate) fn safe(role: &str, channel: &str, at: u64) -> EventBody {
             commanded: Some(true),
         }],
         detail: None,
+        sessions: Vec::new(),
     })
 }
 
@@ -580,5 +585,7 @@ pub(crate) fn test_result(
         operator_cut: None,
         slot_overruns: Vec::new(),
         suite_setup_failed: false,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     }
 }

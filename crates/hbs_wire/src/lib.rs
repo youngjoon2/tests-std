@@ -25,6 +25,8 @@ mod discovery;
 mod json;
 pub mod knowledge;
 mod line_read;
+// What stands together on a line of record version 7 (contract change P3-C2).
+mod line_rules;
 mod line_write;
 mod mask;
 // The AI operation channel (contract 59, ADR 0045): ticket, channel messages, operation table.

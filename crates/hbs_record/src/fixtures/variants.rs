@@ -87,6 +87,7 @@ fn header() -> EventBody {
         selection: RunSelection::default(),
         images: Vec::new(),
         suite: None,
+        secrets: None,
     })
 }
 
@@ -585,6 +586,7 @@ fn safe_two_channels() -> EventBody {
             },
         ],
         detail: None,
+        sessions: Vec::new(),
     })
 }
 

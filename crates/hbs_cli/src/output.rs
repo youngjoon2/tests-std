@@ -63,6 +63,8 @@ fn inconclusive(reason: InconclusiveReason) -> &'static str {
             crate::presentation::label("Insufficient samples", "표본 부족")
         }
         InconclusiveReason::WeakOrigin => crate::presentation::label("Weak evidence", "약한 근거"),
+        // An aggregate reading's basis (record version 7, ADR 0061).
+        InconclusiveReason::SamplesLost => crate::presentation::label("Samples lost", "표본 잃음"),
         // The person lines (record version 4, FX-ASK1): the fixed words of ux 3.
         InconclusiveReason::NoOperator => {
             StatusWord::NoOperator.text(crate::presentation::language())
@@ -663,6 +665,8 @@ mod tests {
             operator_cut: None,
             slot_overruns: Vec::new(),
             suite_setup_failed: false,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }
     }
 
@@ -694,6 +698,10 @@ mod tests {
             suite_setup_failed: false,
             suite_stop: None,
             suite_scope: None,
+            session_ends: Vec::new(),
+            session_warnings: Vec::new(),
+            artifacts: Vec::new(),
+            secrets: None,
         }
     }
 
@@ -726,6 +734,10 @@ mod tests {
             (
                 Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
                 "판정 불가(약한 근거)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::SamplesLost),
+                "판정 불가(표본 잃음)",
             ),
             (
                 Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
@@ -873,6 +885,8 @@ mod tests {
             )],
             setup: None,
             teardown: None,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }];
         let shown = result_lines(&run, true, &inputs, Path::new("runs"));
         assert_eq!(
@@ -1028,6 +1042,8 @@ mod tests {
             cleanup_failed,
             engine_released,
             slot_overruns: Vec::new(),
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         };
         let input = |kind, path: &str, letter| InputRef {
             kind,
@@ -1122,6 +1138,7 @@ mod tests {
             arming: None,
             bench: None,
             suite: None,
+            secrets: None,
         };
         let at = |line, path: &[ScopeSeg]| StepRef {
             input: fake('a'),
@@ -1486,6 +1503,8 @@ mod tests {
             slot_overruns: Vec::new(),
             setup: None,
             teardown: None,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         });
         assert_eq!(
             super::suite_line(&failed_setup, &name, &inputs),
@@ -1531,6 +1550,7 @@ mod tests {
             arming: None,
             bench: None,
             suite: None,
+            secrets: None,
         };
         let shown = lines(&clean, &header, Path::new("f"));
         assert!(

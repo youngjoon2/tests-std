@@ -57,6 +57,7 @@ fn folded(lines: &[EventBody]) -> RunResult {
             n,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect();
     match fold(&events) {

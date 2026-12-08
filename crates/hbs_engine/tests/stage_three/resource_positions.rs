@@ -356,6 +356,7 @@ fn fold_capture(lines: &[EventBody], rehearsal: bool, complete: bool) -> hbs_rec
             n: n as u64,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect::<Vec<_>>();
     hbs_record::fold(&events).unwrap_or_else(|e| panic!("capture fold: {e:?}"))

@@ -68,6 +68,7 @@ fn cut_line(step: StepRef, mode: Mode) -> EventBody {
         hold: None,
         through: None,
         notes: Vec::new(),
+        basis: None,
     })
 }
 

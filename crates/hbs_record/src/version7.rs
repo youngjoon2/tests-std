@@ -3,47 +3,24 @@
 //! `artifact` line, an aggregate's basis, the markers of secret and sensitive values and the
 //! header's secrets.
 //!
-//! The types and spellings here are real; nothing in this crate writes or folds them yet.
-//! Package P3-N3 raises [`RECORD_VERSION`](crate::RECORD_VERSION) to [`VERSION`] with the members
-//! and variants of existing types the description document lists (the session part of
-//! [`ResourceEvent`](crate::ResourceEvent), `EventBody::Artifact`, the basis of the read and
-//! verdict lines, `LineValue::Secret`, `Header::secrets`, the line member `redacted`), the fold
-//! rules and the spellings this module holds as constants until they move into their labels; the
-//! bytes are `hbs_wire`'s.
+//! Package P3-N3R raised [`RECORD_VERSION`](crate::RECORD_VERSION) to [`VERSION`] with the members
+//! and variants of existing types ([`ResourceEvent::session`](crate::ResourceEvent::session),
+//! [`EventBody::Artifact`], the basis of the read and verdict lines, [`LineValue::Secret`],
+//! [`Header::secrets`](crate::Header::secrets), [`Event::redacted`](crate::Event::redacted)) and the
+//! fold rules (`fold.rs`); the bytes are `hbs_wire`'s.
 
-use hbs_schema::{ClockName, Detail, Digest, Name, Nanos, StepRef};
-
-use crate::EndState;
+use hbs_schema::{
+    ClockName, Detail, Digest, InconclusiveReason, Name, Nanos, StepRef, TimeSpan, Verdict,
+};
 
 use crate::spelling::spellings;
+use crate::{
+    ActionOutcome, EndState, EventBody, LimitRefusal, LineValue, ManualOutcome, ReadValue,
+    RefusalError, ResourceEvent, ResourceOp, ResourceOutcome, StreamItemLine,
+};
 
-/// The record version of this contract: the version package P3-N3 writes.
+/// The record version of this contract: the version this crate writes.
 pub const VERSION: u32 = 7;
-
-/// The spellings version 7 adds to [`ResourceOp`](crate::ResourceOp): a session's update, and the
-/// end of a session the engine learned from the adapter (it ended by itself, failed, or its
-/// state became unknown).
-pub const OP_UPDATE: &str = "update";
-pub const OP_ENDED: &str = "ended";
-
-/// The spellings version 7 adds to [`ResourceOutcome`](crate::ResourceOutcome): the outcomes of a
-/// session's guarded call, those of the action line (`done` and `failed` are there already).
-pub const RESOURCE_OUTCOMES_ADDED: [&str; 5] = [
-    "device_rejected",
-    "adapter_rejected",
-    "unknown",
-    "not_sent",
-    "refused",
-];
-
-/// The spelling version 7 adds to [`InputKind`](crate::InputKind): a table file a session's
-/// `table` argument names (ADR 0061 decision 7).
-pub const INPUT_TABLE: &str = "table";
-
-/// The inconclusive reason of an aggregate whose basis lost samples or does not cover its window
-/// (ADR 0061 decision 8): `hbs_schema::InconclusiveReason`'s spelling, added with that label by
-/// package P3-N2 (`표본 잃음` / `Samples lost`).
-pub const SAMPLES_LOST: &str = "samples_lost";
 
 /// A session's state as a record line writes it (ADR 0061 decision 2): the five words of
 /// `hbs_catalog::session::SessionState`, held here because the record is read without a
@@ -178,6 +155,46 @@ pub struct SafeSessionLine {
     pub reason: Option<Detail>,
 }
 
+/// What a `resource` line says of a session (ADR 0061): which members stand with which op is
+/// `hbs_record.md`, "기록 판 7".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionPart {
+    /// The role and the declared session, of a `start` only.
+    pub session: Option<(Name, Name)>,
+    /// The engine's name of the session (`r<n>`). `None` for a start the guard refused, which got
+    /// none, and for a call of a handle that was never started.
+    pub session_id: Option<String>,
+    /// The arguments of a `start` or an `update`, in the order the line wrote them.
+    pub args: Vec<(Name, LineValue)>,
+    /// [send instant, reply instant] of the call on the engine clock. `None` when no request was
+    /// written.
+    pub t: Option<TimeSpan>,
+    /// The instant the engine learned the end, of an `ended` only. Never beside `t`.
+    pub at: Option<Nanos>,
+    /// Present exactly when `t` or `at` is.
+    pub clock: Option<ClockName>,
+    /// Present exactly when the outcome is [`ResourceOutcome::Refused`].
+    pub refusal: Option<RefusalError>,
+    /// The session's state as the engine knows it after the call. `None` when the line says none
+    /// (a call that was refused or not sent).
+    pub state: Option<SessionWord>,
+    /// The fields the reply gave, as a read line's values. Empty when the call is not `done`.
+    pub values: Vec<ReadValue>,
+}
+
+/// A session that ended `failed` or `unknown` without being asked to (a `resource` line `ended`):
+/// a warning of the test or file it happened in. It changes no verdict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionEndWarning {
+    /// The number of the `ended` line.
+    pub n: u64,
+    pub session_id: String,
+    pub handle: Name,
+    /// [`SessionWord::Failed`] or [`SessionWord::Unknown`].
+    pub state: SessionWord,
+    pub detail: Option<Detail>,
+}
+
 /// One row of a run's session ends (the fold, `hbs_record.md` "기록 판 7"): a session the run
 /// started that did not end on a stop the run answered and saw done. No session end is
 /// `Confirmed`: the engine has no read of its own that confirms a session stopped (HB-17).
@@ -195,6 +212,18 @@ pub enum SecretMarker {
     Stored(Name),
     /// The value of a sensitive reading (or a name bound to one): `{"sensitive":"<role>.<reading>"}`.
     Sensitive { role: Name, reading: Name },
+}
+
+impl SecretMarker {
+    /// The marker in a text: `[secret:<name>]` or `[sensitive:<role>.<reading>]`.
+    pub fn as_text(&self) -> String {
+        match self {
+            SecretMarker::Stored(name) => format!("[secret:{}]", name.as_str()),
+            SecretMarker::Sensitive { role, reading } => {
+                format!("[sensitive:{}.{}]", role.as_str(), reading.as_str())
+            }
+        }
+    }
 }
 
 /// Whether the run read this PC's secret store (header member `secrets`).
@@ -222,6 +251,84 @@ impl SecretStore {
 pub struct SecretsHeader {
     pub store: SecretStore,
     pub names: Vec<Name>,
+}
+
+fn any_marker<'a>(mut values: impl Iterator<Item = &'a LineValue>) -> bool {
+    values.any(|value| matches!(value, LineValue::Secret(_)))
+}
+
+fn named_marker(values: &[(Name, LineValue)]) -> bool {
+    any_marker(values.iter().map(|(_, value)| value))
+}
+
+/// Whether a value the guard's refusal holds is a marker.
+fn refusal_marker(refusal: &RefusalError) -> bool {
+    match refusal {
+        RefusalError::LimitRefused(entries) => {
+            any_marker(entries.iter().filter_map(|entry| match entry {
+                LimitRefusal::Incomparable { got, .. } => Some(got),
+                _ => None,
+            }))
+        }
+        RefusalError::SpanUnavailable { got, .. } => any_marker(std::iter::once(got.as_ref())),
+        RefusalError::IdentityMismatch(note) => any_marker(note.expected.iter().chain([&note.got])),
+        RefusalError::ArgUnfit(args) => any_marker(args.iter().map(|arg| &arg.got)),
+        _ => false,
+    }
+}
+
+fn outcome_marker(outcome: &ActionOutcome) -> bool {
+    matches!(outcome, ActionOutcome::Refused(refusal) if refusal_marker(refusal))
+}
+
+/// Whether a `resource` line is one only version 7 has.
+fn session_line(line: &ResourceEvent) -> bool {
+    line.session.is_some()
+        || matches!(line.op, ResourceOp::Update | ResourceOp::Ended)
+        || matches!(
+            line.outcome,
+            ResourceOutcome::DeviceRejected
+                | ResourceOutcome::AdapterRejected
+                | ResourceOutcome::Unknown
+                | ResourceOutcome::NotSent
+                | ResourceOutcome::Refused
+        )
+}
+
+/// Whether a line after the header is, or holds, what only version 7 has: such a line has no
+/// place in a record of version 1 to 6. The header's members are the fold's own check, and
+/// [`Event::redacted`](crate::Event::redacted) stands beside the body.
+pub(crate) fn only_here(body: &EventBody) -> bool {
+    match body {
+        EventBody::Artifact(_) => true,
+        EventBody::Resource(line) => session_line(line),
+        EventBody::Read(read) => {
+            read.handle.is_some()
+                || read.basis.is_some()
+                || named_marker(&read.args)
+                || any_marker(read.values.iter().map(|value| &value.value))
+                || outcome_marker(&read.outcome)
+        }
+        EventBody::Verdict(verdict) => {
+            verdict.basis.is_some()
+                || any_marker(verdict.value.iter())
+                || verdict.verdict == Verdict::Inconclusive(InconclusiveReason::SamplesLost)
+        }
+        EventBody::Safe(safe) => !safe.sessions.is_empty(),
+        EventBody::Enter(enter) => enter.iter.as_ref().is_some_and(|i| named_marker(&i.vars)),
+        EventBody::Action(action) => named_marker(&action.args) || outcome_marker(&action.outcome),
+        EventBody::Let(line) => any_marker(std::iter::once(&line.value)),
+        EventBody::CommandValue(line) => any_marker(std::iter::once(&line.value)),
+        EventBody::NodeError(line) => any_marker(line.value.iter()),
+        EventBody::Manual(line) => {
+            named_marker(&line.args)
+                || matches!(&line.outcome, ManualOutcome::Refused(refusal) if refusal_marker(refusal))
+        }
+        EventBody::Stream(line) => line.items.iter().any(
+            |item| matches!(item, StreamItemLine::Understood { data, .. } if named_marker(data)),
+        ),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -278,71 +385,24 @@ mod tests {
         assert_eq!(seven, format!("{six}{head}\n"));
     }
 
-    /// The spellings version 7 adds to the labels of earlier versions are not spellings of those
-    /// labels yet: this contract writes them, package P3-N3 moves them in. Catches a label that
-    /// already reads a version-7 word before the version is raised.
+    /// The spellings version 7 adds to the labels of earlier versions read as the new variants and
+    /// back. Catches a spelling typed otherwise than the contract's and a variant that reads as
+    /// another's spelling.
     #[test]
-    fn the_added_spellings_are_not_read_by_the_earlier_labels() {
-        use crate::{InputKind, ResourceOp, ResourceOutcome};
-        assert_eq!(ResourceOp::parse(OP_UPDATE), None);
-        assert_eq!(ResourceOp::parse(OP_ENDED), None);
-        for spelling in RESOURCE_OUTCOMES_ADDED {
-            assert_eq!(ResourceOutcome::parse(spelling), None, "{spelling}");
+    fn the_added_spellings_are_the_earlier_labels() {
+        use crate::InputKind;
+        assert_eq!(ResourceOp::parse("update"), Some(ResourceOp::Update));
+        assert_eq!(ResourceOp::parse("ended"), Some(ResourceOp::Ended));
+        for (spelling, outcome) in [
+            ("device_rejected", ResourceOutcome::DeviceRejected),
+            ("adapter_rejected", ResourceOutcome::AdapterRejected),
+            ("unknown", ResourceOutcome::Unknown),
+            ("not_sent", ResourceOutcome::NotSent),
+            ("refused", ResourceOutcome::Refused),
+        ] {
+            assert_eq!(ResourceOutcome::parse(spelling), Some(outcome));
+            assert_eq!(outcome.as_str(), spelling);
         }
-        assert_eq!(InputKind::parse(INPUT_TABLE), None);
-    }
-
-    /// The end row the rule of `hbs_record.md` ("기록 판 7", the session ends) gives a session's
-    /// facts: `None` for no row, else the end state's spelling.
-    fn session_end(facts: &[Vec<&str>]) -> Option<&'static str> {
-        let start = facts.first().unwrap_or_else(|| panic!("no start"));
-        assert_eq!(start[0], "start");
-        if !matches!(start[1], "done" | "unknown") {
-            return None;
-        }
-        let last = facts.last().unwrap_or(start);
-        let state = SessionWord::parse(last[last.len() - 1]);
-        let (kind, state) = match last[0] {
-            "safe" => ("safe", SessionWord::parse(last[2])),
-            other => (other, state),
-        };
-        let ended = matches!(
-            state,
-            Some(SessionWord::Stopped | SessionWord::Finished | SessionWord::Failed)
-        );
-        Some(match (kind, state) {
-            ("stop", _) if ended && last[1] == "done" => return None,
-            ("ended" | "safe", _) if ended => "commanded",
-            ("stop" | "safe", Some(SessionWord::Running)) => "failed",
-            _ => "unknown",
-        })
-    }
-
-    /// Every hand case of a run's session ends keeps the rule: a session ends without a row only on
-    /// a stop the run saw done, any other end the adapter reported is `commanded` (never
-    /// `confirmed`), a session still running after a stop or a safe is `failed`, and every other
-    /// last fact is `unknown`. All four answers have a case. Catches a hand case written against
-    /// another rule, which package P3-N3's fold would then follow.
-    #[test]
-    fn the_session_end_cases_keep_the_rule() {
-        let cases = include_str!("../../../fixtures/s15/record7/session-ends.cases");
-        let mut lines = cases.lines();
-        assert_eq!(lines.next(), Some("hbs-session-ends 1"));
-        let mut seen: Vec<&str> = Vec::new();
-        for line in lines.filter(|line| !line.starts_with('#')) {
-            let cells: Vec<&str> = line.split('|').collect();
-            let [kind, name, facts, end] = cells.as_slice() else {
-                panic!("not four cells: {line}");
-            };
-            assert_eq!(*kind, "case");
-            let facts: Vec<Vec<&str>> = facts.split(';').map(|f| f.split(':').collect()).collect();
-            let expected = session_end(&facts).unwrap_or("none");
-            assert_eq!(*end, expected, "{name}");
-            seen.push(end);
-        }
-        for end in ["none", "commanded", "failed", "unknown"] {
-            assert!(seen.contains(&end), "no case of {end}");
-        }
-        assert!(!seen.contains(&EndState::Confirmed.as_str()));
+        assert_eq!(InputKind::parse("table"), Some(InputKind::Table));
     }
 }

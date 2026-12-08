@@ -233,6 +233,7 @@ fn a_debug_stop_at_a_breakpoint_is_the_stop_line_of_any_run() {
             n,
             source: hbs_schema::Source::Simulated,
             body,
+            redacted: None,
         })
         .collect();
     let result = hbs_record::fold(&events).unwrap_or_else(|e| panic!("{e:?} {:#?}", t.record));

@@ -266,6 +266,7 @@ fn resource(
             .then(|| "attachments/trace.jsonl".to_owned()),
         items: (op != ResourceOp::Start && outcome == ResourceOutcome::Done).then_some(6),
         detail: None,
+        session: None,
     })
 }
 
@@ -344,6 +345,10 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     })
 }
 
@@ -870,6 +875,8 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 cleanup_failed: true,
                 engine_released: true,
                 slot_overruns: Vec::new(),
+                session_ends: Vec::new(),
+                artifacts: Vec::new(),
             },
             FileResult {
                 setup: file_root(
@@ -890,6 +897,8 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 cleanup_failed: true,
                 engine_released: true,
                 slot_overruns: Vec::new(),
+                session_ends: Vec::new(),
+                artifacts: Vec::new(),
             },
         ]
     );
@@ -944,6 +953,8 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
             cleanup_failed: false,
             engine_released: false,
             slot_overruns: Vec::new(),
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }]
     );
     // A file scope never left is still the file's result.
@@ -994,6 +1005,8 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
                 cleanup_failed: true,
                 engine_released: true,
                 slot_overruns: Vec::new(),
+                session_ends: Vec::new(),
+                artifacts: Vec::new(),
             },
             FileResult {
                 setup: file_root(
@@ -1009,6 +1022,8 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
                 cleanup_failed: false,
                 engine_released: true,
                 slot_overruns: Vec::new(),
+                session_ends: Vec::new(),
+                artifacts: Vec::new(),
             },
         ]
     );

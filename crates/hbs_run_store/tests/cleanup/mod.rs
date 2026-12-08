@@ -204,3 +204,49 @@ fn empty_or_unterminated_record_heads_refuse_removal_with_the_actual_cause() {
     assert_eq!(fs::read(&path).unwrap(), b"partial");
     remove(&root);
 }
+
+/// `hbs_run_store.md` "P3-C2": everything below a run's `artifacts` folder is the run's: its bytes
+/// are counted, whatever a pack wrote and however deep, and it goes with the run; a file written
+/// after the selection keeps the run whole, and a link in it refuses the selection. Catches a run
+/// with artifacts that cannot be removed, one removed with a file nobody confirmed, and a removal
+/// that follows a link out of the run.
+#[cfg(windows)]
+#[test]
+fn a_run_s_artifacts_are_counted_and_removed_with_it() {
+    use std::os::windows::fs::symlink_dir;
+    let root = scratch("cleanup-artifacts");
+    let out = out_in(&root);
+    drop(sample(&out, "00000001").unwrap());
+    let entry = runs(&out).remove(0);
+    let before = select_run(&out, &entry).unwrap().owned_bytes().unwrap();
+    let call = entry.folder.join("artifacts/c1");
+    let deep = call.join("made/by the pack");
+    fs::create_dir_all(&deep).unwrap();
+    fs::create_dir(entry.folder.join("artifacts/cmd2")).unwrap();
+    fs::write(call.join("trace"), b"12345").unwrap();
+    fs::write(deep.join("more.bin"), b"1234567").unwrap();
+    let chosen = select_run(&out, &entry).unwrap();
+    assert_eq!(chosen.owned_bytes().unwrap(), before + 12);
+
+    let late = deep.join("late.bin");
+    fs::write(&late, b"late").unwrap();
+    assert_eq!(
+        delete_selected(&chosen),
+        Err(CleanupError::IdentityChanged(entry.folder.clone()))
+    );
+    assert_eq!(fs::read(&late).unwrap(), b"late");
+    fs::remove_file(late).unwrap();
+
+    let outside = root.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("kept.txt"), b"kept").unwrap();
+    let link = call.join("link");
+    symlink_dir(&outside, &link).unwrap();
+    assert!(matches!(select_run(&out, &entry), Err(CleanupError::UnexpectedEntry(p)) if p == link));
+    fs::remove_dir(&link).unwrap();
+
+    delete_selected(&chosen).unwrap();
+    assert!(!entry.folder.exists() && runs(&out).is_empty());
+    assert_eq!(fs::read(outside.join("kept.txt")).unwrap(), b"kept");
+    remove(&root);
+}

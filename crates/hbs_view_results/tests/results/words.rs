@@ -67,6 +67,7 @@ fn the_rows_verdict_words_are_the_one_tables() {
         Verdict::Inconclusive(I::ObservationGap),
         Verdict::Inconclusive(I::TooFewSamples),
         Verdict::Inconclusive(I::WeakOrigin),
+        Verdict::Inconclusive(I::SamplesLost),
         Verdict::NotEvaluated(N::EarlierFailure),
         Verdict::NotEvaluated(N::EarlierError),
         Verdict::NotEvaluated(N::Stopped),

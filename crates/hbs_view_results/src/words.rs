@@ -293,6 +293,7 @@ pub(crate) fn value(lang: hbs_ui::UiLanguage, v: &LineValue) -> String {
             "{} {symbol}",
             hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
+        LineValue::Secret(marker) => marker.as_text(),
         other => hbs_ui::ui_format!(
             lang,
             "Value unknown to this version {other:?}",

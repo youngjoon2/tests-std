@@ -25,6 +25,8 @@ fn result_tree_gives_failures_and_every_recorded_end_their_distinct_words(
         slot_overruns: Vec::new(),
         setup: None,
         teardown: None,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     });
     let ends = [
         EndState::Confirmed,

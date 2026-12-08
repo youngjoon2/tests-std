@@ -57,6 +57,10 @@ fn exit_of(test: TestResult) -> ExitCode {
         suite_setup_failed: false,
         suite_stop: None,
         suite_scope: None,
+        session_ends: Vec::new(),
+        session_warnings: Vec::new(),
+        artifacts: Vec::new(),
+        secrets: None,
     })
 }
 
@@ -662,6 +666,10 @@ fn the_run_parts_are_copied_from_the_lines() {
             suite_setup_failed: false,
             suite_stop: None,
             suite_scope: None,
+            session_ends: Vec::new(),
+            session_warnings: Vec::new(),
+            artifacts: Vec::new(),
+            secrets: None,
         })
     );
     // The source is the header's target.

@@ -87,7 +87,12 @@ pub fn numbered_as(source: Source, bodies: Vec<EventBody>) -> Vec<Event> {
     bodies
         .into_iter()
         .zip(0u64..)
-        .map(|(body, n)| Event { n, source, body })
+        .map(|(body, n)| Event {
+            n,
+            source,
+            body,
+            redacted: None,
+        })
         .collect()
 }
 
@@ -241,6 +246,8 @@ pub fn read(step: StepRef, cause: ReadCause, outcome: LineOutcome) -> EventBody 
         values: Vec::new(),
         detail: detail_of(outcome),
         args: Vec::new(),
+        handle: None,
+        basis: None,
     })
 }
 
@@ -278,6 +285,7 @@ pub fn judged(step: StepRef, verdict: Verdict) -> EventBody {
         hold: None,
         through: None,
         notes: Vec::new(),
+        basis: None,
     })
 }
 
@@ -306,6 +314,7 @@ pub fn safe(outcome: LineOutcome) -> EventBody {
             commanded: Some(true),
         }],
         detail: detail_of(outcome),
+        sessions: Vec::new(),
     })
 }
 

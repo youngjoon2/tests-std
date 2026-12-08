@@ -185,7 +185,7 @@ fn the_run_folder_of_s3_cycle_with_its_attachment_is_the_reference_after_the_hea
             EventBody::Resource(resource) if resource.handle == trace => match resource.op {
                 ResourceOp::Start => live = true,
                 ResourceOp::Stop => live = false,
-                ResourceOp::Attach => {}
+                ResourceOp::Attach | ResourceOp::Update | ResourceOp::Ended => {}
             },
             EventBody::Stream(item) if live && item.stream == stream => {
                 let Some(next) = capture.next() else {

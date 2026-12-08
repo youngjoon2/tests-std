@@ -120,6 +120,7 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
             selection: RunSelection::default(),
             images: Vec::new(),
             suite: None,
+            secrets: None,
         }
     );
 }
@@ -310,6 +311,8 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             values: vec![value()],
             detail: None,
             args: Vec::new(),
+            handle: None,
+            basis: None,
         }
     );
     assert_eq!(
@@ -342,6 +345,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             hold: None,
             through: None,
             notes: Vec::new(),
+            basis: None,
         }
     );
 }
@@ -367,6 +371,7 @@ fn the_lines_of_the_end_hold_their_arguments_and_nothing_optional() {
             outcome: LineOutcome::Failed,
             channels: vec![channel()],
             detail: None,
+            sessions: Vec::new(),
         }
     );
     assert_eq!(
@@ -385,6 +390,7 @@ fn the_lines_of_the_end_hold_their_arguments_and_nothing_optional() {
             n: 13,
             source: Source::Bench,
             body: EventBody::Tail,
+            redacted: None,
         }
     );
 }
@@ -431,6 +437,8 @@ fn the_results_of_a_fold_hold_their_arguments() {
             operator_cut: None,
             slot_overruns: Vec::new(),
             suite_setup_failed: false,
+            session_ends: Vec::new(),
+            artifacts: Vec::new(),
         }
     );
     let end = || end_state_result(name("main"), "1".to_owned(), EndState::Confirmed);
@@ -471,6 +479,10 @@ fn the_results_of_a_fold_hold_their_arguments() {
             suite_setup_failed: false,
             suite_stop: None,
             suite_scope: None,
+            session_ends: Vec::new(),
+            session_warnings: Vec::new(),
+            artifacts: Vec::new(),
+            secrets: None,
         }
     );
 }

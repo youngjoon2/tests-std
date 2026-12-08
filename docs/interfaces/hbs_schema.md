@@ -117,7 +117,7 @@ pub enum EffectClass { Observe, Setpoint, Stimulate, Energize, DeEnergize, Destr
 pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadback, Measured, Unknown, Computed }   // + Copy, Hash. Computed: CALC-N1
 pub enum Source { Simulated, Bench }                                        // + Copy, Hash
 pub enum ClockName { Engine, Adapter, Device, Virtual }                     // + Copy, Hash
-#[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }   // + Copy, Hash
+#[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin, NoOperator, OperatorTimeout, SamplesLost }   // + Copy, Hash
 #[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError, Stopped,   // + Copy, Hash. Stopped: FX-ENG2
     SafetyRequested, ControlLost, PortLost, IdleExpired, PauseExpired, SafePlanUnstored, Suspended,
     IdentityMismatch, RunError }                                                            // FX-ENG5: 그 밖의 끝
@@ -553,7 +553,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `Source`(원천) | `Simulated` `simulated`, `Bench` `bench` |
 | `ClockName` | `Engine` `engine`, `Adapter` `adapter`, `Device` `device`, `Virtual` `virtual` |
 | `VerdictKind` | `Pass` `pass`, `Fail` `fail`, `Inconclusive` `inconclusive`, `NotEvaluated` `not_evaluated`, `Error` `error`, `Skipped` `skipped`, `Aborted` `aborted`, `NoVerdict` `no_verdict` |
-| `InconclusiveReason` | `PausedInWindow` `paused_in_window`, `NoSample` `no_sample`, `EdgeStraddle` `edge_straddle`, `ObservationGap` `observation_gap`, `TooFewSamples` `too_few_samples`, `WeakOrigin` `weak_origin` |
+| `InconclusiveReason` | `PausedInWindow` `paused_in_window`, `NoSample` `no_sample`, `EdgeStraddle` `edge_straddle`, `ObservationGap` `observation_gap`, `TooFewSamples` `too_few_samples`, `WeakOrigin` `weak_origin`, `NoOperator` `no_operator`, `OperatorTimeout` `operator_timeout`, `SamplesLost` `samples_lost`(기록 판 7) |
 | `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error`, `Stopped` `stopped`(FX-ENG2: 사람의 정지가 끊은 판정 줄, 기록 판 2에만 선다. `hbs_record.md`의 기록 판 2 절), `SafetyRequested` `safety_requested`, `ControlLost` `control_lost`, `PortLost` `port_lost`, `IdleExpired` `idle_expired`, `PauseExpired` `pause_expired`, `SafePlanUnstored` `safe_plan_unstored`, `Suspended` `suspended`, `IdentityMismatch` `identity_mismatch`, `RunError` `run_error`(FX-ENG5: 정지 밖의 끝이 끊은 판정 줄, 그 끝의 철자. `hbs_record::NotRunReason`과 같은 철자다. 기록 판 3에만 서고, `port_lost`는 아직 자리가 없다. `hbs_record.md`의 「끝이 끊은 판정 줄과 뒤의 끝」) |
 | `SkipReason` | `NotApplicable` `not_applicable`, `FeatureMissing` `feature_missing` |
 | `Severity` | `Error` `error`, `Warning` `warning`, `Unresolved` `unresolved`, `Hint` `hint` |
@@ -572,7 +572,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `Source` | 시뮬레이션, 벤치 드라이버 |
 | `ClockName` | 엔진, 어댑터, 장비, 가상 |
 | `VerdictKind` | 통과, 실패, 판정 불가, 미평가, 오류, 건너뜀, 중단, 판정 없음 |
-| `InconclusiveReason` | 창 안에서 일시 정지, 표본 없음, 가장자리에 걸침, 관측 공백, 표본 부족, 약한 근거 |
+| `InconclusiveReason` | 창 안에서 일시 정지, 표본 없음, 가장자리에 걸침, 관측 공백, 표본 부족, 약한 근거, 운영자 없음, 운영자 응답 시간 넘김, 표본 잃음 |
 
 ### 7.1 출처
 

@@ -408,6 +408,8 @@ impl CallLine {
                     outcome: ActionOutcome::Issued(outcome),
                     values,
                     detail: detail.clone(),
+                    handle: None,
+                    basis: None,
                 }),
             );
             record(
@@ -525,6 +527,8 @@ impl CallLine {
                 values,
                 detail,
                 args: line_args(args),
+                handle: None,
+                basis: None,
             }),
         }
     }
@@ -1761,6 +1765,7 @@ impl Run {
                 outcome,
                 channels: lines,
                 detail,
+                sessions: Vec::new(),
             }),
         );
         let Stage::Safing(safing) = &mut self.stage else {
@@ -1965,6 +1970,7 @@ impl Run {
                         outcome,
                         channels: Vec::new(),
                         detail: Some(lost_detail),
+                        sessions: Vec::new(),
                     }),
                 );
             }

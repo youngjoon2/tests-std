@@ -17,12 +17,13 @@ use hbs_wire::record::{MASK, MASKED_HEADER_FIELDS};
 /// FX-ASK1 raised it to 4 (the person lines `ask` and `operator`), and contract change P2-C to 5
 /// once (CALC-N1: the origin `computed` and the inputs of a computed value; LB-N: the bench layers
 /// in a bench run's header, `hbs_record.md` "기록 판 5"); the protocol stays 1.
-/// Contract change SLOT-C raised it to 6 (package SLOT-N2: a step's slot, ADR 0067).
+/// Contract change SLOT-C raised it to 6 (package SLOT-N2: a step's slot, ADR 0067), contract
+/// change P3-C2 to 7 (package P3-N3R: sessions, artifacts, secrets, ADR 0061 and 0062).
 /// Catches: a drift of the protocol or of the record version from its hand-written value.
 #[test]
-fn the_protocol_is_version_1_and_the_record_version_6() {
+fn the_protocol_is_version_1_and_the_record_version_7() {
     assert_eq!(PROTOCOL, 1);
-    assert_eq!(RECORD_VERSION, 6);
+    assert_eq!(RECORD_VERSION, 7);
 }
 
 #[test]

@@ -53,6 +53,7 @@ fn the_source_observes_previous_event_storage_released_before_the_next_line() {
                     text: Some("x".repeat(65536)),
                 }),
             }),
+            redacted: None,
         };
         fold.push(&event).unwrap();
         drop(event);

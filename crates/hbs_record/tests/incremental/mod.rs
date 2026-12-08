@@ -89,6 +89,7 @@ fn stage_three_facts_and_old_refusals_keep_their_declared_effects() {
                         n: 0,
                         source: Source::Simulated,
                         body: variant.body,
+                        redacted: None,
                     },
                 );
             }
@@ -191,6 +192,7 @@ fn a_failed_capture_start_keeps_the_setup_or_teardown_position_and_cause() {
                 kind: "capture_refused".into(),
                 text: Some("hand refusal".into()),
             }),
+            session: None,
         });
         let result = streamed(&record(vec![
             enter(1),
@@ -295,6 +297,7 @@ fn file_roots_keep_nested_results_and_cannot_be_silently_replaced() {
         n: 1,
         source: Source::Simulated,
         body: EventBody::Enter(opening),
+        redacted: None,
     });
     let incomplete = streamed(&source).unwrap();
     assert!(!incomplete.complete);
@@ -353,6 +356,7 @@ fn the_millionth_line_is_allowed_and_any_error_is_terminal() {
             at: Nanos(0),
             clock: ClockName::Engine,
         }),
+        redacted: None,
     };
     for n in 1..MAX_RECORD_LINES {
         event.n = n;

@@ -401,6 +401,7 @@ pub fn line_variants_c() -> Vec<Event> {
             })
             .collect(),
             detail: None,
+            sessions: Vec::new(),
         }),
         EventBody::EndState(EndStateEvent {
             role: name("main"),
@@ -536,6 +537,7 @@ pub fn line_variants_c() -> Vec<Event> {
                 Source::Simulated
             },
             body,
+            redacted: None,
         })
         .collect()
 }

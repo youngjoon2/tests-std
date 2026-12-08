@@ -1073,6 +1073,7 @@ impl Run {
                 outcome,
                 channels: Vec::new(),
                 detail: detail.clone(),
+                sessions: Vec::new(),
             })));
         }
         Ok(())
@@ -1142,6 +1143,7 @@ impl Run {
                 outcome,
                 channels: role_channels,
                 detail: detail.clone(),
+                sessions: Vec::new(),
             })));
         }
         let until = *until;

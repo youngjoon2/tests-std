@@ -205,6 +205,7 @@ fn any_events() -> impl Strategy<Value = Vec<Event>> {
                         Source::Simulated
                     },
                     body,
+                    redacted: None,
                 })
                 .collect()
         })
@@ -549,6 +550,7 @@ fn events_of(planned: &PlannedRecord) -> Vec<Event> {
             n,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect()
 }

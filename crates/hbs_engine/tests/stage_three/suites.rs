@@ -142,6 +142,7 @@ fn folded(value: &Suite, lines: &[EventBody]) -> RunResult {
             n,
             source: Source::Simulated,
             body,
+            redacted: None,
         })
         .collect();
     fold(&events)

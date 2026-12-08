@@ -240,6 +240,8 @@ pub fn slot_overran_results() -> RunResults {
         )],
         setup: None,
         teardown: None,
+        session_ends: Vec::new(),
+        artifacts: Vec::new(),
     });
     let Some(first) = verdicts.first_mut() else {
         panic!("the pass record has a verdict line")
