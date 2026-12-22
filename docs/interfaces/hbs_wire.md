@@ -2103,3 +2103,17 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 - **`device.session_event`.** 한 세션에 사건 하나(`seq` 1)이고 호스트는 제 자리가 있는 칸으로 받는다: [hbs_link.md](hbs_link.md)의 「P3-C2A」(SE). 「P3-C2」의 「`seq`는 세션마다 1부터 하나씩 오른다」와 「Normal로 받는다」를 그것이 대신한다.
 - **이름 붙은 한계 L-SAFE-FOLD.** 원소가 자기 항목을 말하지 않으므로 한 채널의 원소들 가운데 어느 것이 어느 동작의 답인지 받는 쪽도 기록도 말하지 못한다. 그래서 채널의 결과는 가장 나쁜 원소이고, 이미 그 자리라 보내지 않은 항목(`commanded` 거짓, 까닭 없음)이 하나라도 있으면 그 채널은 지령되지 않은 채널이다. 닫으려면 원소가 자기 항목을 말해야 한다(멤버를 더하는 계약 변경).
 - **손 사례(이 꾸러미가 더함, 읽는 시험은 구현 조각).** `fixtures/s15/bundle_e/safe-reply.cases`(`hbs-safe-reply 1`, 스물일곱), `stop-order.cases`(`hbs-session-stop-order 1`, 스물), `session-events.cases`(`hbs-session-events 1`, 열다섯). `reply`, `receive`, `arrive` 줄은 「P3-C2」의 몸 그대로의 JSON이다.
+
+## 꾸러미 PY1 · 도는 테스트의 전송 ([ADR 0076](../adr/0076-python-command-sets-and-csv-runs.md))
+
+`hbs_wire::program`이 파이썬이나 CSV 테스트를 돌리는 프로세스와 호스트 사이의 몸이다. 연결은 코드 명령의 것이다: `initialize`, 그 뒤 호스트의 요청 하나씩, 그 아래에서 프로세스의 요청 하나씩.
+
+| 메서드 | 방향 | 뜻 |
+|---|---|---|
+| `test.outline` | 호스트 → 프로세스 | `source`의 문법만 읽는다. 답은 `tests`, `calls`, `imports`, `unbound`, 또는 문법 오류 하나(`error`). 코드는 돌지 않는다 |
+| `test.run` | 호스트 → 프로세스 | 테스트 하나를 돌린다. `sets`(명령어셋의 폴더와 파일)와, 파이썬이면 `source`·`test`, CSV면 `slots`. 답은 `end`: `returned`, `asserted`, `raised`(뒤의 둘은 `line`과 `text`) |
+| `test.ask` | 프로세스 → 호스트 | 테스트의 다음 줄. `parent`(그 `test.run`의 id), `line`(테스트 파일의 행), `want`: `do`, `wait`, `read`, `receive`, `expect`, `never`, `call`, `slot`, `leave`, `note`. 답은 `verdict`(엔진의 판정)와 `value`(읽은 값) |
+
+- 값은 종류 하나를 단 객체다: `int`, `number`(10진 글), `bool`, `text`, `bytes`(16진수), 읽은 값이면 `number`와 `unit`. 시간은 정수 ns다.
+- `test.ask`는 엔진에 청하는 것이고 장비 호출이 아니다. 장비로 가는 메서드는 이 연결에 없다.
+- 손 기준은 `src/bodies/program.rs`의 시험이다.

@@ -1815,3 +1815,8 @@ TOML 1.0이고 `[driver.test_peer]` 아래다. 모르는 키는 `key-unknown`, 3
 - `add/before/`와 `add/after/`: 판 1의 벤치(주석과 있는 장비 하나)와 그 로컬 층 없음에서, 장비 하나를 더한 뒤의 공용 층(`schema = 2`, 있는 장비의 줄과 주석은 그대로, 새 장비와 배선 줄)과 새 로컬 층. 그리고 판 2와 로컬 층이 있는 벤치에 더한 한 벌.
 - `layered.cases`: 위 글들을 합친 값과 층의 기대(`fixtures/s11/bench_layers/layered.cases`와 같은 줄 꼴).
 - 시험: 이 크레이트의 `tests/local_layers`가 손 글을 복호해 성질 1~3을 보고, 쓰는 쪽(`hbs_workspace`, `hbs_view_bench`)의 시험이 쓴 바이트를 손 글과 견준다. 옛 손 기준 `fixtures/s9/bench_wizard/desk.bench.toml`은 그 변경에서 없어지거나 판 1 벤치의 입력으로 남는다(구현 꾸러미가 정하고 보고한다).
+
+## 꾸러미 PY1 · 명령어셋과 역할의 별칭 ([ADR 0076](../adr/0076-python-command-sets-and-csv-runs.md))
+
+- `pack.toml`의 `[command_set]`: `interpreter`(인터프리터 이름)와 `file`(나열한 `.py` 하나). 신뢰 기록과 인터프리터의 규칙은 코드 명령과 같다.
+- DUT 프로필의 `command_sets = ["<팩 id>@<주 버전>"]`과 역할의 `aliases = ["BUS-A"]`(테스트가 쓰는 다른 철자). 별칭은 다른 역할의 이름이나 별칭과 겹칠 수 없다.

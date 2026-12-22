@@ -46,6 +46,7 @@ fn every_field_is_public() {
         images,
         vars,
         inherited,
+        command_sets,
     } = dut_board_a();
     let Rail {
         name: rail,
@@ -64,6 +65,7 @@ fn every_field_is_public() {
         safe,
         flash_regions,
         target,
+        aliases,
     } = roles[0].clone();
     assert_eq!(name.as_str(), "board_a");
     assert!(sim.is_some());
@@ -83,6 +85,8 @@ fn every_field_is_public() {
     assert!(images.is_empty());
     assert!(vars.is_empty());
     assert!(inherited.is_empty());
+    assert!(command_sets.is_empty());
+    assert!(aliases.is_empty());
     assert_eq!(switches, None);
     assert!(role_limits.is_empty());
     assert_eq!(safe, None);

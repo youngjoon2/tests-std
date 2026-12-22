@@ -1354,6 +1354,7 @@ def ExpectCanRx(network: str, id: int, data: str):
 - 이름이 `_`로 시작하지 않는 최상위 함수가 명령입니다. 인자마다 타입(`int`, `float`, `str`, `bool`)을 적습니다. 검사는 코드를 돌리지 않고 이 서명만 읽습니다.
 - 기대만 하는 명령에는 `@expectation`을 붙입니다. 이 표시가 있는 명령은 동작을 할 수 없습니다.
 - 프로필의 `command_sets = ["example.gateway_commands@1"]`이 팩 id와 주 버전으로 명령어셋을 가리키고, `hbstudio.toml`의 `[pack]`이 그 팩을 씁니다.
+- 채널 철자가 역할 이름이 될 수 없으면(`BUS-A`) 프로필의 역할에 `aliases = ["BUS-A"]`를 적습니다.
 - 파일을 고치면 허용이 풀립니다. 고치는 동안에는 `hbs pack dev`를 씁니다([명령줄로 팩 다루기](#명령줄로-팩-다루기)).
 
 ### 검사가 막는 것

@@ -2071,3 +2071,12 @@ P3-C1 뒤의 단계(결합이 세션의 꼴을 묶지 않던 때)는 끝났다. 
 
 - 기술 파일 검사가 같은 범위·종류의 지적을 하나로 합칠 때(`descriptor/check.rs`) 이유들을 두 언어 모두 `; `로 잇는다(전에는 영어만 이었고 한국어는 첫 이유만 남았다). 그룹 파일 `param` 줄의 지적은 받은 지적의 글을 두 언어로 옮긴다(`value.rs`, 전에는 영어만). 지적의 글은 `Diagnostic::reword`와 `Diagnostic::words`로만 다룬다(`hbs_schema.md`의 「꾸러미 UXR-FIN2」).
 - 시험과 fixture의 손 지적은 `Diagnostic::paired`로 짓는다(`src/plan.rs`, `src/render.rs`, `src/fixtures/forms.rs`, `tests/`).
+
+## 꾸러미 PY1 · 명령어셋의 서명, CSV 행, 살아 있는 계획 ([ADR 0076](../adr/0076-python-command-sets-and-csv-runs.md))
+
+`hbs_plan::program`이다. `hbs_script`의 해석기를 쓰지 않는다.
+
+- **`signature::read_commands(source)`.** 명령어셋의 파이썬 글에서 최상위 함수의 이름, 인자, 타입, 기본값, docstring, `@expectation`을 읽는다. 코드는 돌지 않는다. 읽지 못한 함수는 `Command::unusable`에 이유를 지닌다.
+- **`calls::read_csv(text, table)`.** 칸과 Params는 [scenario-csv.md](scenario-csv.md)의 규칙 그대로(`scenario_csv`의 같은 코드)이고 대응표가 없다. 슬롯의 창도 그 문서의 규칙이며, 동작과 기대는 `@expectation`이 가른다. 풀리지 않는 행은 `Finding`(행, 원문, 이유)이다.
+- **`calls::check_outline(source, outline, table)`.** 파이썬의 호출을 같은 표에 맞춘다: 명령 이름, 인자의 이름과 수, 글자로 적은 값의 타입까지다.
+- **`live::live_plan(…)`.** 테스트마다 몸이 빈 계획이다. 지적이 있으면 `unresolved` 진단(`이유: 원문`)이 되어 실행을 막는다. `RunnablePlan::bind_live`가 도는 테스트가 청한 줄 하나를 역할, 타입, 단위에 묶고, `append_live`가 몸의 끝에 넣는다.

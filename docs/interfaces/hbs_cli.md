@@ -3198,3 +3198,11 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **앞 글과 다른 곳.** 11.2절의 「끝점과 채널마다 정확히 한 번」은 한 채널에 동작 항목이 하나 이하인 계획에서 그대로이고, 둘 이상인 계획에서는 SR3의 2가 대신한다: 그 계획의 정직한 답이 언제나 알아듣지 못함이었다. 세션이 없어도 안전 위치의 동작과 다른 놓는 동작이 한 채널에 선 계획(`hbs_engine.md`의 FR-FNA-7)이 그렇고, 그 안전 결과가 `unknown`에서 그 채널의 나쁜 쪽으로 바뀐다(ADR 0075의 「앞 동작의 바뀜」).
 - **손 사례.** `fixtures/s15/bundle_e/safe-reply.cases`(사례 스물일곱). 알아들음은 호스트의 시험이, 채널의 결과는 엔진의 시험이 옮긴다.
 - 세션 요청의 답(앞질린 시작과 갱신의 `not_sent`, 안전 뒤의 정지)은 `hbs_adapter.md`의 「P3-C2A」, 세션 사건의 받기와 `session_budget`은 `hbs_link.md`의 「P3-C2A」다.
+
+## 꾸러미 PY1 · 파이썬과 CSV 테스트의 검사와 실행 ([ADR 0076](../adr/0076-python-command-sets-and-csv-runs.md))
+
+- **입구.** `hbs check`와 `hbs run --simulated`가 `.py`나 `.csv` 하나를 받는다. 둘 이상이거나 `.hbt`와 섞으면 종료 코드 2로 거부한다. `--bench`와 앱이 조작하는 실행도 이유와 함께 거부한다.
+- **프로세스.** 신뢰 기록의 인터프리터로 제품의 `src/packs/program/runner.py`를 `-c` 인자 하나로 띄운다(`-X utf8 -u -B -I`). 테스트의 글은 전송으로 간다. 명령어셋이 여럿이면 인터프리터가 하나여야 한다.
+- **허용.** 서명과 CSV의 검사는 허용 없이 된다. 파이썬 파일의 문법과 두 형식의 실행에는 명령어셋의 허용이 있어야 한다. 없으면 아무 코드도 돌지 않는다.
+- **끝.** 다음 줄을 청할 때까지 실제 시간 5000 ms를 넘기면 프로세스를 끝낸다. 노드 오류의 종류는 `test_raised`, `test_process`, `test_not_answering`, `line_refused`다. 프로세스를 끝냈거나 죽었으면 다음 테스트는 새 프로세스에서 돈다.
+- **시험.** `tests/python_tests`가 `hbs_testkit`의 재생 상대를 인터프리터 자리에 두고 본다. 진짜 파이썬의 `runner.py`는 자동 시험이 보지 않는다.
