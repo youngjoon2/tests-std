@@ -1,0 +1,20 @@
+# PY1: run .py and .csv tests in simulation from the command line through Python command sets (ADR 0076)
+base 567e457f6556baecd0e126999178b5da35e82262
+protected Cargo.toml
+protected Cargo.lock
+protected crates/hbs_engine/Cargo.toml
+protected crates/hbs_link/Cargo.toml
+protected crates/hbs_cli/Cargo.toml
+protected crates/hbs_wire/Cargo.toml
+protected crates/hbs_files/Cargo.toml
+protected crates/hbs_plan/Cargo.toml
+protected crates/hbs_record/Cargo.toml
+protected tools/policy/layers.json
+path crates/**
+path fixtures/**
+path templates/**
+path packs/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/architecture/**
+path docs/manual/**
