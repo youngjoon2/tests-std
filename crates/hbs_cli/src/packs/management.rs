@@ -130,24 +130,7 @@ fn describe_execution(
             });
         }
     }
-    for run in manifest
-        .drivers
-        .iter()
-        .filter_map(|d| {
-            if let DriverBody::Run(r) = &d.body {
-                Some(r)
-            } else {
-                None
-            }
-        })
-        .chain(manifest.commands.iter().filter_map(|c| {
-            if let CommandEntry::Code(c) = c {
-                Some(&c.run)
-            } else {
-                None
-            }
-        }))
-    {
+    for run in manifest.runs() {
         let (exe, args) =
             super::command::declared_argv(files, run, interpreter).map_err(|e| bad(path, e))?;
         report.needs_interpreter |= matches!(run, RunSpec::Interpreter { .. });

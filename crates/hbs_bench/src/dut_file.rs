@@ -10,7 +10,7 @@
 
 use hbs_schema::{
     AddressRange, Digest, Dimension, Name, Quantity, Spanned, Tree, TreeEntry, TreeKind, TreeTable,
-    TreeValue, TypeName, UnitTable,
+    TreeValue, TypeId, TypeName, UnitTable,
 };
 use hbs_script::{Condition, Operand, parse_condition};
 use hbs_text::ByteRange;
@@ -116,6 +116,8 @@ pub(crate) enum Part {
     PauseLimit(Option<Quantity>),
     IdleLimit(Option<Quantity>),
     AllowUnguarded(Option<Vec<Option<Spanned<UnguardedRef>>>>),
+    /// `command_sets`: the command sets with their majors (ADR 0076).
+    CommandSets(Option<Vec<Spanned<TypeId>>>),
     /// The conditions with the ranges of their strings.
     Identify(Option<Vec<Option<Spanned<Condition>>>>),
     Images(Option<Vec<Image>>),
@@ -141,6 +143,7 @@ impl Part {
             Part::PauseLimit(_) => "pause_limit".to_owned(),
             Part::IdleLimit(_) => "idle_limit".to_owned(),
             Part::AllowUnguarded(_) => "allow_unguarded".to_owned(),
+            Part::CommandSets(_) => "command_sets".to_owned(),
             Part::Identify(_) => "identify".to_owned(),
             Part::Images(_) => "image".to_owned(),
             Part::Var(key, _) => place_of("var", key),
@@ -196,6 +199,8 @@ pub(crate) struct RoleBody {
     /// `Some` of the empty list when not written.
     pub(crate) flash_regions: Option<Vec<AddressRange>>,
     pub(crate) target: Slot<TreeTable>,
+    /// `Some` of the empty list when not written.
+    pub(crate) aliases: Option<Vec<Spanned<String>>>,
 }
 
 /// One entry of `[role.<r>.limits]`: the kind and the limit's name, each `None` with a
@@ -257,6 +262,7 @@ pub(crate) fn read_dut_file(
             "pause_limit" => Part::PauseLimit(duration_limit(found, value, units, key)),
             "idle_limit" => Part::IdleLimit(duration_limit(found, value, units, key)),
             "allow_unguarded" => Part::AllowUnguarded(allow_unguarded(found, value, key)),
+            "command_sets" => Part::CommandSets(command_sets(found, value, key)),
             "identify" => Part::Identify(identify(found, value, key)),
             "image" => Part::Images(images(found, value, key)),
             _ => {
@@ -401,6 +407,7 @@ fn role_body(found: &mut Findings, table: &TreeTable, place: &str) -> RoleBody {
         safe: Slot::Absent,
         flash_regions: Some(Vec::new()),
         target: Slot::Absent,
+        aliases: Some(Vec::new()),
     };
     for entry in &table.entries {
         let key = entry.key.as_str();
@@ -416,11 +423,68 @@ fn role_body(found: &mut Findings, table: &TreeTable, place: &str) -> RoleBody {
             "flash_regions" => body.flash_regions = flash_regions(found, value, &at),
             "limits" => body.limits = Slot::of(role_limits(found, value, &at)),
             "target" => body.target = Slot::of(read::table(found, value, &at).cloned()),
+            "aliases" => body.aliases = aliases(found, value, &at),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
         }
     }
     read::require(found, table, place, &["type"]);
     body
+}
+
+/// `aliases` (ADR 0076): other spellings of the role in a test (`BUS-A` for `BUS_A`), each a
+/// text of one or more characters, once.
+fn aliases(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<Spanned<String>>> {
+    let items = read::array(found, value, place)?;
+    let mut read: Vec<Option<Spanned<String>>> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let at = element_of(place, index);
+        let text = read::spanned_text(found, item, &at).filter(|text| {
+            let kind = if text.value.trim().is_empty() {
+                BenchKind::NameInvalid
+            } else if read.iter().flatten().any(|earlier| earlier.value == text.value) {
+                BenchKind::MemberDuplicate
+            } else {
+                return true;
+            };
+            found.add(kind, item.range, &at);
+            false
+        });
+        read.push(text);
+    }
+    every(read.into_iter())
+}
+
+/// `command_sets` (ADR 0076): ids with their majors (`acme.bench_commands@1`), each id once.
+fn command_sets(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+) -> Option<Vec<Spanned<TypeId>>> {
+    let items = read::array(found, value, place)?;
+    let mut read: Vec<Option<Spanned<TypeId>>> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let at = element_of(place, index);
+        let id = read::text(found, item, &at).and_then(|text| {
+            let Some(id) = TypeId::parse(text) else {
+                found.add(BenchKind::NameInvalid, item.range, &at);
+                return None;
+            };
+            if read
+                .iter()
+                .flatten()
+                .any(|earlier| earlier.value.name == id.name)
+            {
+                found.add(BenchKind::MemberDuplicate, item.range, &at);
+                return None;
+            }
+            Some(Spanned {
+                value: id,
+                range: item.range,
+            })
+        });
+        read.push(id);
+    }
+    every(read.into_iter())
 }
 
 /// `[role.<r>.limits]`: limit kinds to limit names, in key order.

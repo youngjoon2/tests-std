@@ -43,6 +43,7 @@ mod node;
 mod observe;
 mod plan;
 mod preflight;
+pub mod program;
 mod projection;
 mod reach;
 mod record_lines;
@@ -62,6 +63,9 @@ pub mod words;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
+
+/// The words a plan is written with; `hbs_script` defines them until its text form goes.
+pub use hbs_script::{CompareOp, OnFail};
 
 pub use assemble::{
     Assembly, FileOrigin, ListedSource, ProfileProcedures, assemble, build_assembled,

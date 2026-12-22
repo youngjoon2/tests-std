@@ -227,6 +227,7 @@ pub(super) fn bind(
         safe,
         flash_regions: Vec::new(),
         target: None,
+        aliases: Vec::new(),
     });
     let mut rest = vec![endpoint.as_str().to_owned()];
     if kind.per_channel {

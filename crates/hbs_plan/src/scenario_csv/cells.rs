@@ -1,6 +1,6 @@
 use super::{HEADER, Reason, Refusal, TimeHeader};
 
-pub(super) struct Row<'a> {
+pub(crate) struct Row<'a> {
     pub line: usize,
     pub original: &'a str,
     pub tc: u32,
@@ -161,7 +161,7 @@ pub(super) fn time_header(text: &str) -> Option<TimeHeader> {
     None
 }
 
-pub(super) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
+pub(crate) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
     let mut rest = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut line = 1;
     let mut header = false;

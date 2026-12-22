@@ -172,6 +172,7 @@ pub(crate) fn resolve(found: &mut Findings, files: &[&DutFile]) -> Option<DutPro
         pause_limit: None,
         idle_limit: None,
         allow_unguarded: Vec::new(),
+        command_sets: Vec::new(),
         identify: Vec::new(),
         rails: Vec::new(),
         limits: Vec::new(),
@@ -293,6 +294,7 @@ fn fill(profile: &mut DutProfile, part: &Part) -> Option<()> {
                 .map(|allowed| allowed.as_ref().map(|allowed| allowed.value.clone()))
                 .collect::<Option<Vec<_>>>()?;
         }
+        Part::CommandSets(sets) => profile.command_sets = sets.clone()?,
         Part::Identify(checks) => {
             profile.identify = checks
                 .as_ref()?
@@ -353,6 +355,7 @@ fn role_of(entry: &RoleEntry) -> Option<Role> {
         safe: body.safe.optional()?.cloned(),
         flash_regions: body.flash_regions.clone()?,
         target: body.target.optional()?.cloned(),
+        aliases: body.aliases.clone()?,
     })
 }
 
@@ -367,6 +370,7 @@ fn check(found: &mut Findings, files: &[&DutFile], chosen: &[(usize, &Item)]) {
         found,
         inherited: Vec::new(),
     };
+    let mut aliases = Vec::new();
     for (by, item) in chosen {
         let by = *by;
         match &item.part {
@@ -423,6 +427,7 @@ fn check(found: &mut Findings, files: &[&DutFile], chosen: &[(usize, &Item)]) {
             Part::Role(role) => {
                 if let Some(body) = &role.body {
                     names.role_bindings(&mut faults, by, &role.key, body);
+                    names.role_aliases(&mut faults, by, &role.key, body, &mut aliases);
                 }
             }
             _ => {}
@@ -476,6 +481,27 @@ impl Names {
     fn role(&self, faults: &mut Faults, by: usize, name: &Spanned<Name>, place: &str) {
         if Names::misses(&self.roles, &name.value) {
             faults.add(by, BenchKind::RoleUnknown, name.range, place);
+        }
+    }
+
+    /// An alias names one role (ADR 0076): `member-duplicate` for one that is a role's name or
+    /// an alias of a role before it (`taken`).
+    fn role_aliases(
+        &self,
+        faults: &mut Faults,
+        by: usize,
+        key: &str,
+        body: &RoleBody,
+        taken: &mut Vec<String>,
+    ) {
+        for (index, alias) in body.aliases.iter().flatten().enumerate() {
+            let known = self.roles.iter().flatten().any(|role| *role == alias.value);
+            if known || taken.contains(&alias.value) {
+                let at = element_of(&place_of(&place_of("role", key), "aliases"), index);
+                faults.add(by, BenchKind::MemberDuplicate, alias.range, &at);
+            } else {
+                taken.push(alias.value.clone());
+            }
         }
     }
 

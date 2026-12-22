@@ -5,7 +5,7 @@
 //! [`draft`] is the draft import of ADR 0056: the slots that convert are written as the strict
 //! conversion writes them, and every other row stays an `unconverted` line with its original;
 //! [`reconvert`] converts such a line again.
-mod cells;
+pub(crate) mod cells;
 mod draft;
 mod forward;
 mod reverse;

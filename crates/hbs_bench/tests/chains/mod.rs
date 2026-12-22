@@ -204,6 +204,7 @@ fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
         }),
         features: vec![name("c")],
         pause_limit: Some(seconds(10, 0)),
+        command_sets: Vec::new(),
         identify: vec![condition(
             "main.voltage >= 1 V",
             &["main", "voltage"],

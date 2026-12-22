@@ -105,6 +105,7 @@ pub fn dut_ecu_a() -> DutProfile {
             value: decimal(10, 0),
             unit: unit("min"),
         }),
+        command_sets: Vec::new(),
         identify: vec![condition_of(
             "probe.read32 addr=0x1FFF0000 == 0xEC0A0001",
             reading(
@@ -275,6 +276,7 @@ pub fn manifest_relay8() -> PackManifest {
         types: Vec::new(),
         commands: Vec::new(),
         command_vectors: None,
+        command_set: None,
     }
 }
 

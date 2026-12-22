@@ -1,7 +1,7 @@
 //! A DUT profile (`*.dut.toml`) with every key of contract 23, the limits its roles are bound
 //! to, and the values a test reads with `$dut.<path>`.
 
-use hbs_schema::{AddressRange, Digest, Name, Quantity, Spanned, TreeTable, TypeName};
+use hbs_schema::{AddressRange, Digest, Name, Quantity, Spanned, TreeTable, TypeId, TypeName};
 use hbs_script::Condition;
 
 /// The limit kind that `feeds` binds to the rail's voltage range (design 14: "전압과 전류
@@ -38,6 +38,9 @@ pub struct DutProfile {
     pub idle_limit: Option<Quantity>,
     /// The `unguarded` verbs the profile allows, in file order.
     pub allow_unguarded: Vec<UnguardedRef>,
+    /// The command sets a Python or CSV test of this board calls (ADR 0076), in file order,
+    /// each id once.
+    pub command_sets: Vec<Spanned<TypeId>>,
     /// The conditions of `[identify]`, in file order. Their ranges are offsets into each
     /// condition's own text. Empty when the profile declares no identity check.
     pub identify: Vec<Condition>,
@@ -96,6 +99,9 @@ pub struct Role {
     /// `[role.<r>.target]` as written: the DUT-side settings, checked against the target
     /// schema of the driver the role is wired to, never here.
     pub target: Option<TreeTable>,
+    /// Other spellings of the role in a Python or CSV test (ADR 0076), in file order. No alias
+    /// is another role's name or alias.
+    pub aliases: Vec<Spanned<String>>,
 }
 
 /// One entry of `[role.<r>.limits]`: limit kind `kind` is bound to the limit `limit`.

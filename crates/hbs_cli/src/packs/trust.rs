@@ -260,24 +260,7 @@ fn enable_inner(
             ),
         ));
     }
-    let runs = pack
-        .manifest
-        .drivers
-        .iter()
-        .filter_map(|driver| match &driver.body {
-            DriverBody::Run(run) => Some(run),
-            _ => None,
-        })
-        .chain(
-            pack.manifest
-                .commands
-                .iter()
-                .filter_map(|command| match command {
-                    CommandEntry::Code(command) => Some(&command.run),
-                    _ => None,
-                }),
-        )
-        .collect::<Vec<_>>();
+    let runs = pack.manifest.runs().collect::<Vec<_>>();
     let needs_interpreter = runs
         .iter()
         .any(|run| matches!(run, RunSpec::Interpreter { .. }));

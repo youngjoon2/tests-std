@@ -316,6 +316,7 @@ fn the_local_expect_changes_the_fingerprint_and_the_address_the_lock_key() {
         pause_limit: None,
         idle_limit: None,
         allow_unguarded: Vec::new(),
+        command_sets: Vec::new(),
         identify: Vec::new(),
         rails: Vec::new(),
         limits: Vec::new(),

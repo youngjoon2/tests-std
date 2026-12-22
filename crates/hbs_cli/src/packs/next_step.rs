@@ -6,32 +6,17 @@
 //! was given, `hbs_files::project_pack_place`) as the text of their paths, and the interpreters
 //! the manifest declares. A project that is not known is named by its form,
 //! `<project folder>\.hbstudio\packs\<id>`.
-use hbs_bench::{CommandEntry, DriverBody, PackManifest, RunSpec};
+use hbs_bench::{PackManifest, RunSpec};
 use hbs_schema::language::LocalizedText;
 pub(super) use hbs_schema::next_step::Verb;
 use hbs_schema::next_step::{self as words, Pack};
 use std::path::{Path, PathBuf};
 
-/// The interpreters the pack's run declarations name (drivers, then code commands), each once.
+/// The interpreters the pack's run declarations name (drivers, code commands, then its
+/// command set), each once.
 pub(super) fn interpreters(manifest: &PackManifest) -> Vec<String> {
-    let runs = manifest
-        .drivers
-        .iter()
-        .filter_map(|driver| match &driver.body {
-            DriverBody::Run(run) => Some(run),
-            _ => None,
-        })
-        .chain(
-            manifest
-                .commands
-                .iter()
-                .filter_map(|command| match command {
-                    CommandEntry::Code(command) => Some(&command.run),
-                    _ => None,
-                }),
-        );
     let mut names: Vec<String> = Vec::new();
-    for run in runs {
+    for run in manifest.runs() {
         if let RunSpec::Interpreter { interpreter, .. } = run
             && !names.iter().any(|name| name == interpreter.as_str())
         {

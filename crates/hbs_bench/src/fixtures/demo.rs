@@ -101,6 +101,7 @@ pub fn manifest_demo() -> PackManifest {
             file: written("commands/fan.hbt", 208, 226),
         }],
         command_vectors: None,
+        command_set: None,
     }
 }
 

@@ -46,6 +46,37 @@ pub struct PackManifest {
     /// `hbs pack test` runs against the pack's code commands, as written. `None` when not
     /// declared.
     pub command_vectors: Option<Spanned<String>>,
+    /// `[command_set]` (ADR 0076): the pack is a command set, whose id is the pack's and whose
+    /// major is the version's. `None` when not declared.
+    pub command_set: Option<CommandSetDecl>,
+}
+
+impl PackManifest {
+    /// Every declaration of the pack that starts a process: the drivers', the code commands',
+    /// the command set's, in this order.
+    pub fn runs(&self) -> impl Iterator<Item = &RunSpec> {
+        self.drivers
+            .iter()
+            .filter_map(|driver| match &driver.body {
+                DriverBody::Run(run) => Some(run),
+                DriverBody::Descriptor(_) => None,
+            })
+            .chain(self.commands.iter().filter_map(|command| match command {
+                CommandEntry::Code(code) => Some(&code.run),
+                CommandEntry::Group { .. } => None,
+            }))
+            .chain(self.command_set.iter().map(|set| &set.run))
+    }
+}
+
+/// `[command_set]` (ADR 0076): the Python file whose public functions are the commands of a
+/// test. The names, parameters and help of the commands stand in that file only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandSetDecl {
+    /// `file`: a listed `.py` file.
+    pub file: Spanned<String>,
+    /// `interpreter` with the file: what a person permitting the pack reads.
+    pub run: RunSpec,
 }
 
 /// One `[[driver]]`.
@@ -172,6 +203,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
     let mut types = Some(Vec::new());
     let mut commands = Some(Vec::new());
     let mut command_vectors = Some(None);
+    let mut set = Some(None);
     let mut vectors_key = None;
     for entry in &root.entries {
         let key = entry.key.as_str();
@@ -191,6 +223,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
                 vectors_key = Some(entry.key_range);
                 command_vectors = declared_path(found, declared, value, key).map(Some);
             }
+            "command_set" => set = command_set(found, declared, value, key).map(Some),
             "unit" => found.add(BenchKind::UnitInManifest, entry.key_range, key),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, key),
         }
@@ -214,20 +247,25 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
     }
     let manifest = match (id, version, host_api, license, files) {
         (Some(id), Some(version), Some(host_api), Some(license), Some(files)) => {
-            match (drivers, types, commands, command_vectors) {
-                (Some(drivers), Some(types), Some(commands), Some(command_vectors)) => {
-                    Some(PackManifest {
-                        id,
-                        version,
-                        host_api,
-                        license,
-                        files,
-                        drivers,
-                        types,
-                        commands,
-                        command_vectors,
-                    })
-                }
+            match (drivers, types, commands, command_vectors, set) {
+                (
+                    Some(drivers),
+                    Some(types),
+                    Some(commands),
+                    Some(command_vectors),
+                    Some(command_set),
+                ) => Some(PackManifest {
+                    id,
+                    version,
+                    host_api,
+                    license,
+                    files,
+                    drivers,
+                    types,
+                    commands,
+                    command_vectors,
+                    command_set,
+                }),
                 _ => None,
             }
         }
@@ -558,6 +596,43 @@ fn run_spec(
         }),
         _ => None,
     }
+}
+
+/// `[command_set]`: `interpreter` (the word `python`) and `file` (a listed `.py` file).
+fn command_set(
+    found: &mut Findings,
+    declared: &mut Declared,
+    value: &TreeValue,
+    place: &str,
+) -> Option<CommandSetDecl> {
+    let table = read::table(found, value, place)?;
+    let mut interpreter = None;
+    let mut file = None;
+    for entry in &table.entries {
+        let at = place_of(place, &entry.key);
+        match entry.key.as_str() {
+            "interpreter" => interpreter = read::name(found, &entry.value, &at),
+            "file" => {
+                file = declared_path(found, declared, &entry.value, &at).filter(|path| {
+                    let python = path.value.ends_with(".py");
+                    if !python {
+                        found.add(BenchKind::PathForm, path.range, &at);
+                    }
+                    python
+                });
+            }
+            _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
+        }
+    }
+    read::require(found, table, place, &["interpreter", "file"]);
+    let file = file?;
+    Some(CommandSetDecl {
+        run: RunSpec::Interpreter {
+            interpreter: interpreter?,
+            args: vec![file.value.clone()],
+        },
+        file,
+    })
 }
 
 /// `[[type]]`: the type file.

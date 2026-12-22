@@ -45,6 +45,7 @@ pub fn dut_profile(name: Name, rails: Vec<Rail>, roles: Vec<Role>) -> DutProfile
         pause_limit: None,
         idle_limit: None,
         allow_unguarded: Vec::new(),
+        command_sets: Vec::new(),
         identify: Vec::new(),
         rails,
         limits: Vec::new(),
@@ -85,6 +86,7 @@ pub fn role(name: Name, type_name: TypeName, needs: Vec<Name>) -> Role {
         safe: None,
         flash_regions: Vec::new(),
         target: None,
+        aliases: Vec::new(),
     }
 }
 

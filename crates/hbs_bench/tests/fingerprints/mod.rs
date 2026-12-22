@@ -118,6 +118,7 @@ fn what_the_list_leaves_out_does_not_change_the_text() {
             value: "dut.hbt".to_owned(),
             range: at,
         }),
+        command_sets: Vec::new(),
         identify: Vec::new(),
         name: name("renamed"),
         extends: Some(Spanned {

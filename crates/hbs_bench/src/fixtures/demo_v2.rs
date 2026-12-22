@@ -47,6 +47,7 @@ pub fn manifest_demo_v2() -> PackManifest {
             file: written("commands/fan.hbt", 1),
         }],
         command_vectors: None,
+        command_set: None,
         drivers: vec![DriverDecl {
             test_peer: None,
             id: type_name("demo.fan_ascii"),

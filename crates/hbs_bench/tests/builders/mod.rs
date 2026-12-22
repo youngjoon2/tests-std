@@ -99,6 +99,7 @@ fn a_profile_has_no_model_and_a_role_no_rail() {
             safe: None,
             flash_regions: Vec::new(),
             target: None,
+            aliases: Vec::new(),
         }
     );
     assert_eq!(
@@ -113,6 +114,7 @@ fn a_profile_has_no_model_and_a_role_no_rail() {
             pause_limit: None,
             idle_limit: None,
             allow_unguarded: Vec::new(),
+            command_sets: Vec::new(),
             identify: Vec::new(),
             rails: vec![vbat()],
             limits: Vec::new(),

@@ -47,6 +47,9 @@ pub struct Plan {
     /// The starts of the streams that declare `max_rate` (contract change P3-C1): what the
     /// estimate of `capture-lines-exceeded` reads.
     captures: Vec<Capture>,
+    /// What binds the lines a running test asks for (ADR 0076); `None` for a plan whose lines
+    /// are its test files'.
+    pub(crate) driven: Option<crate::program::live::Driven>,
 }
 
 /// The start of a stream that declares `max_rate`: its handle, the rate, and where its handle
@@ -211,6 +214,7 @@ impl Plan {
             foreign,
             suite,
             captures,
+            driven: None,
         }
     }
 
@@ -310,6 +314,11 @@ impl RunnablePlan {
             images: Vec::new(),
             selected,
         }
+    }
+
+    /// The tests, for the lines a running test asks for; `None` for any other plan.
+    pub(crate) fn live_tests(&mut self) -> Option<&mut Vec<PlanTest>> {
+        self.plan.driven.is_some().then_some(&mut self.plan.tests)
     }
 
     /// The plan.

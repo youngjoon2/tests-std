@@ -259,6 +259,7 @@ fn a_manifest_decodes_every_declaration() {
             }),
         ],
         command_vectors: None,
+        command_set: None,
     };
     assert_eq!(manifest, expected);
 }
