@@ -176,7 +176,9 @@ impl Active {
         };
         for effect in out.get(self.noted..).unwrap_or(&[]) {
             if let crate::Effect::Record(EventBody::Verdict(line)) = effect
-                && self.verdict.is_none_or(|had| rank(&line.verdict) < rank(&had))
+                && self
+                    .verdict
+                    .is_none_or(|had| rank(&line.verdict) < rank(&had))
             {
                 self.verdict = Some(line.verdict);
             }
@@ -281,10 +283,7 @@ impl Run {
                 active.asks += 1;
                 active.verdict = None;
                 active.at = At::Working { ticket };
-                active.reads = matches!(
-                    *ask,
-                    Ask::Line(LiveLine::Read(_) | LiveLine::Receive(..))
-                );
+                active.reads = matches!(*ask, Ask::Line(LiveLine::Read(_) | LiveLine::Receive(..)));
                 match bound {
                     Bound::Node => {
                         if matches!(*ask, Ask::Line(LiveLine::Call(_) | LiveLine::Slot(..))) {
@@ -343,9 +342,12 @@ impl Engine {
             } => (*ticket, *line, ask),
         };
         if active.at != At::Thinking || ticket <= active.seen {
-            return Err(unexpected("a program asks before its last line was answered"));
+            return Err(unexpected(
+                "a program asks before its last line was answered",
+            ));
         }
-        let refused = |why: LocalizedText| Ok(Some((Bound::Due(Due::Refused(step(line), why)), None)));
+        let refused =
+            |why: LocalizedText| Ok(Some((Bound::Due(Due::Refused(step(line), why)), None)));
         if active.asks >= MAX_ASKS {
             return refused(hbs_schema::human_text!(
                 "the test asked for more than {MAX_ASKS} lines",
@@ -387,7 +389,12 @@ impl Engine {
         let plan = self.context.script()?.plan();
         let place_of = LivePlace { line, path };
         let bound = plan
-            .bind_live(&self.context.registry, place_of, asked, place.slot.is_some())
+            .bind_live(
+                &self.context.registry,
+                place_of,
+                asked,
+                place.slot.is_some(),
+            )
             .and_then(|bound| {
                 crate::fit::live(&bound, plan, &self.context.registry, &self.context.fitted)?;
                 Ok(bound)

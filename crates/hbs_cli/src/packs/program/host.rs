@@ -93,7 +93,8 @@ impl Host {
                 return None;
             }
         };
-        done.err().and_then(|why| self.failed("test_process", why, now))
+        done.err()
+            .and_then(|why| self.failed("test_process", why, now))
     }
 
     fn start(&mut self, id: ProgramId, test: usize) -> Result<(), String> {
@@ -111,7 +112,10 @@ impl Host {
         if self.process.is_some() {
             return self.send();
         }
-        let programs = self.programs.as_ref().ok_or("the run has no test process")?;
+        let programs = self
+            .programs
+            .as_ref()
+            .ok_or("the run has no test process")?;
         self.opening = Some(Box::pin(PackProcess::open(
             programs.launcher.program.clone(),
         )));

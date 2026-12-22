@@ -284,7 +284,9 @@ fn run_target(
 ) -> Result<RunOutcome, CliError> {
     let (out, err) = output;
     // Every run an app starts has the person channel; the command line's has none.
-    let controlled = bridge.as_ref().is_some_and(|bridge| bridge.person_channel());
+    let controlled = bridge
+        .as_ref()
+        .is_some_and(|bridge| bridge.person_channel());
     live_fits(request, controlled)?;
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
@@ -576,7 +578,11 @@ fn run_target(
                 }
             }
             // The process of a Python or CSV test is admitted by the same rule (ADR 0076).
-            let programs = match inputs.live.take().map(|live| (live.launcher, live.tests, live.runs)) {
+            let programs = match inputs
+                .live
+                .take()
+                .map(|live| (live.launcher, live.tests, live.runs))
+            {
                 None => None,
                 Some((Ok(launcher), tests, runs)) => Some(crate::packs::program::host::Programs {
                     launcher,

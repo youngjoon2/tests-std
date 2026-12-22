@@ -16,8 +16,8 @@ use hbs_schema::language::LocalizedText;
 use hbs_wire::{
     Known, PROTOCOL,
     command::{Finished, Run},
-    program::{Ended, Outline, Outlined, Run as TestRun},
     device::{self, Body, ErrorData, ErrorKind, ErrorObject, Initialize, Initialized, PeerInfo},
+    program::{Ended, Outline, Outlined, Run as TestRun},
 };
 use std::{
     ffi::OsString,

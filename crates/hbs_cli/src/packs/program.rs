@@ -185,9 +185,8 @@ fn read_set(
     };
     let (run, file) = (declared.run.clone(), declared.file.value.clone());
     let bytes = &files.member_paired(&file)?.bytes;
-    let source = std::str::from_utf8(bytes).map_err(|_| {
-        human_text!("{file} is not UTF-8", "{file}은 UTF-8이 아님")
-    })?;
+    let source = std::str::from_utf8(bytes)
+        .map_err(|_| human_text!("{file} is not UTF-8", "UTF-8이 아닌 파일: {file}"))?;
     let commands = read_commands(without_mark(source)).map_err(|(line, why)| {
         human_text!(
             |lang| "{file} line {line}: {}",
@@ -229,9 +228,8 @@ impl Sets {
             let permitted = || {
                 let entry = launch_trust(&member.files, &packs[member.at], root)?;
                 let (program, interpreter) = launch(&member.files, entry.as_ref(), &member.run)?;
-                let interpreter = interpreter.ok_or_else(|| {
-                    human_text!("it names no interpreter", "인터프리터가 없음")
-                })?;
+                let interpreter = interpreter
+                    .ok_or_else(|| human_text!("it names no interpreter", "인터프리터가 없음"))?;
                 Ok((program, interpreter))
             };
             let (program, interpreter) = permitted().map_err(|why: LocalizedText| {
@@ -253,7 +251,10 @@ impl Sets {
             }
         }
         let (mut program, interpreter) = chosen.ok_or_else(|| {
-            human_text!("the profile names no command set", "프로필에 명령어셋이 없음")
+            human_text!(
+                "the profile names no command set",
+                "프로필에 명령어셋이 없음"
+            )
         })?;
         // `-I`: neither the folder it starts in, nor the user's packages, nor any environment
         // variable gives it a module.
@@ -360,8 +361,8 @@ pub(crate) fn read(
                 line: test.line,
                 original: String::new(),
                 why: human_text!(
-                    "the test {} is longer than the {} bytes a test may have",
-                    "테스트 {}이 테스트의 상한 {}바이트보다 김",
+                    "the test {} is over the limit of a test, bytes: {}",
+                    "테스트 {}: 테스트의 상한 {}바이트를 넘음",
                     test.title,
                     hbs_rpc::MAX_LINE_BYTES - LINE_REST
                 ),

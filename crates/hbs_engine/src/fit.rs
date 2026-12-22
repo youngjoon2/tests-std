@@ -37,6 +37,7 @@
 use hbs_bench::DutProfile;
 use hbs_catalog::extract::{NumberPattern, PATTERN, UNIT, number_source};
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup, safe_verb_faults};
+use hbs_plan::program::live::LiveBound;
 use hbs_plan::session::{HandleField, HandleRead, PlanSessionStart};
 use hbs_plan::step_slot::{SlotEntry, StepSlot};
 use hbs_plan::{
@@ -44,7 +45,6 @@ use hbs_plan::{
     PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
     identity_check, needs_identity,
 };
-use hbs_plan::program::live::LiveBound;
 use hbs_schema::language::LocalizedText;
 use hbs_schema::{Name, UnitTable, Value, human_text};
 use hbs_script::{Condition, Operand};

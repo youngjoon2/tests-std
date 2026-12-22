@@ -1753,7 +1753,11 @@ pub(crate) fn step(
     // (ADR 0067: `lines_done`).
     if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx) {
         // A live test's lines are done when its program ends the slot.
-        if !run.program.as_ref().is_some_and(crate::program::Active::open) {
+        if !run
+            .program
+            .as_ref()
+            .is_some_and(crate::program::Active::open)
+        {
             slots::note_lines_done(cx, section, run.now)?;
         }
         // An error of a slot's line stops the part at once (J192 judgment 7).

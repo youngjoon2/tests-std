@@ -27,9 +27,7 @@ impl Method {
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|method| method.as_str() == text)
+        Self::ALL.into_iter().find(|method| method.as_str() == text)
     }
 
     pub fn direction(self) -> Direction {
@@ -135,9 +133,15 @@ pub struct Row {
 pub enum Ended {
     Returned,
     /// An `assert` of the test's code failed.
-    Asserted { line: u32, text: String },
+    Asserted {
+        line: u32,
+        text: String,
+    },
     /// The code raised: the text is the traceback.
-    Raised { line: u32, text: String },
+    Raised {
+        line: u32,
+        text: String,
+    },
 }
 
 /// `test.ask`: what the test asks for from the line `line` of its file.

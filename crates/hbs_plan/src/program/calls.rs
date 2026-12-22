@@ -40,7 +40,7 @@ impl CommandTable {
                 if let Some(first) = owners.insert(&command.name, set) {
                     clashes.push(human_text!(
                         "the command sets {first} and {set} both define {}",
-                        "명령어셋 {first}과 {set}이 모두 {}를 정의함",
+                        "명령어셋 {first}, {set}에 같은 명령이 있음: {}",
                         command.name
                     ));
                 }
@@ -237,7 +237,7 @@ fn arguments(
 fn no_such(command: &Command, name: &str) -> LocalizedText {
     human_text!(
         "{} has no argument {name}",
-        "{}에 인자 {name}이 없음",
+        "{}에 없는 인자: {name}",
         command.name
     )
 }
@@ -245,7 +245,7 @@ fn no_such(command: &Command, name: &str) -> LocalizedText {
 fn not_of(param: &Param, text: &str) -> LocalizedText {
     human_text!(
         "the argument {}={text} is no {}",
-        "인자 {}={text}는 {}가 아님",
+        "인자 {}={text}: {} 값이 아님",
         param.name,
         param.kind.as_str()
     )
@@ -260,7 +260,7 @@ fn missing(command: &Command, given: impl Fn(&str) -> bool) -> Result<(), Locali
         None => Ok(()),
         Some(param) => Err(human_text!(
             "{} needs the argument {}",
-            "{}에 인자 {}가 필요함",
+            "{}에 빠진 인자: {}",
             command.name,
             param.name
         )),
@@ -359,7 +359,7 @@ pub fn check_outline(source: &str, outline: &Outline, table: &CommandTable) -> V
             *line,
             human_text!(
                 "{name} is neither defined nor imported in the file (from hbstudio.commands import *)",
-                "{name}을 파일에서 정의하거나 가져오지 않음(from hbstudio.commands import *)"
+                "파일에서 정의하거나 가져오지 않은 이름: {name}(from hbstudio.commands import *)"
             ),
         );
     }
@@ -379,8 +379,8 @@ pub fn check_outline(source: &str, outline: &Outline, table: &CommandTable) -> V
 fn check_call(command: &Command, call: &OutlineCall) -> Result<(), LocalizedText> {
     if call.positional > command.params.len() {
         return Err(human_text!(
-            "{} takes {} arguments and {} are given by position",
-            "{}의 인자는 {}개인데 자리로 {}개를 줌",
+            "too many arguments by position for {}: at most {}, not {}",
+            "{}의 인자 {}개보다 많이 자리로 줌: {}개",
             command.name,
             command.params.len(),
             call.positional
@@ -392,8 +392,8 @@ fn check_call(command: &Command, call: &OutlineCall) -> Result<(), LocalizedText
             None => return Err(no_such(command, name)),
             Some(place) if place < call.positional => {
                 return Err(human_text!(
-                    "{} gets the argument {name} twice",
-                    "{}에 인자 {name}을 두 번 줌",
+                    "an argument of {} is given twice: {name}",
+                    "{}에 두 번 준 인자: {name}",
                     command.name
                 ));
             }
@@ -468,7 +468,10 @@ def ExpectCanRx(network: str, id: int, data: str | None = None): ...
             .collect();
         assert_eq!(windows, [[Some(10), Some(30)], [None, Some(5)]]);
         let judged = &tests[0].slots[0].calls[1];
-        assert_eq!((judged.arguments.len(), judged.arguments[1].text.as_str()), (2, "256"));
+        assert_eq!(
+            (judged.arguments.len(), judged.arguments[1].text.as_str()),
+            (2, "256")
+        );
     }
 
     /// A row that does not resolve is refused with its line and its own text.
@@ -504,7 +507,10 @@ def ExpectCanRx(network: str, id: int, data: str | None = None): ...
             ..Outline::default()
         };
         let check = |outline| check_outline("text", &outline, &table());
-        assert_eq!(check(call(&["network", "id", "data"], &[("id", "int")])), []);
+        assert_eq!(
+            check(call(&["network", "id", "data"], &[("id", "int")])),
+            []
+        );
         assert_eq!(check(call(&["network", "id"], &[])).len(), 1);
         assert_eq!(check(call(&["network", "id", "data", "x"], &[])).len(), 1);
         let wrong = check(call(&["network", "id", "data"], &[("id", "str")]));

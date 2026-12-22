@@ -115,7 +115,7 @@ pub fn read_commands(source: &str) -> Result<Vec<Command>, (usize, LocalizedText
         } else if let Some(other) = written.iter().find(|decorator| !is_expectation(decorator)) {
             Err(human_text!(
                 "the decorator @{other} may change the signature",
-                "데코레이터 @{other}가 서명을 바꿀 수 있음"
+                "서명을 바꿀 수 있는 데코레이터: @{other}"
             ))
         } else {
             params(rest)
@@ -182,7 +182,7 @@ fn params(rest: &str) -> Result<Vec<Param>, LocalizedText> {
         let Some(kind) = ParamKind::parse(word) else {
             return Err(human_text!(
                 "the type {annotation} of the parameter {name} is none of int, float, str, bool",
-                "매개변수 {name}의 타입 {annotation}은 int, float, str, bool이 아님"
+                "매개변수 {name}의 타입은 int, float, str, bool 가운데 하나여야 함: {annotation}"
             ));
         };
         params.push(Param {

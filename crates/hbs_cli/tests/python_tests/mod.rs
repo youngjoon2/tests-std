@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hbs_catalog::PackPlace;
-use hbs_cli::{CheckRequest, HostLimits, Install, InputRef};
+use hbs_cli::{CheckRequest, HostLimits, InputRef, Install};
 use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustRecord};
 use hbs_record::{EventBody, ExitCode};
 use hbs_schema::Verdict;
@@ -61,7 +61,9 @@ fn script(digest: &str, tests: &[&[String]]) -> String {
                 run.clone()
             };
             let body = line.replace("@RUN@", &run);
-            lines.push_str(&format!("< {{\"jsonrpc\":\"2.0\",\"id\":\"{id}\",{body}}}\n"));
+            lines.push_str(&format!(
+                "< {{\"jsonrpc\":\"2.0\",\"id\":\"{id}\",{body}}}\n"
+            ));
         }
     }
     lines.push_str("! hold\n");
@@ -190,7 +192,10 @@ fn a_csv_test_is_judged_by_the_engine_and_a_call_over_the_limit_is_refused() {
     let first = [
         ask(2, POWER[0]),
         ask(2, POWER[1]),
-        ask(3, r#""want":"slot","title":"slot 10 ms","length_ns":10000000"#),
+        ask(
+            3,
+            r#""want":"slot","title":"slot 10 ms","length_ns":10000000"#,
+        ),
         ask(3, r#""want":"call","title":"SendCanMsgOnce""#),
         ask(
             3,
@@ -240,8 +245,7 @@ fn a_csv_test_is_judged_by_the_engine_and_a_call_over_the_limit_is_refused() {
             ("main.set".to_owned(), "refused", false),
         ]
     );
-    let received =
-        fs::read_to_string(hbs_testkit::peer::journal_path(&case.interpreter)).unwrap();
+    let received = fs::read_to_string(hbs_testkit::peer::journal_path(&case.interpreter)).unwrap();
     let row = r#"{"line":3,"command":"SendCanMsgOnce","args":{"network":{"text":"BUS_A"},"id":{"int":"256"},"data":{"text":"0102"}},"time_ms":10}"#;
     assert!(received.contains(row), "{received}");
 }
@@ -260,11 +264,7 @@ fn a_test_that_raises_or_dies_is_an_error_and_what_it_held_is_released() {
         ask(2, POWER[1]),
         ends(r#"{"end":"raised","line":2,"text":"KeyError: 'missing'"}"#),
     ];
-    let dies = [
-        ask(3, POWER[0]),
-        ask(3, POWER[1]),
-        "! exit 3".to_owned(),
-    ];
+    let dies = [ask(3, POWER[0]), ask(3, POWER[1]), "! exit 3".to_owned()];
     let text = format!("{HEAD}1,1,PsuOn,,,\n2,1,PsuOn,,,\n");
     let case = Case::new("a.csv", &text, Some(&[&raises, &dies]));
     let (code, out, err, lines) = case.run("a.csv");
@@ -280,9 +280,7 @@ fn a_test_that_raises_or_dies_is_an_error_and_what_it_held_is_released() {
     assert!(out.contains("KeyError: 'missing'"), "{out}");
     let released = actions(&lines)
         .into_iter()
-        .filter(|(verb, outcome, engine)| {
-            verb == "main.off" && *outcome == "done" && *engine
-        })
+        .filter(|(verb, outcome, engine)| verb == "main.off" && *outcome == "done" && *engine)
         .count();
     assert_eq!(released, 2, "{lines:#?}");
     assert!(matches!(lines.last(), Some(EventBody::Tail)));
@@ -295,16 +293,8 @@ fn a_test_that_never_answers_is_ended_and_what_it_held_is_released() {
     if supervised("python_tests::a_test_that_never_answers_is_ended_and_what_it_held_is_released") {
         return;
     }
-    let loops = [
-        ask(2, POWER[0]),
-        ask(2, POWER[1]),
-        "! hold".to_owned(),
-    ];
-    let case = Case::new(
-        "a.csv",
-        &format!("{HEAD}1,1,PsuOn,,,\n"),
-        Some(&[&loops]),
-    );
+    let loops = [ask(2, POWER[0]), ask(2, POWER[1]), "! hold".to_owned()];
+    let case = Case::new("a.csv", &format!("{HEAD}1,1,PsuOn,,,\n"), Some(&[&loops]));
     let (code, out, err, lines) = case.run("a.csv");
     assert_eq!(code, ExitCode::Errored, "{err}");
     assert!(out.contains("test_not_answering"), "{out}");
@@ -324,7 +314,8 @@ fn a_row_that_does_not_resolve_is_shown_and_nothing_runs() {
     if supervised("python_tests::a_row_that_does_not_resolve_is_shown_and_nothing_runs") {
         return;
     }
-    let text = format!("{HEAD}1,1,ClearDtc,,,x\n1,2,SendCanMsgOnce,network=BUS_A;id=zz;data=01,,\n");
+    let text =
+        format!("{HEAD}1,1,ClearDtc,,,x\n1,2,SendCanMsgOnce,network=BUS_A;id=zz;data=01,,\n");
     let case = Case::new("a.csv", &text, None);
     let request = CheckRequest {
         tests: vec![case.file("tests/a.csv")],
@@ -337,7 +328,10 @@ fn a_row_that_does_not_resolve_is_shown_and_nothing_runs() {
     let checked = String::from_utf8(err).unwrap();
     assert_eq!(code, hbs_cli::CheckCode::Findings, "{checked}");
     for (line, original) in [(2, "1,1,ClearDtc,,,x"), (3, "network=BUS_A;id=zz;data=01")] {
-        assert!(checked.contains(&format!("a.csv:{line}:1 unresolved")), "{checked}");
+        assert!(
+            checked.contains(&format!("a.csv:{line}:1 unresolved")),
+            "{checked}"
+        );
         assert!(checked.contains(original), "{checked}");
     }
     let (code, _, err, lines) = case.run("a.csv");
@@ -345,16 +339,26 @@ fn a_row_that_does_not_resolve_is_shown_and_nothing_runs() {
     assert!(actions(&lines).is_empty());
     assert!(!hbs_testkit::peer::journal_path(&case.interpreter).exists());
     for name in ["tests/a.csv", "tests/gateway.py"] {
-        let args = ["run", name, "--dut", "duts/gateway.dut.toml", "--bench", "none.bench.toml"]
-            .into_iter()
-            .chain(["--arm", "EXAMPLE0001", "--out", "bench"])
-            .map(Into::into)
-            .collect::<Vec<_>>();
+        let args = [
+            "run",
+            name,
+            "--dut",
+            "duts/gateway.dut.toml",
+            "--bench",
+            "none.bench.toml",
+        ]
+        .into_iter()
+        .chain(["--arm", "EXAMPLE0001", "--out", "bench"])
+        .map(Into::into)
+        .collect::<Vec<_>>();
         let hbs = case.folder.join("install").join("hbs.exe");
         let ran = support::run_hbs(&hbs, &args, Path::new(&case.project));
         let said = String::from_utf8(ran.stderr).unwrap();
         assert_eq!(ran.exit_code, Some(2), "{said}");
-        assert!(said.contains("파이썬·CSV 테스트의 벤치 실행은 아직 없음"), "{said}");
+        assert!(
+            said.contains("파이썬·CSV 테스트의 벤치 실행은 아직 없음"),
+            "{said}"
+        );
         assert!(!case.project.join("bench").exists());
     }
 }

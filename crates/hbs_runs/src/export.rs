@@ -209,9 +209,8 @@ impl RunResults {
                             });
                         }
                     };
-                    let ids =
-                        hbs_record::input_test_ids(self.header(), digest, &document)
-                            .map_err(ExportFailure::Bytes)?;
+                    let ids = hbs_record::input_test_ids(self.header(), digest, &document)
+                        .map_err(ExportFailure::Bytes)?;
                     entry.insert(ids)
                 }
             };

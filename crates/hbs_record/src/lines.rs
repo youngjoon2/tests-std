@@ -11,7 +11,9 @@ use hbs_schema::{Digest, Name, ScopeSeg, StepRef, Value};
 use hbs_script::{Condition, ConditionTest, NodeKind, Reference, ValueExpr, parse};
 use hbs_text::{LineId, TextDocument};
 
-use crate::export::{checked, csv_row, file_names, input_test_ids, line_text, live_ending, value_text};
+use crate::export::{
+    checked, csv_row, file_names, input_test_ids, line_text, live_ending, value_text,
+};
 use crate::{
     Event, EventBody, ExportError, ExportSource, Header, LetEvent, LineValue, RunResult, ScopeKind,
     VerdictEvent,

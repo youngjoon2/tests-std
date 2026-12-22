@@ -441,7 +441,11 @@ fn aliases(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<S
         let text = read::spanned_text(found, item, &at).filter(|text| {
             let kind = if text.value.trim().is_empty() {
                 BenchKind::NameInvalid
-            } else if read.iter().flatten().any(|earlier| earlier.value == text.value) {
+            } else if read
+                .iter()
+                .flatten()
+                .any(|earlier| earlier.value == text.value)
+            {
                 BenchKind::MemberDuplicate
             } else {
                 return true;

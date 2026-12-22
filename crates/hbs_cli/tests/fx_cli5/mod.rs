@@ -173,7 +173,9 @@ fn sources(base: &Path, folder: &Path, out: &mut Vec<(String, String)>) {
 /// Acceptance 3 (FR judgment 96 on the FX-SIMCMD request 2): one host starts the program of a
 /// code command for every run, a bench's and a simulation's (`src/packs/command/host.rs`); the
 /// other file of this crate that opens a pack's process is the pack test (`hbs pack test`, its
-/// conformance vectors in memory, no run). The tests that run code commands on each target go
+/// conformance vectors in memory, no run) and the two that run a Python or CSV test
+/// (`packs/program.rs` reads its syntax, `packs/program/host.rs` runs it; ADR 0076), which call
+/// no code command. The tests that run code commands on each target go
 /// through it (`bench_run::commands`, `fx_simcmd`). Catches a second host, the bench's
 /// `bench/drive/commands.rs` or the simulation's `sim_commands.rs` of before, each with its own
 /// program lookup, connection reuse, callback answers and evidence bound.
@@ -188,5 +190,13 @@ fn one_host_starts_the_code_commands_of_every_run() {
         .filter(|(_, text)| text.contains("PackProcess::open("))
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(opening, ["packs/command/host.rs", "packs/command_test.rs"]);
+    assert_eq!(
+        opening,
+        [
+            "packs/command/host.rs",
+            "packs/command_test.rs",
+            "packs/program/host.rs",
+            "packs/program.rs",
+        ]
+    );
 }

@@ -13,7 +13,9 @@ use hbs_wire::{
 fn bytes(text: &str) -> Option<Vec<u8>> {
     let digits = text.as_bytes();
     let digit = |at: u8| char::from(at).to_digit(16);
-    digits.len().is_multiple_of(2)
+    digits
+        .len()
+        .is_multiple_of(2)
         .then(|| {
             digits
                 .chunks(2)

@@ -8,10 +8,7 @@ bodies!(Outline, Outlined, Run, Ended, Ask, Answered);
 
 const NOT_KNOWN: WireError = WireError::WrongType { field: "want" };
 
-fn args(
-    fields: &mut Fields<'_, '_>,
-    key: &'static str,
-) -> Result<Vec<(String, Given)>, WireError> {
+fn args(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Vec<(String, Given)>, WireError> {
     command::read_named(fields, key)
 }
 

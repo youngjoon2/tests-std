@@ -14,12 +14,12 @@ use hbs_schema::{
 };
 use hbs_text::TextDocument;
 
-use crate::node::{
-    Invoke, Observation, ObserveMode, ObservedReading, ObservedSource, Observer, PlanLet,
-    PlanNode, PlanNodeKind, PlanSlot, PlanStep, PlanTestExpr, PlanValue, PlanWindow, SlotId,
-    SlotKind, WindowAnchor, WindowEntry,
-};
 use super::calls::Finding;
+use crate::node::{
+    Invoke, Observation, ObserveMode, ObservedReading, ObservedSource, Observer, PlanLet, PlanNode,
+    PlanNodeKind, PlanSlot, PlanStep, PlanTestExpr, PlanValue, PlanWindow, SlotId, SlotKind,
+    WindowAnchor, WindowEntry,
+};
 use crate::plan::{FileScope, Plan, PlanParts, PlanTest, RunnablePlan, SourceMap};
 use crate::step_slot::{EndRead, PlannedAnchor, SlotEntry, StepSlot};
 use crate::{CompareOp, OnFail};
@@ -138,7 +138,7 @@ pub fn live_plan(
         roles.push(crate::bench_role(role, registry).ok_or_else(|| {
             human_text!(
                 "the role {} does not bind to its type {}",
-                "역할 {}이 타입 {}에 묶이지 않음",
+                "역할 {}: 타입 {}에 묶이지 않음",
                 role.name.as_str(),
                 role.type_name.as_str()
             )
@@ -338,7 +338,7 @@ impl Plan {
                 if reading.class == ReadingClass::Event {
                     return Err(human_text!(
                         "{} is an event: receive waits for one",
-                        "{}은 사건임: receive로 기다림",
+                        "사건은 receive로 기다림: {}",
                         read.reading
                     ));
                 }
@@ -379,22 +379,20 @@ impl Plan {
                             "슬롯 안의 기대는 슬롯의 창을 쓰고 자기 시간이 없음"
                         ));
                     }
-                    return Ok(LiveBound::Entry(
-                        if level && *mode == ObserveMode::Expect {
-                            SlotEntry::EndRead(EndRead {
-                                step: step.clone(),
-                                source,
-                                observation,
-                            })
-                        } else if level {
-                            return Err(human_text!(
-                                "a level in a slot is read once at its end: only expect judges it",
-                                "슬롯 안의 수준 읽기는 끝에서 한 번 읽음: expect만 판정함"
-                            ));
-                        } else {
-                            SlotEntry::Observer(observer(*mode, observation))
-                        },
-                    ));
+                    return Ok(LiveBound::Entry(if level && *mode == ObserveMode::Expect {
+                        SlotEntry::EndRead(EndRead {
+                            step: step.clone(),
+                            source,
+                            observation,
+                        })
+                    } else if level {
+                        return Err(human_text!(
+                            "a level in a slot is read once at its end: only expect judges it",
+                            "슬롯 안의 수준 읽기는 끝에서 한 번 읽음: expect만 판정함"
+                        ));
+                    } else {
+                        SlotEntry::Observer(observer(*mode, observation))
+                    }));
                 }
                 match within {
                     Some(within) => {
@@ -501,7 +499,7 @@ impl<'a> Binder<'a> {
         let Some(role) = role else {
             return Err(human_text!(
                 "the profile has no role {text}",
-                "프로필에 역할 {text}이 없음"
+                "프로필에 없는 역할: {text}"
             ));
         };
         match self.registry.type_by_id(&role.type_id) {
@@ -534,7 +532,7 @@ impl<'a> Binder<'a> {
         }
         Err(human_text!(
             "{member} is of the group {}, which the role {} does not need",
-            "{member}은 그룹 {}의 것인데 역할 {}의 needs에 없음",
+            "{member}: 그룹 {}의 것인데 역할 {}의 needs에 없음",
             group.as_str(),
             role.as_str()
         ))
@@ -552,7 +550,7 @@ impl<'a> Binder<'a> {
             .ok_or_else(|| {
                 human_text!(
                     "{} has no action {verb}",
-                    "{}에 동작 {verb}이 없음",
+                    "{}에 없는 동작: {verb}",
                     kind.id.name.as_str()
                 )
             })?;
@@ -578,7 +576,7 @@ impl<'a> Binder<'a> {
             .ok_or_else(|| {
                 human_text!(
                     "{} has no reading {}",
-                    "{}에 읽기 {}이 없음",
+                    "{}에 없는 읽기: {}",
                     kind.id.name.as_str(),
                     read.reading
                 )
@@ -587,7 +585,7 @@ impl<'a> Binder<'a> {
         if declared.derived.is_some() || kind.resources.is_sensitive(&declared.name) {
             return Err(human_text!(
                 "the reading {} cannot be used in a Python or CSV test yet",
-                "읽기 {}은 아직 파이썬과 CSV 테스트에서 쓸 수 없음",
+                "아직 파이썬과 CSV 테스트에서 쓸 수 없는 읽기: {}",
                 read.reading
             ));
         }
@@ -640,7 +638,7 @@ impl<'a> Binder<'a> {
             let Some(param) = params.iter().find(|param| param.name.as_str() == name) else {
                 return Err(human_text!(
                     "{owner} has no argument {name}",
-                    "{owner}에 인자 {name}이 없음"
+                    "{owner}에 없는 인자: {name}"
                 ));
             };
             let value = self.value(name, value, &param.value_type)?;
@@ -649,7 +647,7 @@ impl<'a> Binder<'a> {
             {
                 return Err(human_text!(
                     "the argument {name} of {owner} is outside its declared range",
-                    "{owner}의 인자 {name}이 선언된 범위 밖임"
+                    "{owner}의 인자가 선언된 범위 밖임: {name}"
                 ));
             }
             args.push((param.name.clone(), PlanValue::Literal(value)));
@@ -665,7 +663,7 @@ impl<'a> Binder<'a> {
                 None if param.required => {
                     return Err(human_text!(
                         "{owner} needs the argument {}",
-                        "{owner}에 인자 {}가 필요함",
+                        "{owner}에 빠진 인자: {}",
                         param.name.as_str()
                     ));
                 }
@@ -691,15 +689,15 @@ impl<'a> Binder<'a> {
                     .map(Value::Quantity)
                     .ok_or_else(|| {
                         human_text!(
-                            "{place} takes a {} with its unit, not \"{text}\"",
-                            "{place}에는 단위를 붙인 {} 값이 필요한데 \"{text}\"를 줌",
+                            "{place} needs a {} with its unit, not \"{text}\"",
+                            "{place}에는 단위를 붙인 {} 값이 필요함: \"{text}\"",
                             declared.declaration(units)
                         )
                     });
             }
             (ValueType::Quantity(_), LiveValue::Int(_) | LiveValue::Number(_)) => {
                 return Err(human_text!(
-                    "{place} takes a {} written with its unit, as \"12 V\"",
+                    "{place} needs a {} written with its unit, as \"12 V\"",
                     "{place}에는 단위를 붙인 {} 값이 필요함(\"12 V\"처럼 씀)",
                     declared.declaration(units)
                 ));
@@ -722,8 +720,8 @@ impl<'a> Binder<'a> {
         };
         value.ok_or_else(|| {
             human_text!(
-                "{place} takes {}, not {}",
-                "{place}의 타입은 {}인데 {}를 줌",
+                "{place} needs {}, not {}",
+                "{place}의 타입 {}에 맞지 않는 값: {}",
                 declared.declaration(units),
                 shown(given)
             )
@@ -756,7 +754,7 @@ impl<'a> Binder<'a> {
                 ReadingClass::Event => Ok(PlanTestExpr::Occurs),
                 ReadingClass::Level => refused(human_text!(
                     "{place} is a level: the expectation needs a condition",
-                    "{place}은 수준 읽기임: 기대에 조건이 필요함"
+                    "수준 읽기의 기대에는 조건이 필요함: {place}"
                 )),
             };
         }
@@ -776,7 +774,7 @@ impl<'a> Binder<'a> {
             LiveCondition::Equals(_) | LiveCondition::Differs(_) if quantity => {
                 refused(human_text!(
                     "{place} is measured: compare it with a tolerance or a range",
-                    "{place}은 물리량임: 허용 오차나 범위로 견줌"
+                    "물리량은 허용 오차나 범위로 견줌: {place}"
                 ))
             }
             LiveCondition::AtLeast(_) | LiveCondition::AtMost(_) | LiveCondition::Between(..)
