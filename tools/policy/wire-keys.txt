@@ -415,3 +415,22 @@ store
 names
 redacted
 media
+
+# Package PY1 (ADR 0076; hbs_wire.md, the PY1 section): the members of test.outline, test.run and
+# test.ask. "open" stays out: other crates write it as a key of their own.
+want
+length_ns
+within_ns
+length_ms
+time_ms
+unbound
+positional
+literals
+imports
+calls
+named
+sets
+slots
+label
+end
+test
