@@ -25,6 +25,7 @@
 - [단계와 다이어그램](#단계와-다이어그램)
 - [설정 항목 보기](#설정-항목-보기)
 - [명령을 치지 않고 쓰기](#명령을-치지-않고-쓰기)
+- [파이썬과 CSV로 테스트 쓰기](#파이썬과-csv로-테스트-쓰기)
 - [CSV 형식으로 보기와 변환](#csv-형식으로-보기와-변환)
 - [명령 패널](#명령-패널)
 - [문제 패널](#문제-패널)
@@ -1247,6 +1248,123 @@ test Example
 - <kbd>Tab</kbd> 차례는 목록이나 글 칸 → **[적용]** 또는 **[다음]** → **[이전]** → **[취소]**이고, 끝에서 처음으로 돕니다. <kbd>Shift+Tab</kbd>은 거꾸로 돕니다. 그 화면에 있는 단추만 돌고, 포커스가 대화 상자 밖으로 나가지 않습니다. **[이전]**에는 따로 키가 없으니 <kbd>Tab</kbd>으로 가서 누르세요.
 - 한글을 조합하는 중인 칸에서 <kbd>Tab</kbd>은 포커스를 옮기지 않고 조합만 확정합니다.
 - 닫으면(적용, 취소, <kbd>Escape</kbd>) 포커스가 열기 전의 편집기로 돌아갑니다.
+
+## 파이썬과 CSV로 테스트 쓰기
+
+테스트를 파이썬 파일이나 CSV 파일로 쓰고, 명령줄에서 검사하고 시뮬레이션으로 돌리는 법입니다. 두 형식은 같은 **명령어셋**을 부릅니다. 명령어셋은 파이썬 함수를 담은 팩이고, 함수 하나가 명령 하나입니다.
+
+지금은 명령줄에서만 됩니다. 앱 화면에서 돌리기와 벤치 실행(`--bench`)은 아직 없습니다. 벤치를 대면 이유를 보이고 종료 코드 2로 끝납니다.
+
+### 예제 돌려 보기
+
+예제 프로젝트는 `templates\python_tests`입니다. 다른 곳에 복사한 뒤 그 폴더에서 돌립니다. 명령어셋은 이 PC의 파이썬으로 도는 코드이므로 먼저 내용을 보고 허용합니다. `--interpreter`에는 `python.exe`의 절대 경로를 적습니다(3.12에서 확인했습니다).
+
+```text
+hbs pack enable .hbstudio\packs\example.gateway_commands --interpreter <python.exe의 절대 경로>
+hbs check tests\gateway.py --dut duts\gateway.dut.toml
+hbs run tests\gateway.py --dut duts\gateway.dut.toml --simulated --out runs
+hbs run tests\gateway.csv --dut duts\gateway.dut.toml --simulated --out runs
+```
+
+결과 줄, 종료 코드, 기록 폴더는 다른 실행과 같습니다([판정과 종료 코드](#판정과-종료-코드)). 한 번에 파일 하나만 댈 수 있습니다. 테스트 하나만 고르려면 `--test`에 함수 이름(`test_power`)이나 TC 번호를 적습니다.
+
+### 같은 명령을 두 형식으로
+
+CSV의 행 하나와 파이썬의 호출 하나가 같은 함수를 부릅니다.
+
+```text
+1,3,SendCanMsgOnce,network=BUS_A;id=0x100;data=0102,10,보낸다
+```
+
+```python
+SendCanMsgOnce(network="BUS_A", id=0x100, data="0102")
+```
+
+CSV는 TC 번호 하나가 테스트 하나이고, 같은 Sequence의 행들이 한 슬롯입니다. 슬롯의 시간은 [슬롯 시간과 순서 기대](#슬롯-시간과-순서-기대)와 같습니다.
+
+### 파이썬 테스트
+
+이름이 `test_`로 시작하는 최상위 함수 하나가 테스트 하나입니다. 설명 글(docstring)의 첫 줄이 제목입니다. `for`, `if`, 함수, 계산을 그대로 씁니다.
+
+```python
+from hbstudio import expect, log, read, slot
+from hbstudio.commands import *
+
+
+def test_gateway():
+    """게이트웨이가 메시지를 넘긴다"""
+    PsuOn()
+    for _ in range(3):
+        with slot(10):
+            SendCanMsgOnce(network="BUS_A", id=0x100, data="0102")
+            ExpectCanRx(network="BUS_B", id=0x100, data="0102")
+    volts = read("main", "voltage")
+    log("오차 %", abs(volts - 12) / 12 * 100)
+    expect("main", "voltage", between=("11.6 V", "12.4 V"), within=100)
+    PsuOff()
+```
+
+| `hbstudio`의 이름 | 하는 일 |
+|---|---|
+| `do(역할, 동작, 인자=값)` | 동작 하나를 합니다. 한계를 넘으면 그 호출이 거부되고 테스트는 오류입니다 |
+| `read(역할, 측정값)` | 한 번 읽어 값을 줍니다. 단위가 있는 값은 그대로 계산할 수 있고 `.unit`이 단위입니다 |
+| `expect(역할, 측정값, 조건, within=ms)` | 조건이 이루어지는지 엔진이 판정합니다. 조건은 `equals`, `differs`, `at_least`, `at_most`, `between`, `near`와 `tolerance`, `contains` 가운데 하나이고, 없으면 사건이 오는지만 봅니다 |
+| `never(…)` | 조건이 이루어지지 않는지 판정합니다 |
+| `receive(역할, 사건, within=ms)` | 사건 하나를 기다려 값을 줍니다. 오지 않으면 실패입니다 |
+| `with slot(ms):` | 안의 줄들이 같은 시간 창을 씁니다. 시간을 안 적으면 5 ms입니다 |
+| `wait(ms)`, `log(이름, 값)` | 기다리기, 기록에 메모 남기기 |
+
+- **보낸 것의 답은 `slot` 안에서 기대하세요.** 슬롯의 창은 슬롯이 시작할 때 열리므로, 보낸 바로 뒤에 온 답도 놓치지 않습니다. 슬롯 밖의 `expect`는 부른 때부터 봅니다.
+- **판정은 `expect`, `never`, `receive`만 합니다.** 판정이 하나도 없는 테스트는 통과가 아니라 「판정 없음」입니다. `assert`가 거짓이면 실패지만, 참이라고 통과가 되지는 않습니다.
+- 값에는 단위를 적습니다(`"12 V"`). 단위 없는 전압은 오류입니다.
+- 예외가 나거나, 프로세스가 죽거나, 실제 시간 5초 동안 다음 줄을 부르지 않으면(끝나지 않는 반복, `time.sleep`) 그 테스트는 오류입니다. 엔진이 켜 둔 전원 같은 것을 놓고 기록을 끝까지 쓴 뒤 다음 테스트로 갑니다. 기다릴 때는 `time.sleep`이 아니라 `wait`를 쓰세요.
+- 테스트 파일 곁의 다른 `.py`는 아직 가져올 수 없습니다. 함께 쓸 함수는 명령어셋에 둡니다.
+
+### 명령어셋 만들기
+
+명령어셋은 `pack.toml`과 파이썬 파일 하나입니다. 프로젝트의 `.hbstudio\packs\<팩 id>\`에 둡니다.
+
+```toml
+id = "example.gateway_commands"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "commands.py"]
+
+[command_set]
+interpreter = "python"
+file = "commands.py"
+```
+
+```python
+from hbstudio import do, expect, expectation
+
+
+def SendCanMsgOnce(network: str, id: int, data: str):
+    """CAN 메시지를 한 번 보낸다."""
+    do(network, "send", id=id, data=bytes.fromhex(data))
+
+
+@expectation
+def ExpectCanRx(network: str, id: int, data: str):
+    """이 id와 데이터의 메시지가 온다."""
+    expect(network, "frame", id=id, equals=bytes.fromhex(data))
+```
+
+- 이름이 `_`로 시작하지 않는 최상위 함수가 명령입니다. 인자마다 타입(`int`, `float`, `str`, `bool`)을 적습니다. 검사는 코드를 돌리지 않고 이 서명만 읽습니다.
+- 기대만 하는 명령에는 `@expectation`을 붙입니다. 이 표시가 있는 명령은 동작을 할 수 없습니다.
+- 프로필의 `command_sets = ["example.gateway_commands@1"]`이 팩 id와 주 버전으로 명령어셋을 가리키고, `hbstudio.toml`의 `[pack]`이 그 팩을 씁니다.
+- 파일을 고치면 허용이 풀립니다. 고치는 동안에는 `hbs pack dev`를 씁니다([명령줄로 팩 다루기](#명령줄로-팩-다루기)).
+
+### 검사가 막는 것
+
+프로필의 명령어셋에 없는 명령, 빠진 인자, 타입이 다른 인자가 하나라도 있으면 행 번호와 원문을 보이고 아무 테스트도 돌리지 않습니다. `hbs check`는 종료 코드 1, `hbs run`은 2입니다.
+
+```text
+tests/unknown.py:6:1 unresolved 풀리지 않은 명령 ClearDtc: 프로필의 명령어셋에 없음:     ClearDtc(1)
+```
+
+파이썬에서 검사는 글로 적힌 값의 타입만 봅니다. 변수로 넘긴 값은 돌 때 엔진이 봅니다. 파이썬 파일의 문법은 허용된 파이썬이 읽으므로, 명령어셋을 허용하기 전에는 `.py`를 검사할 수 없습니다. CSV는 허용 전에도 검사됩니다.
 
 ## CSV 형식으로 보기와 변환
 
