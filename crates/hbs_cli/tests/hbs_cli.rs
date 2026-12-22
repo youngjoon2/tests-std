@@ -84,6 +84,7 @@ mod machine_host;
 mod p3_agg;
 mod p3_ses;
 mod pack_commands;
+mod python_tests;
 mod results;
 mod run_digests;
 mod scenarios;

@@ -38,6 +38,22 @@ const RUNNER: &str = include_str!("program/runner.py");
 /// Windows takes a command line of 32,767 characters; the rest is for the quoting.
 const _: () = assert!(RUNNER.len() < 26_000);
 
+/// [`RUNNER`] as one line: an argument with a line end in it is one that a listing of a process's
+/// arguments cannot hold.
+fn runner() -> String {
+    let mut code = String::from("exec(compile('");
+    for character in RUNNER.chars() {
+        match character {
+            '\\' => code.push_str("\\\\"),
+            '\'' => code.push_str("\\'"),
+            '\n' => code.push_str("\\n"),
+            other => code.push(other),
+        }
+    }
+    code.push_str("', '<hbs>', 'exec'))");
+    code
+}
+
 /// What the rest of the line of a `test.run` may take besides its body.
 const LINE_REST: usize = 4096;
 
@@ -241,9 +257,10 @@ impl Sets {
         })?;
         // `-I`: neither the folder it starts in, nor the user's packages, nor any environment
         // variable gives it a module.
-        program.args = ["-X", "utf8", "-u", "-B", "-I", "-c", RUNNER]
+        program.args = ["-X", "utf8", "-u", "-B", "-I", "-c"]
             .map(OsString::from)
             .into();
+        program.args.push(runner().into());
         Ok(Launcher {
             program,
             _files: self
