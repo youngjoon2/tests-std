@@ -221,7 +221,8 @@ def never(role, reading, /, *, field=None, within=None, tolerance=None, equals=N
 
 def log(label, value):
     """A note in the record. It is no measurement and judges nothing."""
-    ask("note", label=str(label), text=str(value))
+    text = bytes(value).hex() if isinstance(value, (bytes, bytearray)) else str(value)
+    ask("note", label=str(label), text=text)
 
 
 class slot:

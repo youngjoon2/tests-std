@@ -1,0 +1,8 @@
+# 전원이 켜져 있으면 BUS_A의 0x100을 2 ms 뒤에 BUS_B로 넘기는 게이트웨이.
+schema = 1
+
+[[rule]]
+on = { role = "BUS_A", send = { id = "0x100" } }
+when = ["main.output == on"]
+after = "2 ms"
+emit = { role = "BUS_B", frame = { id = "0x100", data = 'hex"01 02"', dlc = "2" } }

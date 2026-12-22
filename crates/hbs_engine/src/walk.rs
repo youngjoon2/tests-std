@@ -4539,7 +4539,9 @@ pub(crate) struct LivePlace {
     pub(crate) at: Vec<usize>,
     /// How many scopes are open, the body itself counted.
     pub(crate) depth: usize,
-    pub(crate) in_slot: bool,
+    /// The path of the slot it stands in: the slot's lines are its own, whatever call asks for
+    /// them, since it judges them when those calls are over.
+    pub(crate) slot: Option<Vec<hbs_schema::ScopeSeg>>,
 }
 
 fn live_body(walk: &Walk) -> Option<(usize, &Section)> {
@@ -4580,7 +4582,12 @@ pub(crate) fn live_place(walk: &Walk, cx: &Context) -> Result<Option<LivePlace>,
         step,
         at: top.path.at.clone(),
         depth: section.frames.len(),
-        in_slot: section.frames.iter().any(|frame| frame.slot.is_some()),
+        slot: section
+            .frames
+            .iter()
+            .rfind(|frame| frame.slot.is_some())
+            .and_then(|frame| frame.scope.as_ref())
+            .map(|scope| scope.step.path.clone()),
     }))
 }
 

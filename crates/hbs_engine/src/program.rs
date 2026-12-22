@@ -360,12 +360,20 @@ impl Engine {
             Ask::Leave => {
                 return Ok(match place.depth.checked_sub(1) {
                     Some(depth) if depth > 0 => Some((Bound::Close(depth), None)),
-                    _ => return Err(unexpected("a program ends a scope it did not open")),
+                    _ => {
+                        return refused(hbs_schema::human_text!(
+                            "no call or slot is open",
+                            "열린 명령 호출이나 슬롯이 없음"
+                        ));
+                    }
                 });
             }
             Ask::Line(asked) => asked,
         };
-        let mut path = place.step.path.clone();
+        let mut path = match (&place.slot, asked) {
+            (Some(slot), LiveLine::Expect { .. }) => slot.clone(),
+            _ => place.step.path.clone(),
+        };
         if matches!(asked, LiveLine::Call(_) | LiveLine::Slot(..)) {
             if place.depth > MAX_OPEN {
                 return refused(hbs_schema::human_text!(
@@ -379,7 +387,7 @@ impl Engine {
         let plan = self.context.script()?.plan();
         let place_of = LivePlace { line, path };
         let bound = plan
-            .bind_live(&self.context.registry, place_of, asked, place.in_slot)
+            .bind_live(&self.context.registry, place_of, asked, place.slot.is_some())
             .and_then(|bound| {
                 crate::fit::live(&bound, plan, &self.context.registry, &self.context.fitted)?;
                 Ok(bound)

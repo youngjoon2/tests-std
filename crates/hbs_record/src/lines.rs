@@ -11,7 +11,7 @@ use hbs_schema::{Digest, Name, ScopeSeg, StepRef, Value};
 use hbs_script::{Condition, ConditionTest, NodeKind, Reference, ValueExpr, parse};
 use hbs_text::{LineId, TextDocument};
 
-use crate::export::{checked, csv_row, file_names, line_text, test_ids, value_text};
+use crate::export::{checked, csv_row, file_names, input_test_ids, line_text, live_ending, value_text};
 use crate::{
     Event, EventBody, ExportError, ExportSource, Header, LetEvent, LineValue, RunResult, ScopeKind,
     VerdictEvent,
@@ -271,6 +271,7 @@ fn part(step: &StepRef) -> &'static str {
 
 /// The run's copy of `digest`, read once and checked against its digest.
 fn copy_of<'c>(
+    header: &Header,
     copies: &'c mut HashMap<Digest, InputCopy>,
     digest: &Digest,
     load: &mut impl FnMut(&Digest) -> Result<ExportSource, ExportError>,
@@ -279,7 +280,11 @@ fn copy_of<'c>(
         Entry::Occupied(read) => Ok(read.into_mut()),
         Entry::Vacant(place) => {
             let document = checked(digest, load)?;
-            let conditions = conditions(&document);
+            // The lines of a Python or CSV test hold no condition of the script's grammar.
+            let conditions = match live_ending(header, digest) {
+                Some(_) => HashMap::new(),
+                None => conditions(&document),
+            };
             Ok(place.insert(InputCopy {
                 document,
                 ids: None,
@@ -329,9 +334,9 @@ pub fn export_lines(
         let (file, test_line, id, title) = match gathered.owner.and_then(|at| lines.owners.get(at))
         {
             Some(Owner::Test { step, title }) => {
-                let copy = copy_of(&mut copies, &step.input, &mut load)?;
+                let copy = copy_of(header, &mut copies, &step.input, &mut load)?;
                 if copy.ids.is_none() {
-                    copy.ids = Some(test_ids(&step.input, &copy.document)?);
+                    copy.ids = Some(input_test_ids(header, &step.input, &copy.document)?);
                 }
                 let id = copy
                     .ids
@@ -366,7 +371,7 @@ pub fn export_lines(
             Body::Slot(line) => &line.step,
         };
         let (text, ends) = if files.contains_key(&step.input) {
-            let copy = copy_of(&mut copies, &step.input, &mut load)?;
+            let copy = copy_of(header, &mut copies, &step.input, &mut load)?;
             let text =
                 line_text(&copy.document, step.line).ok_or_else(|| ExportError::MissingTest {
                     digest: step.input.clone(),

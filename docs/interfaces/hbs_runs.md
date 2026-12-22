@@ -40,7 +40,7 @@
 - **보이기.** `RunView::started_by`는 그 실행의 선택의 값이다. 이력의 `RunEntry`와 결과(`RunResults`)는 기록 머리의 `started_by`(`hbs_record`의 `StartedByRecord`, 없으면 `None`)를 그대로 지닌다. `None`은 AI 조작이 시작하지 않은 실행이다(`hbs_control_mcp.md` 8절). 화면은 그때 시작한 쪽의 줄을 그리지 않는다(`hbs_view_results.md`).
 - **기록 읽기(계약 변경 꾸러미 AIC-F, 꾸러미 BB3-FIX-OP가 지움).** 앞 판의 `Runs::read_record`는 제품에서 부르는 곳이 없어 지웠다(리뷰 BB3-UI F9). AI 조작 `export_record`와 `get_record`는 조립의 배경 실행기에서 `RunResults::read_from`으로 기록을 읽는다: `RunsEvent::Opened`를 내지 않으므로 결과 보기는 바뀌지 않는다(`hbs_control_mcp.md` 3.2절, `hbstudio.md`).
 - **기록 폴더의 자리 낱말(리뷰 BB3-FN F14, 꾸러미 BB3-FIX-OP).** 기록 폴더를 말하는 저장소와 정리의 이유(이력의 읽지 못한 행, 끊긴 삭제)는 그 폴더 아래의 파일을 폴더에서의 이름으로, 폴더 자신(과 그 밖의 자리)을 그 글의 언어의 낱말 `record` / `기록`으로 말한다(앞 판은 두 언어 모두 영어 `record`). 시험: `src/load.rs`의 `a_record_folders_reason_names_it_in_the_words_language`.
-- **테스트 id(계약 변경 꾸러미 AIC-F 수정 회차 2).** `RunResults::test_id(&self, step: &StepRef) -> Result<Option<Name>, ExportFailure>`: 그 `test` 줄의 테스트의 id를 CSV 내보내기가 짓는 그대로 준다(`hbs_record::test_ids`를 기록의 입력 사본에). `None`은 `id` 줄이 없는 테스트다. 사본이 없으면 `ExportFailure::Input`, 사본에 그 테스트가 없거나 id가 둘이면 `ExportFailure::Bytes`다. AI 조작 `get_record`의 `tests[].id`다.
+- **테스트 id(계약 변경 꾸러미 AIC-F 수정 회차 2).** `RunResults::test_id(&self, step: &StepRef) -> Result<Option<Name>, ExportFailure>`: 그 `test` 줄의 테스트의 id를 CSV 내보내기가 짓는 그대로 준다(`hbs_record::input_test_ids`를 기록의 입력 사본에). `None`은 `id` 줄이 없는 테스트다. 사본이 없으면 `ExportFailure::Input`, 사본에 그 테스트가 없거나 id가 둘이면 `ExportFailure::Bytes`다. AI 조작 `get_record`의 `tests[].id`다.
 - **구현(구현 꾸러미 AIC-R).** 셋은 메서드다. 값은 한 곳(선택, 머리)에만 있고 따로 지니지 않는다.
 
 ### AI 조작: 고른 파일과 자리의 글 (꾸러미 BB2-FIX-FN, FU3-FIX-A)

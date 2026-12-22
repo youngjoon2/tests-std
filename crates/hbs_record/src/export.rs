@@ -382,7 +382,7 @@ pub(crate) fn checked(
 /// its `test` line: its `id` line's name, `None` for a test without one; a test with two `id`
 /// lines is [`ExportError::AmbiguousId`]. The reading the CSV export names its tests' ids by
 /// (package AIC-F fix round 2, H1: an AI operation's `get_record` gives the same ids).
-pub fn test_ids(
+fn test_ids(
     digest: &Digest,
     document: &TextDocument,
 ) -> Result<HashMap<u32, Option<Name>>, ExportError> {
@@ -412,6 +412,59 @@ pub fn test_ids(
         ids.insert(line, id);
     }
     Ok(ids)
+}
+
+/// [`test_ids`] of the input `digest` of a run whose header is `header`, for a report. The script's
+/// grammar does not read a Python or CSV test (ADR 0076), so the ending of its recorded path
+/// says how it is read: a Python test is the `def` line of its function, whose name is its id;
+/// a CSV test is the line of its first row and has no id.
+pub fn input_test_ids(
+    header: &Header,
+    digest: &Digest,
+    document: &TextDocument,
+) -> Result<HashMap<u32, Option<Name>>, ExportError> {
+    let Some(ending) = live_ending(header, digest) else {
+        return test_ids(digest, document);
+    };
+    let mut ids = HashMap::new();
+    for line in document.lines() {
+        let Ok(number) = u32::try_from(line.number) else {
+            continue;
+        };
+        let text = document.text(line.content).unwrap_or_default();
+        let function = text
+            .strip_prefix("def ")
+            .and_then(|rest| rest.split(['(', ' ', '[']).find(|name| !name.is_empty()));
+        match (ending, function) {
+            (LiveEnding::Csv, _) => {
+                ids.insert(number, None);
+            }
+            (LiveEnding::Python, Some(name)) => {
+                ids.insert(number, Name::new(name));
+            }
+            (LiveEnding::Python, None) => {}
+        }
+    }
+    Ok(ids)
+}
+
+/// The file of a test whose lines are asked for as it runs (ADR 0076).
+#[derive(Clone, Copy)]
+pub(crate) enum LiveEnding {
+    Python,
+    Csv,
+}
+
+pub(crate) fn live_ending(header: &Header, digest: &Digest) -> Option<LiveEnding> {
+    let input = header.inputs.iter().find(|input| input.input == *digest)?;
+    let ending = input.path.rsplit_once('.')?.1;
+    if ending.eq_ignore_ascii_case("py") {
+        Some(LiveEnding::Python)
+    } else if ending.eq_ignore_ascii_case("csv") {
+        Some(LiveEnding::Csv)
+    } else {
+        None
+    }
 }
 
 /// The name of each input of the header in a report: its portable path, or `None` when the
@@ -453,7 +506,7 @@ pub fn export(
     for step in steps {
         if let std::collections::hash_map::Entry::Vacant(entry) = inputs.entry(&step.input) {
             let document = checked(&step.input, &mut load)?;
-            entry.insert(test_ids(&step.input, &document)?);
+            entry.insert(input_test_ids(header, &step.input, &document)?);
             documents.insert(&step.input, document);
         }
     }

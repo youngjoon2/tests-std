@@ -283,12 +283,9 @@ fn run_target(
     equipment: Destination<'_>,
 ) -> Result<RunOutcome, CliError> {
     let (out, err) = output;
-    live_fits(request, bridge.is_some()).inspect_err(|error| {
-        say(
-            err,
-            &crate::engine_control::error_message_in(crate::presentation::language(), error),
-        );
-    })?;
+    // Every run an app starts has the person channel; the command line's has none.
+    let controlled = bridge.as_ref().is_some_and(|bridge| bridge.person_channel());
+    live_fits(request, controlled)?;
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
             option: "--bench",

@@ -1,0 +1,10 @@
+# hbs-template 1 · 템플릿(미검증)
+id = "example.gateway_commands"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "commands.py"]
+
+[command_set]
+interpreter = "python"
+file = "commands.py"

@@ -1,0 +1,22 @@
+schema = 1
+name = "gateway"
+sim = "gateway.sim.toml"
+command_sets = ["example.gateway_commands@1"]
+
+[role.BUS_A]
+type = "can"
+
+[role.BUS_B]
+type = "can"
+
+[role.main]
+type = "supply"
+[role.main.limits]
+voltage = "supply_voltage"
+current = "supply_current"
+
+[limit.supply_voltage]
+max = "14 V"
+
+[limit.supply_current]
+max = "3 A"

@@ -166,7 +166,11 @@ impl Host {
             Wake::Process(ProcessEvent::Diagnostic(text)) => {
                 return Woke {
                     input: None,
-                    said: text.lines().map(|line| format!("test: {line}")).collect(),
+                    said: text
+                        .lines()
+                        .filter(|line| !line.is_empty())
+                        .map(|line| format!("test: {line}"))
+                        .collect(),
                 };
             }
             Wake::Process(ProcessEvent::Detail(fault)) => {

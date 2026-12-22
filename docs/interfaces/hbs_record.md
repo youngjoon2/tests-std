@@ -1693,7 +1693,7 @@ pub fn export_report(header: &Header, run: &RunResult, lines: &RecordLines, kind
 
 ## AI 조작: 테스트 id의 읽기 (계약 59, 꾸러미 AIC-F 수정 회차 2)
 
-- `pub fn test_ids(digest: &Digest, document: &TextDocument) -> Result<HashMap<u32, Option<Name>>, ExportError>`: 입력 사본의 테스트마다 그 `test` 줄의 1부터 센 줄로 id(`id` 줄의 이름, 없으면 `None`)를 준다. `id` 줄이 둘인 테스트는 `ExportError::AmbiguousId`다. CSV 내보내기가 테스트의 id를 짓는 그 읽기이고, 바뀌지 않았다(공개만 했다). `hbs_runs::RunResults::test_id`가 이것으로 AI 조작 `get_record`의 `tests[].id`를 준다.
+- `pub fn input_test_ids(header: &Header, digest: &Digest, document: &TextDocument) -> Result<HashMap<u32, Option<Name>>, ExportError>`: 입력 사본의 테스트마다 그 `test` 줄의 1부터 센 줄로 id(`id` 줄의 이름, 없으면 `None`)를 준다. `id` 줄이 둘인 테스트는 `ExportError::AmbiguousId`다. CSV 내보내기가 테스트의 id를 짓는 그 읽기다. 기록된 경로의 확장자가 `.py`인 입력은 `def` 줄의 함수 이름이 id이고, `.csv`인 입력의 테스트에는 id가 없다(ADR 0076). `hbs_runs::RunResults::test_id`가 이것으로 AI 조작 `get_record`의 `tests[].id`를 준다.
 
 ## 기록 판 6: 슬롯, 순서 기대, 끝 읽기 (계약 변경 SLOT-C, ADR 0067)
 
