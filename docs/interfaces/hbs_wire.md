@@ -2116,4 +2116,4 @@ UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-
 
 - 값은 종류 하나를 단 객체다: `int`, `number`(10진 글), `bool`, `text`, `bytes`(16진수), 읽은 값이면 `number`와 `unit`. 시간은 정수 ns다.
 - `test.ask`는 엔진에 청하는 것이고 장비 호출이 아니다. 장비로 가는 메서드는 이 연결에 없다.
-- 손 기준은 `src/bodies/program.rs`의 시험이다.
+- 손 기준은 `src/bodies/program.rs`의 시험과 `fixtures/s17/python_tests/`의 대화록이다.

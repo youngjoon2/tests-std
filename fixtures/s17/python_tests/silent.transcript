@@ -1,0 +1,9 @@
+hbs-transcript 1 a test that asks for nothing more and does not end
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"peer","version":"1"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"test.run","params":{"sets":[{"folder":"@FOLDER@","file":"commands.py"}],"slots":[{"calls":[{"line":2,"command":"PsuOn","args":{},"time_ms":0}]}]}}
+< {"jsonrpc":"2.0","id":"t1","method":"test.ask","params":{"parent":"rpc:2","line":2,"want":"do","role":"main","verb":"set","args":{"voltage":{"text":"12 V"},"limit":{"text":"2 A"}}}}
+> {"id":"t1","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t2","method":"test.ask","params":{"parent":"rpc:2","line":2,"want":"do","role":"main","verb":"on","args":{}}}
+> {"id":"t2","jsonrpc":"2.0","result":{}}
+! hold

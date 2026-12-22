@@ -1,0 +1,26 @@
+hbs-transcript 1 a CSV test judged in its slot, and one whose call is over the limit
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"peer","version":"1"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"test.run","params":{"sets":[{"folder":"@FOLDER@","file":"commands.py"}],"slots":[{"calls":[{"line":2,"command":"PsuOn","args":{},"time_ms":0}]},{"length_ms":10,"calls":[{"line":3,"command":"SendCanMsgOnce","args":{"network":{"text":"BUS_A"},"id":{"int":"256"},"data":{"text":"0102"}},"time_ms":10},{"line":4,"command":"ExpectCanRx","args":{"network":{"text":"BUS_B"},"id":{"int":"256"},"data":{"text":"0102"}},"time_ms":0}]}]}}
+< {"jsonrpc":"2.0","id":"t1","method":"test.ask","params":{"parent":"rpc:2","line":2,"want":"do","role":"main","verb":"set","args":{"voltage":{"text":"12 V"},"limit":{"text":"2 A"}}}}
+> {"id":"t1","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t2","method":"test.ask","params":{"parent":"rpc:2","line":2,"want":"do","role":"main","verb":"on","args":{}}}
+> {"id":"t2","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t3","method":"test.ask","params":{"parent":"rpc:2","line":3,"want":"slot","title":"slot 10 ms","length_ns":10000000}}
+> {"id":"t3","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t4","method":"test.ask","params":{"parent":"rpc:2","line":3,"want":"call","title":"SendCanMsgOnce"}}
+> {"id":"t4","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t5","method":"test.ask","params":{"parent":"rpc:2","line":3,"want":"do","role":"BUS_A","verb":"send","args":{"id":{"int":"256"},"data":{"bytes":"0102"}}}}
+> {"id":"t5","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t6","method":"test.ask","params":{"parent":"rpc:2","line":3,"want":"leave"}}
+> {"id":"t6","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t7","method":"test.ask","params":{"parent":"rpc:2","line":3,"want":"wait","length_ns":5000000}}
+> {"id":"t7","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t8","method":"test.ask","params":{"parent":"rpc:2","line":4,"want":"expect","role":"BUS_B","reading":"frame","args":{"id":{"int":"256"}},"test":"equals","values":[{"bytes":"0102"}]}}
+> {"id":"t8","jsonrpc":"2.0","result":{}}
+< {"jsonrpc":"2.0","id":"t9","method":"test.ask","params":{"parent":"rpc:2","line":4,"want":"leave"}}
+> {"id":"t9","jsonrpc":"2.0","result":{"verdict":"pass"}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"end":"returned"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"test.run","params":{"sets":[{"folder":"@FOLDER@","file":"commands.py"}],"slots":[{"calls":[{"line":5,"command":"PsuOn","args":{},"time_ms":0}]}]}}
+< {"jsonrpc":"2.0","id":"t10","method":"test.ask","params":{"parent":"rpc:3","line":5,"want":"do","role":"main","verb":"set","args":{"voltage":{"text":"40 V"},"limit":{"text":"2 A"}}}}
+! hold

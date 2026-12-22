@@ -1031,3 +1031,15 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `layered.cases` | 위 공용·로컬 층을 합친 값과 층의 기대. 꼴은 `s11/bench_layers/layered.cases`와 같고, 벌마다 `[<폴더>]` 줄이 앞에 선다(`new`, `new/no-expect`, `add/after`, `add-layered/after`) |
 
 `hbs_workspace`의 `tests/bench_wizard`가 지은 글과 쓴 바이트를 견주고(새 벤치의 두 언어, 더하기의 두 벌, 줄 비교), `hbs_bench`의 `tests/local_layers`(`the_wizards_hand_layers_keep_this_pcs_values_local`)가 `new/`의 두 층을 복호한다. `hbs_view_bench`의 `tests/setup`이 마법사의 걸음을 지나 저장한 바이트를 `new/`, `add/`와 견준다. `hbstudio`의 `tests/uxr_w3h`는 `add/before/`를 장비 더하기의 입력으로 쓴다.
+
+## 파이썬 명령어셋과 CSV 실행의 폴더 (`fixtures/s17/`)
+
+### s17/python_tests (`hbs_cli.md`의 「꾸러미 PY1」, ADR 0076)
+
+`templates/python_tests`의 명령어셋을 부르는 CSV 테스트를 돌리는 프로세스의 손 대화록(`hbs-transcript 1`)이다. `>`는 호스트가 보내는 줄, `<`는 프로세스가 보내는 줄이고, `@HASH@`는 팩의 다이제스트, `@FOLDER@`는 팩의 폴더다. 읽는 시험은 `hbs_cli`의 `tests/python_tests`다.
+
+| 파일 | 내용 |
+|---|---|
+| `judged.transcript` | 슬롯에서 보낸 뒤 늦게 청한 기대가 통과하는 테스트, 한계를 넘는 전압을 청하는 테스트 |
+| `ended.transcript` | 코드가 예외를 낸 테스트, 프로세스가 죽는 테스트 |
+| `silent.transcript` | 전원을 켠 뒤 아무것도 청하지 않고 끝나지 않는 테스트 |
