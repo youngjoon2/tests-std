@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 26
+Instruction-Rev: 27
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -13,7 +13,9 @@ Instruction-Rev: 26
 ## 1. 제품과 경계
 
 - hbstudio는 임베디드 보드의 벤치 테스트를 쓰고, 검사하고, 실행하고, 디버깅하는 Windows 스튜디오다. Rust와 gpui로 만든다([설계 1장](docs/design/01-product-and-principles.md)).
-- 테스트는 직접 실행한다. 경로는 하나다: `.hbt` → 레지스트리 → 계획 → 창 없는 엔진 `hbs.exe` → 드라이버 프로세스 → 장비([7장](docs/design/07-engine.md)).
+- **전환 중([ADR 0076](docs/adr/0076-python-command-sets-and-csv-runs.md)).** 테스트 형식은 파이썬과 CSV가 되고 `.hbt`는 없어진다. 설계, 계약, 이 파일이 그 기록과 다르면 그 기록이 앞선다. `.hbt`에 새 기능을 더하지 않는다.
+- 테스트는 직접 실행한다. 새 경로는 하나다: `.py`나 `.csv` → 명령어셋(파이썬 프로세스) → 창 없는 엔진 `hbs.exe`의 가드 → 드라이버 프로세스 → 장비. `.hbt`의 경로([7장](docs/design/07-engine.md))는 폐기 조각까지만 산다.
+- 명령어셋과 DUT 프로필은 제품 밖의 플러그인(팩)이다. 제품 코드에 그 이름이나 내용을 적지 않는다.
 - 장비 타입, 드라이버, 명령은 팩에서 온다. 테스트는 역할만 부르고 DUT 프로필과 벤치 파일이 묶는다([2장](docs/design/02-domain-model.md)).
 - 장비 없이 만들고 검증한다. 타입마다 시뮬레이션 쌍둥이가 있고 가상 시계로 돈다.
 - 범용 코드 에디터가 아니다. 뺀 것은 [13장](docs/design/13-risks-and-exclusions.md), 목차는 [README](docs/design/README.md)에 있다.
