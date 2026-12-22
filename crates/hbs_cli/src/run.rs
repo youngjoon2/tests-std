@@ -283,6 +283,12 @@ fn run_target(
     equipment: Destination<'_>,
 ) -> Result<RunOutcome, CliError> {
     let (out, err) = output;
+    live_fits(request, bridge.is_some()).inspect_err(|error| {
+        say(
+            err,
+            &crate::engine_control::error_message_in(crate::presentation::language(), error),
+        );
+    })?;
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
             option: "--bench",
@@ -572,6 +578,29 @@ fn run_target(
                     refusal.subject = recorded;
                 }
             }
+            // The process of a Python or CSV test is admitted by the same rule (ADR 0076).
+            let programs = match inputs.live.take().map(|live| (live.launcher, live.tests, live.runs)) {
+                None => None,
+                Some((Ok(launcher), tests, runs)) => Some(crate::packs::program::host::Programs {
+                    launcher,
+                    tests: runs
+                        .into_iter()
+                        .zip(tests)
+                        .map(|(run, test)| (run, u32::try_from(test.line).unwrap_or(u32::MAX)))
+                        .collect(),
+                }),
+                Some((Err(why), ..)) => {
+                    let recorded = why.english.clone();
+                    let said = why.text(crate::presentation::language()).to_owned();
+                    shown.push((recorded.clone(), said));
+                    checked.refusals.push(Refusal {
+                        kind: PreflightKind::CodeHostUnavailable,
+                        source: None,
+                        subject: recorded,
+                    });
+                    None
+                }
+            };
             if request.require == Some(crate::RunRequirement::Verified) {
                 checked.refusals.push(Refusal {
                     kind: PreflightKind::VerificationUnavailable,
@@ -668,6 +697,7 @@ fn run_target(
                         manifest: simulator.manifest.hex(),
                         tool_version,
                         commands,
+                        programs,
                     };
                     session::run(
                         &mut host,
@@ -717,6 +747,36 @@ fn run_folder_fits(parent: &std::path::Path) -> Result<(), CliError> {
             "실행 폴더가 {units}자가 된다. 시뮬레이터는 {RUN_FOLDER_UNITS_MAX}자보다 긴 폴더에서 시작하지 못한다"
         ),
     })
+}
+
+/// A Python or CSV test runs in a simulation run of the command line only (ADR 0076): a bench
+/// run and a run an app controls are refused before anything of them is read.
+fn live_fits(request: &RunRequest, controlled: bool) -> Result<(), CliError> {
+    let live = request
+        .tests
+        .iter()
+        .any(|test| crate::packs::program::Form::of(&test.path).is_some());
+    if !live {
+        return Ok(());
+    }
+    if request.target == hbs_engine::RunTarget::Bench {
+        return Err(CliError::RunOption {
+            option: "--bench",
+            detail: hbs_schema::human_text!(
+                "a Python or CSV test does not run on a bench yet",
+                "파이썬·CSV 테스트의 벤치 실행은 아직 없음"
+            ),
+        });
+    }
+    if controlled {
+        return Err(CliError::LiveTest {
+            detail: hbs_schema::human_text!(
+                "a Python or CSV test does not run under an app's control yet",
+                "파이썬·CSV 테스트의 앱 제어 실행은 아직 없음"
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// Real speed (FX-START, `hbs_cli.md` "엔진 제어의 시작"): a run whose plan calls a code

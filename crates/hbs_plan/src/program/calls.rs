@@ -301,6 +301,8 @@ pub struct Outline {
     pub calls: Vec<OutlineCall>,
     /// The names imported from the command sets that no command set may define, with the line.
     pub imports: Vec<(usize, String)>,
+    /// The names called that nothing in the file defines or imports, with the line.
+    pub unbound: Vec<(usize, String)>,
 }
 
 /// One test function.
@@ -351,6 +353,15 @@ pub fn check_outline(source: &str, outline: &Outline, table: &CommandTable) -> V
         if let Err(why) = table.usable(name) {
             add(*line, why);
         }
+    }
+    for (line, name) in &outline.unbound {
+        add(
+            *line,
+            human_text!(
+                "{name} is neither defined nor imported in the file (from hbstudio.commands import *)",
+                "{name}을 파일에서 정의하거나 가져오지 않음(from hbstudio.commands import *)"
+            ),
+        );
     }
     for call in &outline.calls {
         let checked = table

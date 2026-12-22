@@ -55,6 +55,8 @@ pub(crate) struct Launch<'a> {
     /// The programs of the code commands the run admitted (FR judgment D-8: those that declare
     /// `host_only`), which the session runs when the engine launches them.
     pub commands: Vec<crate::packs::command::Program>,
+    /// The tests of a Python or CSV file (ADR 0076).
+    pub programs: Option<crate::packs::program::host::Programs>,
 }
 
 /// The host of one run: its record, its error stream and its limits.
@@ -778,6 +780,7 @@ pub(crate) fn run(
         Bound::RealTime(PROCESS_LIMIT),
         launch.target.clock(),
     );
+    let mut programs = crate::packs::program::host::Host::new(launch.programs);
     // Real speed is the engine control's start member (FX-START); `hbs run` has none.
     let pace = host
         .bridge
@@ -798,6 +801,7 @@ pub(crate) fn run(
         unconfirmed: Vec::new(),
         interrupted: None,
         commands: &mut commands,
+        programs: &mut programs,
         command_inputs: VecDeque::new(),
         pace,
     }
@@ -808,10 +812,12 @@ pub(crate) fn run(
         Ok(end) => end,
         Err(stop) => {
             drop(commands);
+            drop(programs);
             return Err(host.abort(link, stop, &safe_order));
         }
     };
     commands.finish(limits.reap);
+    programs.finish(limits.reap);
 
     // 13: end the session, then the tail.
     if end != RunEnd::PortLost && !link.stalled() {
@@ -969,7 +975,9 @@ struct Drive<'s, 'a, 'b> {
     interrupted: Option<Effect>,
     /// The code command processes the engine launches (FR judgment D-8).
     commands: &'s mut Commands,
-    /// The inputs that end an invocation whose command effect could not be carried out, for
+    /// The process of the tests of a Python or CSV file (ADR 0076).
+    programs: &'s mut crate::packs::program::host::Host,
+    /// The inputs that end an invocation or a test whose command effect could not be carried out, for
     /// the engine at the next point it takes one.
     command_inputs: VecDeque<Input>,
     /// Real speed (FX-START, FR-GAP-14): the engine's waits are paced against the wall clock.
@@ -1085,6 +1093,7 @@ impl Drive<'_, '_, '_> {
             Control(crate::run_bridge::Signal),
             Device(Result<Message, Why>),
             Command(Box<crate::packs::command::host::Wake>),
+            Program(Box<crate::packs::program::host::Wake>),
             Expired,
         }
         let mut ended = None;
@@ -1104,13 +1113,14 @@ impl Drive<'_, '_, '_> {
             // A person line the client's person answers (FX-ASK2): the engine waits for no
             // device, and the virtual clock stands while the person answers.
             let asking = bridge.as_ref().is_some_and(|bridge| bridge.asking());
-            if !paused && !asking && !self.commands.active() {
+            let testing = self.programs.due();
+            if !paused && !asking && !self.commands.active() && testing.is_none() {
                 return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
                     detail: "no exchange or debug pause after input".into(),
                 })));
             }
             let end = ended.get_or_insert_with(|| self.link.termination());
-            let due = self.commands.due();
+            let due = self.commands.due().or(testing);
             // Past the limit no event is taken any more: the process is ended, however much it
             // still writes.
             let event = if due.is_some_and(|due| due <= std::time::Instant::now()) {
@@ -1124,6 +1134,9 @@ impl Drive<'_, '_, '_> {
                     }
                     if let std::task::Poll::Ready(wake) = self.commands.poll(cx) {
                         return std::task::Poll::Ready(Idle::Command(Box::new(wake)));
+                    }
+                    if let std::task::Poll::Ready(wake) = self.programs.poll(cx) {
+                        return std::task::Poll::Ready(Idle::Program(Box::new(wake)));
                     }
                     let mut lines = Lines {
                         err: &mut *self.host.err,
@@ -1153,10 +1166,20 @@ impl Drive<'_, '_, '_> {
                     });
                     self.woken(woke)?
                 }
-                Idle::Expired => match self.commands.expire(self.now) {
-                    Some(woke) => self.woken(woke)?,
-                    None => Vec::new(),
-                },
+                Idle::Program(wake) => {
+                    let woke = self.programs.wake(*wake, self.now);
+                    self.woken(woke)?
+                }
+                Idle::Expired => {
+                    let woke = match self.commands.expire(self.now) {
+                        Some(woke) => Some(woke),
+                        None => self.programs.expire(self.now),
+                    };
+                    match woke {
+                        Some(woke) => self.woken(woke)?,
+                        None => Vec::new(),
+                    }
+                }
                 Idle::Control(signal) => signal
                     .apply(self.now, self.engine, bridge.as_deref())
                     .map_err(|e| self.stop(Failure::engine(e)))?,
@@ -1318,6 +1341,11 @@ impl Drive<'_, '_, '_> {
                 // the end of that invocation at the next point it takes an input.
                 Effect::Command(command) => {
                     if let Some(input) = self.commands.effect(*command, self.now) {
+                        self.command_inputs.push_back(input);
+                    }
+                }
+                Effect::Program(program) => {
+                    if let Some(input) = self.programs.effect(program, self.now) {
                         self.command_inputs.push_back(input);
                     }
                 }
@@ -2350,6 +2378,7 @@ effect = \"energize\"
             manifest: MANIFEST,
             tool_version: "9.8.7-test",
             commands: Vec::new(),
+            programs: None,
         };
         // No type: the plan's role does not fit, and `roles_to_open` refuses it.
         let empty = Registry::new(Vec::new(), UnitTable::product()).unwrap();
@@ -2433,6 +2462,7 @@ effect = \"energize\"
             manifest: MANIFEST,
             tool_version: "9.8.7-test",
             commands: Vec::new(),
+            programs: None,
         };
         let result = run(
             &mut host,
@@ -2890,6 +2920,7 @@ mod budget {
             unconfirmed: Vec::new(),
             interrupted: None,
             commands: &mut commands,
+            programs: &mut crate::packs::program::host::Host::new(None),
             command_inputs: std::collections::VecDeque::new(),
             pace: None,
         }

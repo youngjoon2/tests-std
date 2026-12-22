@@ -1,6 +1,6 @@
 use super::{Pack, absolute, bad, line, next_step, read, report};
 use crate::{CliError, Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest};
-use hbs_bench::{CommandEntry, DriverBody, RunSpec};
+use hbs_bench::RunSpec;
 use hbs_catalog::{PackPlace, PackState};
 use hbs_machine_store::{
     read::{PackCandidate, StoreRoot, TrustEntry, TrustReader, pack_states_in_project},

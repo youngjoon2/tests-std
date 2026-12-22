@@ -31,6 +31,8 @@ mod line_write;
 mod mask;
 // The AI operation channel (contract 59, ADR 0045): ticket, channel messages, operation table.
 pub mod operate;
+// A running Python or CSV test (ADR 0076).
+pub mod program;
 mod ratings;
 pub mod record;
 // The masking of secret and sensitive values (contract change P3-C2, ADR 0062).

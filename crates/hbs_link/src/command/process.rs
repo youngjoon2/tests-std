@@ -16,6 +16,7 @@ use hbs_schema::language::LocalizedText;
 use hbs_wire::{
     Known, PROTOCOL,
     command::{Finished, Run},
+    program::{Ended, Outline, Outlined, Run as TestRun},
     device::{self, Body, ErrorData, ErrorKind, ErrorObject, Initialize, Initialized, PeerInfo},
 };
 use std::{
@@ -67,6 +68,16 @@ pub enum ProcessEvent {
         invocation: Invocation,
         result: Result<(Finished, String), CompletionError>,
     },
+    /// The syntax of a test file (ADR 0076).
+    Outlined {
+        invocation: Invocation,
+        result: Result<Outlined, CompletionError>,
+    },
+    /// The end of a test's code.
+    Ended {
+        invocation: Invocation,
+        result: Result<Ended, CompletionError>,
+    },
     Diagnostic(String),
     Detail(Fault),
     Closed(Fault),
@@ -75,8 +86,49 @@ pub struct PackProcess {
     connection: Connection,
     events: Events,
     exchange: Exchange,
-    pending: Option<(Invocation, PendingResponse)>,
+    pending: Option<(Invocation, Asked, PendingResponse)>,
     closed: bool,
+}
+
+/// What the host's outstanding request is.
+#[derive(Clone, Copy)]
+enum Asked {
+    Command,
+    Outline,
+    Test,
+}
+
+/// A result this host understands whole.
+fn whole<T: Body>(body: &RawValue) -> Option<T> {
+    let got = T::decode(body).ok()?;
+    got.unknown_fields.is_empty().then_some(got.value)
+}
+
+/// The result of the host's request, or the error the process answered with.
+fn result<T>(
+    reply: Result<Message, RequestError>,
+    read: impl FnOnce(&RawValue) -> Option<T>,
+) -> Result<(T, String), CompletionError> {
+    let message = reply.map_err(|error| CompletionError::Lost(unanswered(&error)))?;
+    let raw = message.raw().to_owned();
+    if let Some(body) = message.field("error") {
+        return Err(match whole::<ErrorObject>(body) {
+            Some(ErrorObject {
+                code,
+                data:
+                    ErrorData {
+                        kind: Known::Known(kind),
+                        ..
+                    },
+                ..
+            }) if code == kind.code() => CompletionError::Remote(kind, raw),
+            _ => CompletionError::Malformed(raw),
+        });
+    }
+    match message.field("result").and_then(read) {
+        Some(value) => Ok((value, raw)),
+        None => Err(CompletionError::Malformed(raw)),
+    }
 }
 
 // Each fault of the connection, made in one place so that its detail (the bytes the record keeps,
@@ -288,51 +340,65 @@ impl PackProcess {
         if self.closed || self.pending.is_some() {
             return Err(busy());
         }
-        let params = run.encode().map_err(|e| Fault::unencodable(&e))?;
-        let pending = self
-            .connection
-            .request(hbs_wire::command::Method::Run.as_str(), Some(&params))
-            .map_err(|e| transport(&e))?;
+        let pending = self.request(hbs_wire::command::Method::Run.as_str(), run)?;
         self.exchange
             .begin(id, &pending.id)
             .map_err(|e| refused_run(e.detail))?;
-        self.pending = Some((id, pending));
+        self.pending = Some((id, Asked::Command, pending));
         Ok(())
+    }
+    /// Reads the syntax of a test file, which runs nothing of it.
+    pub fn outline(&mut self, id: Invocation, outline: &Outline) -> Result<(), Fault> {
+        if self.closed || self.pending.is_some() {
+            return Err(busy());
+        }
+        let method = hbs_wire::program::Method::Outline.as_str();
+        let pending = self.request(method, outline)?;
+        self.pending = Some((id, Asked::Outline, pending));
+        Ok(())
+    }
+    /// Runs one test, whose lines come as [`super::CallbackBody::Ask`].
+    pub fn start_test(&mut self, id: Invocation, run: &TestRun) -> Result<(), Fault> {
+        if self.closed || self.pending.is_some() {
+            return Err(busy());
+        }
+        let pending = self.request(hbs_wire::program::Method::Run.as_str(), run)?;
+        self.exchange
+            .begin_test(id, &pending.id)
+            .map_err(|e| refused_run(e.detail))?;
+        self.pending = Some((id, Asked::Test, pending));
+        Ok(())
+    }
+    fn request(&mut self, method: &str, body: &impl Body) -> Result<PendingResponse, Fault> {
+        let params = body.encode().map_err(|e| Fault::unencodable(&e))?;
+        self.connection
+            .request(method, Some(&params))
+            .map_err(|e| transport(&e))
     }
     pub fn poll(&mut self, cx: &mut Context<'_>) -> Poll<ProcessEvent> {
         if self.closed {
             return Poll::Pending;
         }
-        if let Some((id, outer)) = self.pending.as_mut()
+        if let Some((id, asked, outer)) = self.pending.as_mut()
             && let Poll::Ready(reply) = Pin::new(outer).poll(cx)
         {
-            let invocation = *id;
+            let (invocation, asked) = (*id, *asked);
             self.pending = None;
             self.exchange.end(invocation);
-            let result = reply
-                .map_err(|e| CompletionError::Lost(unanswered(&e)))
-                .and_then(|message| {
-                    let raw = message.raw().to_owned();
-                    if let Some(body) = message.field("error") {
-                        let decoded = ErrorObject::decode(body)
-                            .map_err(|_| CompletionError::Malformed(raw.clone()))?;
-                        if decoded.unknown_fields.is_empty()
-                            && let Known::Known(kind) = decoded.value.data.kind
-                            && decoded.value.code == kind.code()
-                        {
-                            return Err(CompletionError::Remote(kind, raw));
-                        }
-                        return Err(CompletionError::Malformed(raw));
-                    }
-                    let body = message
-                        .field("result")
-                        .ok_or_else(|| CompletionError::Malformed(raw.clone()))?;
-                    match finished(body) {
-                        Some(done) => Ok((done, raw)),
-                        None => Err(CompletionError::Malformed(raw)),
-                    }
-                });
-            return Poll::Ready(ProcessEvent::Finished { invocation, result });
+            return Poll::Ready(match asked {
+                Asked::Command => ProcessEvent::Finished {
+                    invocation,
+                    result: result(reply, finished),
+                },
+                Asked::Outline => ProcessEvent::Outlined {
+                    invocation,
+                    result: result(reply, whole).map(|(outlined, _)| outlined),
+                },
+                Asked::Test => ProcessEvent::Ended {
+                    invocation,
+                    result: result(reply, whole).map(|(ended, _)| ended),
+                },
+            });
         }
         match Pin::new(&mut self.events).poll_next(cx) {
             Poll::Pending => Poll::Pending,
@@ -347,7 +413,7 @@ impl PackProcess {
     }
     fn ended(&mut self, fault: Fault) -> Poll<ProcessEvent> {
         self.closed = true;
-        if let Some((id, _)) = self.pending.take() {
+        if let Some((id, ..)) = self.pending.take() {
             self.exchange.end(id);
         }
         Poll::Ready(ProcessEvent::Closed(fault))
@@ -417,7 +483,7 @@ impl PackProcess {
         self.connection.reap_within(limit);
     }
     pub fn close(&mut self) {
-        if let Some((id, _)) = self.pending.take() {
+        if let Some((id, ..)) = self.pending.take() {
             self.exchange.end(id);
         }
         self.closed = true;

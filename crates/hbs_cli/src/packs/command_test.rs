@@ -480,6 +480,8 @@ fn hand_call(peer: &mut PackProcess, launch: &Launch) -> Result<HandCall, Locali
                 )
                 .map_err(|fault| fault.words)?;
             }
+            // A command's process is asked for neither.
+            ProcessEvent::Outlined { .. } | ProcessEvent::Ended { .. } => {}
             ProcessEvent::Finished { invocation, result } => {
                 if invocation != launch.invocation {
                     return Err(why!("wrong parent invocation", "부모 호출이 다르다"));
@@ -875,6 +877,8 @@ fn exercise(
                 peer.answer_memory(id, req.ticket, body, &mut v)
                     .map_err(said)?;
             }
+            // A command's process is asked for neither.
+            ProcessEvent::Outlined { .. } | ProcessEvent::Ended { .. } => {}
             ProcessEvent::Finished { invocation, result } => {
                 if invocation != id {
                     return Err(why!("wrong parent invocation", "부모 호출이 다르다"));

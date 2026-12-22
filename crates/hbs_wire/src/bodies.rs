@@ -57,6 +57,7 @@ mod bundle_c;
 mod command;
 mod control;
 mod discovery;
+mod program;
 mod session;
 
 bodies!(

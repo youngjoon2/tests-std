@@ -25,6 +25,9 @@ pub fn callback(message: &Message) -> Option<(&Id, Method)> {
 #[derive(Debug, Default)]
 pub struct Exchange {
     active: Option<(hbs_engine::command::Invocation, Id)>,
+    /// The active request runs a test (ADR 0076): it may send `test.ask` and nothing else, and
+    /// a command may not send it.
+    test: bool,
     next: u64,
     pending: Option<(u64, Id)>,
 }
@@ -34,6 +37,8 @@ pub enum CallbackBody {
     Invoke(hbs_wire::command::Invoke),
     Wait(hbs_wire::command::Wait),
     Record(hbs_wire::command::Record),
+    /// A line of the running test.
+    Ask(hbs_wire::program::Ask),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -62,8 +67,19 @@ impl Exchange {
             });
         }
         self.active = Some((invocation, id.clone()));
+        self.test = false;
         self.next = 0;
         self.pending = None;
+        Ok(())
+    }
+    /// The same for the run of a test.
+    pub fn begin_test(
+        &mut self,
+        invocation: hbs_engine::command::Invocation,
+        id: &Id,
+    ) -> Result<(), Refused> {
+        self.begin(invocation, id)?;
+        self.test = true;
         Ok(())
     }
     /// Clear both directions before the next invocation can begin. A late result
@@ -93,7 +109,17 @@ impl Exchange {
             detail,
             raw: raw.map(|r| r.get().to_owned()),
         };
-        let (id, method) = callback(message).ok_or_else(|| refuse("unknown_callback".into()))?;
+        let (id, method) = match &message.kind {
+            MessageKind::Request { id, .. }
+                if self.test && method == hbs_wire::program::Method::Ask.as_str() =>
+            {
+                (id, None)
+            }
+            _ => callback(message)
+                .filter(|_| !self.test)
+                .map(|(id, method)| (id, Some(method)))
+                .ok_or_else(|| refuse("unknown_callback".into()))?,
+        };
         let (invocation, Id::String(parent)) = self
             .active
             .as_ref()
@@ -115,7 +141,8 @@ impl Exchange {
             }};
         }
         let body = match method {
-            Method::Invoke => {
+            None => CallbackBody::Ask(decode!(hbs_wire::program::Ask)),
+            Some(Method::Invoke) => {
                 let call = decode!(hbs_wire::command::Invoke);
                 // A callback's argument is a value: this host resolves no secret's marker.
                 if call.args.iter().any(|(_, arg)| arg.value().is_none()) {
@@ -123,9 +150,9 @@ impl Exchange {
                 }
                 CallbackBody::Invoke(call)
             }
-            Method::Wait => CallbackBody::Wait(decode!(hbs_wire::command::Wait)),
-            Method::Record => CallbackBody::Record(decode!(hbs_wire::command::Record)),
-            Method::Run => return Err(refuse("unknown_callback".into())),
+            Some(Method::Wait) => CallbackBody::Wait(decode!(hbs_wire::command::Wait)),
+            Some(Method::Record) => CallbackBody::Record(decode!(hbs_wire::command::Record)),
+            Some(Method::Run) => return Err(refuse("unknown_callback".into())),
         };
         if self.pending.is_some() {
             return Err(refuse("callback_pending".into()));
@@ -271,3 +298,5 @@ pub use process::{CompletionError, PackProcess, PackProgram, ProcessEvent};
 
 mod bind;
 pub use bind::{MemoryCallbacks, bind_callback};
+
+pub mod program;

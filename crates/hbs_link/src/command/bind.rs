@@ -45,6 +45,8 @@ pub fn bind_callback(
             label: r.label,
             value: annotation(&r.value, units)?,
         },
+        // `Exchange::receive` lets a command send none.
+        CallbackBody::Ask(_) => return Err("unknown_callback".to_owned()),
         CallbackBody::Invoke(c) => {
             let formal = name(&c.role)?;
             let actual = launch

@@ -88,6 +88,7 @@ impl ProfileBindings {
             inherited: vec![],
             pause_limit: None,
             idle_limit: None,
+            command_sets: vec![],
         };
         for entry in &s.entries {
             match entry {
@@ -135,6 +136,7 @@ impl ProfileBindings {
                         safe,
                         flash_regions: vec![],
                         target: None,
+                        aliases: vec![],
                     });
                 }
                 Entry::Feature { name: n } => p.features.push(name(n)?),

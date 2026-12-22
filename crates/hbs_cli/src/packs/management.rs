@@ -2,7 +2,7 @@
 //! its visible content pin, and the same pinned files survive through the mutation.
 use super::{bad, next_step, trust};
 use crate::{CliError, Install};
-use hbs_bench::{CommandEntry, DriverBody, RunSpec};
+use hbs_bench::RunSpec;
 use hbs_catalog::{PackPlace, PackState, Registry, RegistryProblem};
 use hbs_files::executable_pack::{Files, InstallRefusal, Interpreter, archive};
 use hbs_machine_store::{

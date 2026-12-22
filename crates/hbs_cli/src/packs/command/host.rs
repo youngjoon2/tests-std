@@ -330,6 +330,10 @@ impl Host {
                     }
                 }
             }
+            // Only the process of a Python or CSV test gives these (`packs::program`).
+            Wake::Peer(_, ProcessEvent::Outlined { .. } | ProcessEvent::Ended { .. }) => {
+                Woke::default()
+            }
             Wake::Peer(pack, ProcessEvent::Finished { invocation, result }) => {
                 let Some(active) = self.active.as_ref().filter(|active| {
                     active.launch.invocation == invocation && active.launch.pack == pack

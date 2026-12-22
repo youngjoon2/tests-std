@@ -9,8 +9,8 @@ use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Param, Reading, ReadingClass, Registry};
 use hbs_schema::language::LocalizedText;
 use hbs_schema::{
-    Decimal, Digest, Dimension, Name, Quantity, ScopeSeg, StepRef, Tolerance, Value,
-    ValueType, human_text,
+    Decimal, Diagnostic, DiagnosticData, DiagnosticKind, Digest, Dimension, Layer, Name, Quantity,
+    ScopeSeg, Severity, StepRef, Tolerance, Value, ValueType, human_text,
 };
 use hbs_text::TextDocument;
 
@@ -19,6 +19,7 @@ use crate::node::{
     PlanNode, PlanNodeKind, PlanSlot, PlanStep, PlanTestExpr, PlanValue, PlanWindow, SlotId,
     SlotKind, WindowAnchor, WindowEntry,
 };
+use super::calls::Finding;
 use crate::plan::{FileScope, Plan, PlanParts, PlanTest, RunnablePlan, SourceMap};
 use crate::step_slot::{EndRead, PlannedAnchor, SlotEntry, StepSlot};
 use crate::{CompareOp, OnFail};
@@ -122,11 +123,13 @@ pub enum LiveBound {
 
 /// The plan of a test file whose lines are asked for: every role of the profile, its tests with
 /// empty bodies. The tests go on after a failed expectation, as the rows of a CSV test do
-/// (`scenario-csv.md`). An error names the role that does not bind to a type.
+/// (`scenario-csv.md`). An error names the role that does not bind to a type. `findings`, the
+/// lines that do not resolve, refuse the plan, each with its text.
 pub fn live_plan(
     document: &TextDocument,
     digest: &Digest,
     tests: &[LiveTest],
+    findings: &[Finding],
     profile: &DutProfile,
     registry: &Registry,
 ) -> Result<Plan, LocalizedText> {
@@ -196,6 +199,28 @@ pub fn live_plan(
             sensitive: false,
         });
     }
+    let mut diagnostics = Vec::new();
+    for finding in findings {
+        let line = finding
+            .line
+            .checked_sub(1)
+            .and_then(|at| lines.get(at))
+            .ok_or_else(|| no_line(finding.line))?;
+        let (original, why) = (&finding.original, &finding.why);
+        let words = if original.is_empty() {
+            why.clone()
+        } else {
+            human_text!(|lang| "{}: {original}", "{}: {original}", why.text(lang))
+        };
+        diagnostics.push(Diagnostic::paired(
+            Severity::Unresolved,
+            Layer::Binding,
+            DiagnosticKind("unresolved"),
+            line.range,
+            words,
+            DiagnosticData::None,
+        ));
+    }
     let aliases = profile
         .roles
         .iter()
@@ -217,7 +242,7 @@ pub fn live_plan(
         }],
         tests: bound,
         slots,
-        diagnostics: Vec::new(),
+        diagnostics,
         foreign: Vec::new(),
         suite: None,
         captures: Vec::new(),

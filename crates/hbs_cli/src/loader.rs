@@ -44,6 +44,7 @@ use crate::diagnostic::{count_errors, line, place, utf8_place};
 use crate::error::CliError;
 use crate::install::Install;
 use crate::load_text::{self, ProblemLines};
+use crate::packs::program::Form;
 use crate::text::{self, say};
 
 /// The test files of a load (`hbs_cli.md` 20.4 A10): the plan is built of them in this order.
@@ -131,6 +132,8 @@ pub(crate) struct Inputs {
     /// first input file with that digest (the order of `plan_shown`), for the place of a
     /// refusing diagnostic or of a refusal of preflight.
     pub(crate) plan_files: Vec<(PathBuf, TextDocument)>,
+    /// The tests of a Python or CSV file (ADR 0076), when the load is of one.
+    pub(crate) live: Option<crate::packs::program::Tests>,
     /// The run suite of a suite run (ADR 0058): its file, its decoded value, and its scope file
     /// with the files its imports reach, in closure order.
     pub(crate) suite: Option<SuiteRead>,
@@ -894,6 +897,131 @@ impl Loader<'_, '_> {
     }
 }
 
+/// A9: the facts of the profile's images.
+fn image_facts(chain: &Chain, profile: &DutProfile) -> Vec<ImageFact> {
+    profile
+        .images
+        .iter()
+        .map(|image| ImageFact {
+            name: image.name.clone(),
+            state: image_state(&chain.layer_of(profile.source_of("image")).file.path, image),
+        })
+        .collect()
+}
+
+impl Loader<'_, '_> {
+    /// A Python or CSV test that this load does not take, with why.
+    fn live_refused(&mut self, detail: LocalizedText) -> CliError {
+        self.stop(Stop::words(
+            hbs_schema::human_text!(
+                |lang| "hbs: Python or CSV test: Unavailable ({})",
+                "hbs: 파이썬·CSV 테스트: 쓸 수 없음({})",
+                detail.text(lang)
+            ),
+            CliError::LiveTest { detail },
+        ))
+    }
+
+    /// The steps A1 to A10 for a Python or CSV test (ADR 0076): the file, its project, the
+    /// registry, the profile, its model and its images as for every test; then the tests of the
+    /// file, held against the command sets the profile names, and the plan whose lines the tests
+    /// ask for as they run. A file with a line that does not resolve has a plan that refuses.
+    fn live(
+        mut self,
+        form: Form,
+        test: &InputRef,
+        request: &Request<'_>,
+        install: &Install,
+        root: Option<&hbs_machine_store::read::StoreRoot>,
+        out: Option<PathBuf>,
+    ) -> Result<Loaded, CliError> {
+        let file = read_input_limited(
+            &test.path,
+            test.expected.as_ref(),
+            InputClass::Test.limits(),
+        )
+        .map_err(|error| self.stop(Stop::input(error)))?;
+        let document = text_of(&test.path, &file).map_err(|stop| self.stop(stop))?;
+        let project = self.project(&[test.path.as_path()])?;
+        let trusted = root.or(install.machine_root());
+        let Registered {
+            snapshot,
+            packs,
+            drivers,
+            ..
+        } = self.registry(install, project.as_ref(), trusted)?;
+        let registry = Arc::clone(&snapshot.registry);
+        let units = registry.units();
+        let expected: Vec<Digest> = request.dut.expected.iter().cloned().collect();
+        let (chain, profile) = read_chain(&request.dut.path, &expected, units);
+        self.read.dut = chain.shown().collect();
+        let profile = profile.map_err(|stop| self.stop(stop))?;
+        let model = self.model(&chain, &profile, units)?;
+        let images = image_facts(&chain, &profile);
+        let live = crate::packs::program::read(
+            form,
+            document.as_str(),
+            &profile,
+            &registry,
+            &packs,
+            trusted,
+        );
+        let plan = hbs_plan::program::live::live_plan(
+            &document,
+            &file.digest,
+            &live.tests,
+            &live.findings,
+            &profile,
+            &registry,
+        )
+        .map_err(|why| self.live_refused(why))?;
+        let named = [(file.digest.clone(), test.path.clone())];
+        let mut lines = Lines::new(&named);
+        lines.file(
+            &Shown {
+                path: test.path.clone(),
+                document: document.clone(),
+                diagnostics: plan.diagnostics().to_vec(),
+            },
+            true,
+        );
+        let read = &self.read;
+        for shown in read.project.iter().chain(&read.dut).chain(&read.model) {
+            lines.file(shown, true);
+        }
+        lines.problems(&read.registry);
+        for line in &lines.lines {
+            say(self.err, line);
+        }
+        Ok(Loaded {
+            plan,
+            findings: lines.findings,
+            out,
+            inputs: Inputs {
+                tests: vec![(file, Vec::new())],
+                snapshot,
+                packs,
+                drivers,
+                dut: chain.files(),
+                profile,
+                model,
+                procedures: Vec::new(),
+                listed: Vec::new(),
+                listed_of_tests: vec![Vec::new()],
+                pinned_packs: project
+                    .as_ref()
+                    .map(|(_, project)| project.packs.iter().map(|pin| pin.id.clone()).collect())
+                    .unwrap_or_default(),
+                project: project.map(|(folder, _)| folder),
+                images,
+                plan_files: vec![(test.path.clone(), document)],
+                live: Some(live),
+                suite: None,
+            },
+        })
+    }
+}
+
 /// Steps A0 to A10 of `hbs_cli.md` 20.4. On success every diagnostic and every registry
 /// problem line is written to `err` in the order of 20.5 item 2.
 pub(crate) fn load(
@@ -1218,6 +1346,20 @@ pub(crate) fn load_at(
         }
     };
 
+    // A Python or CSV test (ADR 0076) is loaded by itself: its lines are not the script's.
+    if let Some((form, test)) = given
+        .iter()
+        .find_map(|test| Form::of(&test.path).map(|form| (form, *test)))
+    {
+        if given.len() > 1 || request.suite.is_some() {
+            return Err(loader.live_refused(hbs_schema::human_text!(
+                "a Python or CSV test runs as the one test file of its run",
+                "파이썬·CSV 테스트는 한 실행에 테스트 파일 하나로만 돌림"
+            )));
+        }
+        return loader.live(form, test, request, install, root, out);
+    }
+
     // A run suite (ADR 0058): its file, then its scope file after the test files.
     let suite = match request.suite {
         Some(suite) => {
@@ -1348,14 +1490,7 @@ pub(crate) fn load_at(
         .collect();
 
     // A9: the images.
-    let images: Vec<ImageFact> = profile
-        .images
-        .iter()
-        .map(|image| ImageFact {
-            name: image.name.clone(),
-            state: image_state(&chain.layer_of(profile.source_of("image")).file.path, image),
-        })
-        .collect();
+    let images = image_facts(&chain, &profile);
 
     // A10: the plan input of each test file (`hbs_plan::assemble`, FX-GEN-W request 1): the
     // file and its closure, the procedure files of every layer of the run's profile, those of
@@ -1552,6 +1687,7 @@ pub(crate) fn load_at(
         project: project.map(|(folder, _)| folder),
         images,
         plan_files,
+        live: None,
         suite: suite.map(|(value, file, _)| SuiteRead {
             file,
             value,

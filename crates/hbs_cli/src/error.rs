@@ -23,6 +23,10 @@ pub enum CliError {
     GroupReach {
         detail: hbs_schema::language::LocalizedText,
     },
+    /// A Python or CSV test this command does not run (ADR 0076): why, in both languages.
+    LiveTest {
+        detail: hbs_schema::language::LocalizedText,
+    },
     BenchRequest(hbs_wire::control::ErrorKind, Option<String>),
     MachineHost {
         detail: hbs_schema::language::LocalizedText,
@@ -216,6 +220,7 @@ impl CliError {
             CliError::BenchRequest(..)
             | CliError::MachineHost { .. }
             | CliError::GroupReach { .. }
+            | CliError::LiveTest { .. }
             | CliError::Machine(_)
             | CliError::Link(_)
             | CliError::Control { .. }

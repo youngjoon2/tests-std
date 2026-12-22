@@ -10,7 +10,7 @@
 //! whatever way it ends, the walk leaves the body and cleans up.
 
 use hbs_plan::PlanNode;
-use hbs_plan::program::live::{LiveBound, LiveLine, LivePlace};
+use hbs_plan::program::live::{LiveBound, LivePlace};
 use hbs_plan::step_slot::SlotEntry;
 use hbs_record::{CommandValue, EventBody, NodeErrorEvent, NodePhase};
 use hbs_schema::language::LocalizedText;
@@ -19,6 +19,10 @@ use hbs_schema::{Detail, Nanos, StepRef, Value, Verdict};
 use crate::engine::{Engine, EngineError};
 use crate::run::{Run, Stage, unexpected};
 use crate::walk;
+
+// What a line is made of, for the host that reads it from the program.
+pub use hbs_plan::ObserveMode;
+pub use hbs_plan::program::live::{LiveCondition, LiveLine, LiveReading, LiveValue};
 
 /// The lines one test may ask for: a loop that never ends stops here when every round asks.
 pub const MAX_ASKS: u32 = 20_000;

@@ -364,7 +364,7 @@ pub(crate) fn bench_error_in(
         },
         E::MachineHost { detail, .. } => detail.text(lang).to_owned(),
         E::Control { words } => words.text(lang).to_owned(),
-        E::GroupReach { detail } => detail.text(lang).to_owned(),
+        E::GroupReach { detail } | E::LiveTest { detail } => detail.text(lang).to_owned(),
         E::Output { detail, .. } => hbs_schema::human_format!(
             lang,
             "hbs: Output: Unavailable ({})",

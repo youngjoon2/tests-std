@@ -53,24 +53,7 @@ pub(crate) fn selected(
                 "선택한 팩의 실행 허용 없음"
             )
         })?;
-    let mut places = candidates.iter().filter(|p| {
-        p.id.as_ref() == Some(name)
-            && p.digest.as_ref() == Some(&pack.digest)
-            && p.state == pack.state
-            && pack.places.contains(&p.place)
-    });
-    let place = places.next().ok_or_else(|| {
-        hbs_schema::human_text!(
-            "no run location matches the permitted pack",
-            "허용한 팩과 일치하는 실행 위치 없음"
-        )
-    })?;
-    if places.next().is_some() {
-        return Err(hbs_schema::human_text!(
-            "the same pack has two or more run locations",
-            "같은 팩의 실행 위치가 둘 이상"
-        ));
-    }
+    let (_, place) = located(pack, candidates)?;
     let files = Arc::new(Files::read_paired(&place.folder)?);
     if def.id != *id || files.manifest.id != *name || files.digest != pack.digest {
         return Err(hbs_schema::human_text!(
@@ -102,6 +85,31 @@ pub(crate) fn selected(
         _files: files,
         _interpreter: interpreter.map(Arc::new),
     })
+}
+/// The one folder of `pack` among those the load read, with its place in them.
+pub(crate) fn located<'a>(
+    pack: &hbs_catalog::PackEntry,
+    candidates: &'a [PackFiles],
+) -> Result<(usize, &'a PackFiles), LocalizedText> {
+    let mut places = candidates.iter().enumerate().filter(|(_, p)| {
+        p.id.as_ref() == Some(&pack.id)
+            && p.digest.as_ref() == Some(&pack.digest)
+            && p.state == pack.state
+            && pack.places.contains(&p.place)
+    });
+    let place = places.next().ok_or_else(|| {
+        hbs_schema::human_text!(
+            "no run location matches the permitted pack",
+            "허용한 팩과 일치하는 실행 위치 없음"
+        )
+    })?;
+    if places.next().is_some() {
+        return Err(hbs_schema::human_text!(
+            "the same pack has two or more run locations",
+            "같은 팩의 실행 위치가 둘 이상"
+        ));
+    }
+    Ok(place)
 }
 pub(crate) fn launch_trust(
     files: &Files,
