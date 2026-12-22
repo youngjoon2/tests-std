@@ -271,6 +271,9 @@ pub enum Input {
     /// Session safety and control inputs (contract 32a, section 17).
     Safety(Box<crate::SafetyInput>),
     Command(Box<crate::command::Input>),
+    /// What the program of a live test asks for, or its end (ADR 0076). An input of a program
+    /// that is over gives nothing.
+    Program(crate::program::Input),
     /// The host opened the plan's roles. The first input of every run.
     Started {
         now: Nanos,
@@ -382,6 +385,9 @@ pub enum Effect {
     /// Host work for session safety. Device calls still use `Call` and `CheckedCall`.
     Safety(crate::SafetyEffect),
     Command(Box<crate::command::Effect>),
+    /// The program of a live test: run it, answer it, end it. While it runs its own code nothing
+    /// else is outstanding and the simulator's clock stands.
+    Program(crate::program::Effect),
     /// Send this call once, with this deadline.
     Call {
         call: CheckedCall,

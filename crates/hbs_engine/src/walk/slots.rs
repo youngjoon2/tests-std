@@ -11,8 +11,10 @@
 //! to an open slot.
 
 use hbs_catalog::ReadingClass;
-use hbs_plan::step_slot::{EndRead, OrderedExpect, PlannedAnchor, SlotEntry, StepSlot};
-use hbs_plan::{ObserveMode, ObservedSource, PlanNodeKind, PlanStep, SlotId};
+use hbs_plan::step_slot::{
+    EndRead, OrderedExpect, PlannedAnchor, SlotEntry, StepSlot, observed_key,
+};
+use hbs_plan::{ObserveMode, ObservedSource, Observer, PlanNodeKind, PlanStep, SlotId};
 use hbs_record::version6::{Overrun, OverrunCause, SlotAnchor, SlotEvent};
 use hbs_record::{EventBody, Flow, Mode, ReadCause, VerdictNote};
 use hbs_schema::{InconclusiveReason, Name, Nanos, NotEvaluatedReason, StepRef, TimeSpan, Verdict};
@@ -77,6 +79,12 @@ pub(super) struct SlotRun {
     /// The event lines the slot before it prepared on the grid whose values were known then:
     /// armed already, they join its lines when it opens (round 3 of package SLOT-N2, J192).
     ready: Vec<EventLine>,
+    /// A live test's slot (ADR 0076): one line per event reading of the opened roles, armed with
+    /// the slot, that keeps every item since. A line asked for later judges from there.
+    tape: Vec<EventLine>,
+    /// The event expectations asked for so far, by what they watch, each with the index of its
+    /// line: the k-th of one key is judged on the k-th event of it.
+    asked: Vec<(usize, OrderedExpect)>,
 }
 
 /// Where a slot is.
@@ -376,6 +384,29 @@ pub(super) fn ordered_line(
     })
 }
 
+/// The event line of one observer under a slot.
+fn observed_line(
+    run: &Run,
+    cx: &Context,
+    observer: &Observer,
+    kind: EventKind,
+    place: (usize, usize),
+    iters: &[Iter],
+) -> Result<EventLine, EngineError> {
+    let ObservedSource::Reading(reading) = &observer.observation.source else {
+        return Err(lost_place());
+    };
+    let shape = Shape {
+        step: rewrite(&observer.step, iters),
+        mode: judge::window_mode(observer.mode),
+        kind,
+        place,
+        slot: None,
+        notes: Vec::new(),
+    };
+    event_line(run, cx, shape, reading, Some(&observer.observation.test))
+}
+
 /// The event lines of a slot, each at `(0, its entry)`: its event observers, its `let` lines of
 /// an event reading and its ordered expectations, as a slot's lines ([`EventLine::in_slot`]).
 fn event_lines(
@@ -384,6 +415,9 @@ fn event_lines(
     slot: &StepSlot,
     iters: &[Iter],
 ) -> Result<Vec<EventLine>, EngineError> {
+    if cx.live() {
+        return carriers(run, cx, &rewrite(&slot.step, iters));
+    }
     let mut lines = Vec::new();
     for (e, entry) in slot.entries.iter().enumerate() {
         let line = match entry {
@@ -399,15 +433,7 @@ fn event_lines(
                     (ObserveMode::Never, None) => EventKind::Never,
                     _ => return Err(mismatch(&reading.role)),
                 };
-                let shape = Shape {
-                    step: rewrite(&observer.step, iters),
-                    mode: judge::window_mode(observer.mode),
-                    kind,
-                    place: (0, e),
-                    slot: None,
-                    notes: Vec::new(),
-                };
-                event_line(run, cx, shape, reading, Some(&observer.observation.test))?
+                observed_line(run, cx, observer, kind, (0, e), iters)?
             }
             SlotEntry::Let(planned) => {
                 let ObservedSource::Reading(reading) = &planned.reading else {
@@ -432,6 +458,126 @@ fn event_lines(
         lines.push(line.in_slot());
     }
     Ok(lines)
+}
+
+/// The lines of a live test's slot before anything is asked for ([`SlotRun::tape`]).
+fn carriers(run: &Run, cx: &Context, step: &StepRef) -> Result<Vec<EventLine>, EngineError> {
+    let mut lines = Vec::new();
+    for opened in &run.opened {
+        let kind = cx.kind(&opened.role)?;
+        for reading in &kind.readings {
+            let offered = reading
+                .group
+                .as_ref()
+                .is_none_or(|group| opened.groups.contains(group));
+            let field = reading
+                .default_field
+                .clone()
+                .or_else(|| reading.fields.first().map(|field| field.name.clone()));
+            let Some(field) = field.filter(|_| {
+                offered
+                    && reading.class == ReadingClass::Event
+                    && reading.derived.is_none()
+                    && !kind.resources.is_sensitive(&reading.name)
+            }) else {
+                continue;
+            };
+            let line = EventLine::new(
+                step.clone(),
+                Mode::Expect,
+                EventKind::Expect,
+                opened.role.clone(),
+                reading.name.clone(),
+                field,
+                Vec::new(),
+                Test::Occurs,
+                None,
+                Vec::new(),
+                None,
+                Vec::new(),
+                (0, lines.len()),
+            );
+            lines.push(line.in_slot());
+        }
+    }
+    Ok(lines)
+}
+
+/// A line a live test asks for in its open slot (ADR 0076): it is judged over the slot's
+/// `[S, E]` as a line under `slot` in the plan is, what came since the slot was armed counted.
+pub(super) fn add_live(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    entry: SlotEntry,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let slot = section
+        .frames
+        .iter_mut()
+        .rev()
+        .find_map(|frame| frame.slot.as_deref_mut())
+        .filter(|slot| slot.phase == SlotPhase::Lines)
+        .ok_or_else(lost_place)?;
+    let observer = match entry {
+        SlotEntry::EndRead(read) => {
+            slot.lines.push(SlotLine::EndRead(Box::new(EndReadLine {
+                step: read.step.clone(),
+                planned: read,
+                judged: None,
+            })));
+            if slot.paused {
+                pause(slot, &mut run.slots, run.now);
+            }
+            return Ok(());
+        }
+        SlotEntry::Observer(observer) => observer,
+        _ => return Err(lost_place()),
+    };
+    let ObservedSource::Reading(reading) = &observer.observation.source else {
+        return Err(lost_place());
+    };
+    let new = slot.lines.len();
+    let (at, line) = if observer.mode == ObserveMode::Expect {
+        let key = observed_key(reading);
+        let group = match slot.asked.iter().position(|(_, group)| group.key == key) {
+            Some(group) => group,
+            None => {
+                let lines = Vec::new();
+                slot.asked.push((new, OrderedExpect { key, lines }));
+                slot.asked.len() - 1
+            }
+        };
+        let (at, group) = slot.asked.get_mut(group).ok_or_else(lost_place)?;
+        group.lines.push(observer.clone());
+        let line = if group.lines.len() == 1 {
+            observed_line(run, cx, &observer, EventKind::Expect, (0, *at), &[])?
+        } else {
+            ordered_line(run, cx, group, (0, *at), &[])?
+        };
+        (*at, line)
+    } else {
+        let line = observed_line(run, cx, &observer, EventKind::Never, (0, new), &[])?;
+        (new, line)
+    };
+    let line = line.in_slot();
+    let line = match slot.tape.iter().find(|carrier| line.follows(carrier)) {
+        Some(carrier) => line.adopt(carrier),
+        None => line,
+    };
+    let span = Span {
+        start: slot.start,
+        end: slot.end,
+    };
+    let line = open_event(run, cx, line, span, out)?;
+    match slot.lines.get_mut(at) {
+        Some(had) => *had = line,
+        None => slot.lines.push(line),
+    }
+    if slot.paused {
+        pause(slot, &mut run.slots, run.now);
+    }
+    Ok(())
 }
 
 /// A slot step was entered (its `enter` written, its frame pushed): its slot begins to open.
@@ -507,6 +653,8 @@ pub(super) fn begin(
         next: None,
         end_read: None,
         ready,
+        tape: Vec::new(),
+        asked: Vec::new(),
     }));
     Ok(())
 }
@@ -614,6 +762,7 @@ fn open(
     let frame = top(section)?;
     let slot = frame.slot.as_deref_mut().ok_or_else(lost_place)?;
     slot.lines = lines;
+    slot.tape = armed;
     slot.phase = SlotPhase::Lines;
     Ok(())
 }
@@ -861,12 +1010,17 @@ fn prepared(
         let next = next_slot(cx, &section.frames)?;
         let frame = top(section)?;
         let slot = frame.slot.as_deref_mut().ok_or_else(lost_place)?;
-        let Some(next) = next else {
-            slot.next_ready = slot.lines_done;
-            return Ok(true);
+        let lines = if cx.live() {
+            // Whether a slot comes next is known only when the program asks for it.
+            carriers(run, cx, &slot.step)?
+        } else {
+            let Some(next) = next else {
+                slot.next_ready = slot.lines_done;
+                return Ok(true);
+            };
+            slot.next_slot = Some(rewrite(&next.step, iters));
+            event_lines(run, cx, next, iters)?
         };
-        slot.next_slot = Some(rewrite(&next.step, iters));
-        let lines = event_lines(run, cx, next, iters)?;
         if lines.is_empty() {
             slot.next_ready = Some(run.now);
             return Ok(true);
@@ -1305,9 +1459,11 @@ pub(super) fn event_lines_mut<'f>(
             ready,
             lines: own,
             next,
+            tape,
             ..
         } = slot;
         lines.extend(ready.iter_mut());
+        lines.extend(tape.iter_mut());
         if open {
             for line in own {
                 if let SlotLine::Watcher(Watcher::Event(line)) = line {

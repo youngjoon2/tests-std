@@ -1249,6 +1249,9 @@ impl Section {
 struct Ctx {
     part: Part,
     on_fail: OnFail,
+    /// The lines of the part are asked for as it runs (ADR 0076): a failed expectation stops
+    /// nothing, and what asks reads the verdict.
+    live: bool,
     owner: Owner,
     test: Option<usize>,
 }
@@ -1258,12 +1261,14 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
     let file_ctx = |part| Ctx {
         part,
         on_fail: OnFail::Stop,
+        live: false,
         owner: Owner::File(file),
         test: None,
     };
     let suite_ctx = |part| Ctx {
         part,
         on_fail: OnFail::Stop,
+        live: false,
         owner: Owner::Suite,
         test: None,
     };
@@ -1287,6 +1292,7 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
             let ctx = |part| Ctx {
                 part,
                 on_fail,
+                live: cx.live(),
                 owner: Owner::Test(index),
                 test: Some(index),
             };
@@ -1746,7 +1752,10 @@ pub(crate) fn step(
     // A slot step whose last line is done notes the instant before any sample of it is read
     // (ADR 0067: `lines_done`).
     if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx) {
-        slots::note_lines_done(cx, section, run.now)?;
+        // A live test's lines are done when its program ends the slot.
+        if !run.program.as_ref().is_some_and(crate::program::Active::open) {
+            slots::note_lines_done(cx, section, run.now)?;
+        }
         // An error of a slot's line stops the part at once (J192 judgment 7).
         if !run.control.paused {
             slots::erred(section, ctx, run.now);
@@ -1833,6 +1842,7 @@ pub(crate) fn step(
             let ctx = Ctx {
                 part: Part::FileSetup,
                 on_fail: OnFail::Stop,
+                live: false,
                 owner: Owner::File(file),
                 test: None,
             };
@@ -1943,6 +1953,7 @@ pub(crate) fn step(
             let ctx = Ctx {
                 part: Part::FileTeardown,
                 on_fail: OnFail::Stop,
+                live: false,
                 owner: Owner::File(file),
                 test: None,
             };
@@ -1990,6 +2001,7 @@ pub(crate) fn step(
             let ctx = Ctx {
                 part: Part::FileSetup,
                 on_fail: OnFail::Stop,
+                live: false,
                 owner: Owner::Suite,
                 test: None,
             };
@@ -2020,6 +2032,7 @@ pub(crate) fn step(
             let ctx = Ctx {
                 part: Part::FileTeardown,
                 on_fail: OnFail::Stop,
+                live: false,
                 owner: Owner::Suite,
                 test: None,
             };
@@ -2410,6 +2423,7 @@ fn test_step(
     let ctx = |part| Ctx {
         part,
         on_fail: planned.on_fail,
+        live: cx.live(),
         owner: Owner::Test(test.test),
         test: Some(test.test),
     };
@@ -3835,6 +3849,7 @@ fn stop_of(ctx: Ctx, verdict: Verdict, watch: bool) -> Option<Stop> {
     }
     match verdict {
         Verdict::Error => Some(Stop::Error),
+        Verdict::Fail if ctx.live => None,
         Verdict::Fail if watch => Some(Stop::Watch),
         Verdict::Fail => Some(match ctx.on_fail {
             OnFail::Stop => Stop::Failure,
@@ -4268,6 +4283,7 @@ pub(crate) fn leave_all(
                     let ctx = Ctx {
                         part: Part::FileSetup,
                         on_fail: OnFail::Stop,
+                        live: false,
                         owner: Owner::File(walk.file),
                         test: None,
                     };
@@ -4311,6 +4327,7 @@ pub(crate) fn leave_all(
                     let ctx = Ctx {
                         part: Part::FileSetup,
                         on_fail: OnFail::Stop,
+                        live: false,
                         owner: Owner::Suite,
                         test: None,
                     };
@@ -4360,6 +4377,7 @@ pub(crate) fn leave_all(
             let ctx = |part| Ctx {
                 part,
                 on_fail: planned.map_or(OnFail::Stop, |planned| planned.on_fail),
+                live: cx.live(),
                 owner: Owner::Test(test.test),
                 test: Some(test.test),
             };
@@ -4513,6 +4531,139 @@ fn top(section: &mut Section) -> Result<&mut Frame, EngineError> {
     section.frames.last_mut().ok_or_else(lost_place)
 }
 
+/// Where the walk stands in the body of a live test (ADR 0076).
+pub(crate) struct LivePlace {
+    /// The innermost scope the next line stands in.
+    pub(crate) step: StepRef,
+    /// The block of the plan the next line is put at the end of.
+    pub(crate) at: Vec<usize>,
+    /// How many scopes are open, the body itself counted.
+    pub(crate) depth: usize,
+    pub(crate) in_slot: bool,
+}
+
+fn live_body(walk: &Walk) -> Option<(usize, &Section)> {
+    match &walk.at {
+        FileAt::Tests(Tests {
+            test:
+                Some(TestRun {
+                    test,
+                    at: TestAt::Body(section),
+                    ..
+                }),
+            ..
+        }) if !section.frames.is_empty() && section.stopped.is_none() => Some((*test, section)),
+        _ => None,
+    }
+}
+
+/// The test whose body the walk stands in.
+pub(crate) fn live_test(walk: &Walk) -> Option<usize> {
+    live_body(walk).map(|(test, _)| test)
+}
+
+pub(crate) fn live_place(walk: &Walk, cx: &Context) -> Result<Option<LivePlace>, EngineError> {
+    let Some((test, section)) = live_body(walk) else {
+        return Ok(None);
+    };
+    let Some(top) = section.frames.last() else {
+        return Ok(None);
+    };
+    let step = match section.frames.iter().rev().find_map(|f| f.scope.as_ref()) {
+        Some(scope) => scope.step.clone(),
+        None => {
+            let planned = cx.script()?.plan().tests().get(test);
+            planned.ok_or_else(lost_place)?.step.clone()
+        }
+    };
+    Ok(Some(LivePlace {
+        step,
+        at: top.path.at.clone(),
+        depth: section.frames.len(),
+        in_slot: section.frames.iter().any(|frame| frame.slot.is_some()),
+    }))
+}
+
+/// The end of what a live body holds: its program is started, answered, or given what it asked
+/// for. `true` when the block the walk stands in is over; else the walk goes on, or waits for
+/// the program when it is [`crate::program::Active::resting`].
+fn live_next(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    use crate::program::{Active, At, Due, End, ProgramId, failed, note};
+    let test = ctx.test.ok_or_else(lost_place)?;
+    let depth = section.frames.len();
+    let Some(active) = run.program.as_mut().filter(|active| active.test == test) else {
+        if let Some(old) = run.program.take().filter(|old| old.at != At::Done) {
+            out.push(Effect::Program(crate::program::Effect::Cancel(old.id)));
+        }
+        run.programs_started += 1;
+        let id = ProgramId(run.programs_started);
+        run.program = Some(Active::new(id, test));
+        out.push(Effect::Program(crate::program::Effect::Launch { id, test }));
+        return Ok(false);
+    };
+    let stop = match active.due.take() {
+        None => None,
+        Some(Due::Refused(step, why)) => {
+            let cause = Detail {
+                kind: "line_refused".to_owned(),
+                text: Some(why.korean),
+            };
+            record(out, failed(step, cause));
+            Some(Stop::Error)
+        }
+        // What the line decided as it was taken is looked at before the program is answered.
+        Some(Due::Entry(entry)) => {
+            slots::add_live(run, cx, section, *entry, out)?;
+            return Ok(false);
+        }
+        Some(Due::Note(step, label, text)) => {
+            record(out, note(step, label, text, run.now, cx.clock()));
+            None
+        }
+        Some(Due::Ended(_, End::Returned)) => None,
+        Some(Due::Ended(step, End::Asserted { text, .. })) => {
+            let label = "assert".to_owned();
+            record(out, note(step.clone(), label, text, run.now, cx.clock()));
+            let judged = Judgement::bare(Verdict::Fail);
+            verdict(out, cx, step, Mode::Expect, judged);
+            Some(Stop::Failure)
+        }
+        Some(Due::Ended(step, End::Failed { why, .. })) => {
+            record(out, failed(step, why));
+            Some(Stop::Error)
+        }
+    };
+    if let Some(stop) = stop {
+        run_stop(run, cx, section, ctx, stop, Some(Vec::new()), out)?;
+        return Ok(false);
+    }
+    let active = run.program.as_mut().ok_or_else(lost_place)?;
+    match active.at {
+        At::Thinking => {
+            active.resting = true;
+            Ok(false)
+        }
+        At::Closing { depth: to, .. } if depth > to => Ok(true),
+        At::Working { ticket } | At::Closing { ticket, .. } => {
+            active.note(out);
+            let value = match run.slots.get(hbs_plan::program::live::VALUE) {
+                Slot::Filled(filled) if active.reads => Some(filled.value.clone()),
+                _ => None,
+            };
+            let answer = active.answer(ticket, value);
+            out.push(answer);
+            Ok(false)
+        }
+        At::Done => Ok(true),
+    }
+}
+
 /// One step of the top frame of a part. `true` when an identity mismatch ended the walk.
 fn part_step(
     run: &mut Run,
@@ -4564,6 +4715,9 @@ fn part_step(
     let frame = top(section)?;
     let nodes = block(cx, &frame.path)?;
     let Some(node) = nodes.get(frame.next) else {
+        if ctx.live && ctx.part == Part::Body && !live_next(run, cx, section, ctx, out)? {
+            return Ok(false);
+        }
         if slots::lines_ended(section, run.now)? {
             slots::ending(run, cx, section, ctx, watches, out)?;
             return Ok(false);

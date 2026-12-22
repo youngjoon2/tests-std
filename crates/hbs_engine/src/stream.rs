@@ -305,6 +305,9 @@ pub(crate) struct EventLine {
     /// the places they fill stand, the places after them are not observed (ADR 0067, "그
     /// 자리부터"; round 3 of package SLOT-N2).
     keyed_before_break: Option<usize>,
+    /// How many of the held items came before the coverage broke, for a line that took them
+    /// over ([`EventLine::adopt`]).
+    held_before_break: Option<usize>,
     decided: bool,
     early: Option<Early>,
     /// An `expect`: the origin of the last item inside or across its judging interval that was
@@ -323,6 +326,8 @@ pub(crate) struct EventLine {
     /// The items held until the window opens ([`HeldItem`]): `Some` for a line whose window start
     /// is not known when it is armed, until the window opens.
     held: Option<Vec<HeldItem>>,
+    /// The line took over the items of another ([`EventLine::adopt`]).
+    adopted: bool,
     /// A line of a step's slot (ADR 0067): what it decides is kept for the slot's end
     /// ([`EventLine::kept`]), not written at once.
     pub(crate) deferred: bool,
@@ -386,6 +391,7 @@ impl EventLine {
             seen: false,
             broken: false,
             keyed_before_break: None,
+            held_before_break: None,
             decided: false,
             early: None,
             weak_seen: None,
@@ -394,6 +400,7 @@ impl EventLine {
             parts: Vec::new(),
             keyed: Vec::new(),
             held: None,
+            adopted: false,
             deferred: false,
             kept: None,
         }
@@ -473,6 +480,26 @@ impl EventLine {
 
     pub(crate) fn decided(&self) -> bool {
         self.decided
+    }
+
+    /// Whether the line can take over what `carrier` took: they read one stream.
+    pub(crate) fn follows(&self, carrier: &EventLine) -> bool {
+        self.role == carrier.role && *self.subscribes() == *carrier.subscribes()
+    }
+
+    /// A line asked for in an open slot judges what the slot took since it was armed: the
+    /// stream, the barrier, the coverage and every item so far are those of `carrier`, which
+    /// has no filter and decides nothing (ADR 0076). It opens after this.
+    pub(crate) fn adopt(mut self, carrier: &EventLine) -> EventLine {
+        self.stream = carrier.stream;
+        self.arm = carrier.arm;
+        self.seen = carrier.seen;
+        self.broken = carrier.broken;
+        self.keyed_before_break = carrier.keyed_before_break;
+        self.held_before_break = carrier.held_before_break;
+        self.held.clone_from(&carrier.held);
+        self.adopted = true;
+        self
     }
 
     /// The start `js` of the line's judging interval once its window is open; `None` while it
@@ -559,6 +586,7 @@ impl EventLine {
         if !self.broken {
             self.broken = true;
             self.keyed_before_break = Some(self.keyed.len());
+            self.held_before_break = self.held.as_ref().map(Vec::len);
         }
     }
 
@@ -604,7 +632,11 @@ impl EventLine {
         // The items held while the window's start was not known count now, in order (a slot's
         // line, an ordered expectation).
         if let Some(held) = self.held.take() {
-            for item in held {
+            let before = self.held_before_break.filter(|_| self.adopted);
+            for (index, item) in held.into_iter().enumerate() {
+                if before == Some(index) {
+                    self.keyed_before_break = Some(self.keyed.len());
+                }
                 if let Some(outcome) =
                     self.take(span, item.evidence, &item.item, item.watermark, item.at)
                 {

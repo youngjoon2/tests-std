@@ -80,8 +80,8 @@ pub enum UnsupportedCause {
 /// ```
 #[derive(Debug)]
 pub struct Engine {
-    context: Context,
-    run: Run,
+    pub(crate) context: Context,
+    pub(crate) run: Run,
     /// The host verified the digest and this engine inspected the selected operations.
     verified_bundle: Option<(hbs_schema::Digest, Vec<Name>)>,
     /// The accounted final channel states of an interactive bench. One-shot runs keep no
@@ -575,6 +575,22 @@ impl Engine {
     /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
+        let Input::Program(asked) = &input else {
+            return self.take(input);
+        };
+        let Some((bound, grown)) = self.grow(asked)? else {
+            return Ok(Vec::new());
+        };
+        self.run.program_bound = Some(bound);
+        let taken = self.take(input);
+        self.run.program_bound = None;
+        if taken.is_err() {
+            self.shrink(&grown);
+        }
+        taken
+    }
+
+    fn take(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
         if matches!(input, Input::Manual(_)) && self.bench_ends.is_none() {
             return Err(crate::run::unexpected(
                 "manual control requires an interactive bench",

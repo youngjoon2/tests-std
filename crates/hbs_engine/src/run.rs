@@ -64,6 +64,10 @@ impl Context {
             .as_ref()
             .ok_or_else(|| unexpected("the bench session has no selected test plan"))
     }
+    /// Whether the lines of the tests are asked for as they run (ADR 0076).
+    pub(crate) fn live(&self) -> bool {
+        self.plan.as_ref().is_some_and(|plan| plan.plan().is_live())
+    }
     pub(crate) fn clock(&self) -> ClockName {
         self.config.clock()
     }
@@ -157,6 +161,11 @@ pub(crate) fn lost_place() -> EngineError {
 pub(crate) struct Run {
     pub(crate) session: Option<Session>,
     pub(crate) command: Option<crate::command::Active>,
+    /// The program of the live test under way (ADR 0076).
+    pub(crate) program: Option<crate::program::Active>,
+    /// What the program's input is where the walk stands, while that input is taken.
+    pub(crate) program_bound: Option<crate::program::Bound>,
+    pub(crate) programs_started: u64,
     pub(crate) manual: Option<crate::manual::Active>,
     pub(crate) debug: Option<crate::debug::Debugger>,
     pub(crate) commands_started: u64,
@@ -604,6 +613,9 @@ impl Run {
     pub(crate) fn new(slots: usize) -> Run {
         Run {
             command: None,
+            program: None,
+            program_bound: None,
+            programs_started: 0,
             manual: None,
             debug: None,
             commands_started: 0,
@@ -652,8 +664,10 @@ impl Run {
         input: Input,
     ) -> Result<Vec<Effect>, EngineError> {
         self.suite_fed = 0;
-        let out = self.handle_input(cx, input)?;
+        self.program_begins();
+        let mut out = self.handle_input(cx, input)?;
         self.suite_answered(&out);
+        self.program_ends(&mut out);
         Ok(out)
     }
 
@@ -781,6 +795,7 @@ impl Run {
                     return Err(unexpected("interactive input was not dispatched"));
                 }
                 Input::Command(input) => self.command_input(cx, *input, &mut out)?,
+                Input::Program(input) => self.program_input(input)?,
                 Input::Safety(_) => return Err(unexpected("safety input was not dispatched")),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
                 Input::Marked {
@@ -1054,6 +1069,12 @@ impl Run {
                 other => other,
             };
             if self.control.paused && matches!(self.pending, Pending::Nothing) {
+                return Ok(());
+            }
+            // The test's program runs its own code: what it asks for next goes on.
+            if self.program.as_ref().is_some_and(|active| active.resting)
+                && matches!(self.pending, Pending::Nothing)
+            {
                 return Ok(());
             }
         }

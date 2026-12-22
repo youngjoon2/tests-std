@@ -36,6 +36,7 @@ mod ladder;
 mod live;
 pub mod manual;
 mod port;
+pub mod program;
 mod run;
 // Sessions and aggregate readings (contract change P3-C2, ADR 0061).
 pub mod resources;

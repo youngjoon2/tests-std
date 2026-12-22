@@ -44,7 +44,9 @@ use hbs_plan::{
     PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
     identity_check, needs_identity,
 };
-use hbs_schema::{Name, UnitTable, Value};
+use hbs_plan::program::live::LiveBound;
+use hbs_schema::language::LocalizedText;
+use hbs_schema::{Name, UnitTable, Value, human_text};
 use hbs_script::{Condition, Operand};
 
 use crate::engine::{EngineError, UnsupportedCause};
@@ -144,11 +146,17 @@ fn uses_sessions(runnable: &RunnablePlan) -> bool {
 }
 
 /// The engine runs sessions on a simulated run only: a run whose session is armed and whose plan
-/// uses one is not started.
+/// uses one is not started. Nor is one of a live plan (ADR 0076): its lines are known only as it
+/// runs, and the preflight of a bench run holds them all before anything is armed.
 pub(crate) fn sessions_simulated(
     runnable: &RunnablePlan,
     config: crate::RunConfig,
 ) -> Result<(), EngineError> {
+    if config.requires_arming() && runnable.plan().is_live() {
+        return Err(EngineError::UnexpectedInput {
+            detail: "a Python or CSV test does not run on a bench yet".to_owned(),
+        });
+    }
     if config.requires_arming() && uses_sessions(runnable) {
         return Err(EngineError::UnexpectedInput {
             detail: "not in this stage: the engine does not run sessions on a bench yet".to_owned(),
@@ -253,7 +261,15 @@ pub(crate) fn fit(
     // the scope's end releases with a `destructive` safe verb (section 16.11 step 7, H2). The
     // rule is the planner's, so preflight held the same conditions.
     let destructive = |invoke: &hbs_plan::Invoke| needs_identity(plan, registry, invoke);
-    let identify = if uses.iter().any(|used| match used {
+    let identify = if plan.is_live() {
+        // Its lines are not known yet: conditions that do not bind leave a call that needs them
+        // refused ([`live`]).
+        dut.identify
+            .iter()
+            .map(|condition| bind_identity(condition, plan, registry))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap_or_default()
+    } else if uses.iter().any(|used| match used {
         Use::Invoke(invoke) => destructive(invoke),
         Use::Session(start) => destroys(start, plan, registry),
         Use::Code(id, _) => hbs_plan::code_needs_identity(registry, id),
@@ -279,6 +295,67 @@ pub(crate) fn fit(
         identify,
         open,
     })
+}
+
+/// Whether a line a running test asks for (ADR 0076) fits the declarations the run was fitted
+/// to, by the rules [`fit`] holds a planned line to.
+pub(crate) fn live(
+    bound: &LiveBound,
+    plan: &Plan,
+    registry: &Registry,
+    fitted: &Fitted,
+) -> Result<(), LocalizedText> {
+    let mut uses = Vec::new();
+    match bound {
+        LiveBound::Node(node) => node_uses(std::slice::from_ref(node), &mut uses),
+        LiveBound::Entry(SlotEntry::Observer(observer)) => {
+            observation_uses(&observer.observation, &mut uses);
+        }
+        LiveBound::Entry(SlotEntry::EndRead(read)) => {
+            observation_uses(&read.observation, &mut uses);
+        }
+        LiveBound::Entry(_) => uses.push(Use::Unknown),
+    }
+    let misfit = |role: &Name| {
+        human_text!(
+            "the line does not fit what the role {} declares",
+            "줄이 역할 {}의 선언과 맞지 않음",
+            role.as_str()
+        )
+    };
+    for used in &uses {
+        let Some(role) = used.role() else {
+            return Err(human_text!(
+                "a line of this form does not run in a Python or CSV test",
+                "이 꼴의 줄은 파이썬과 CSV 테스트에서 실행하지 않음"
+            ));
+        };
+        let found = fitted.roles.iter().find(|fit| fit.role == *role);
+        let kind = found.and_then(|fit| registry.types().get(fit.kind));
+        let (Some(found), Some(kind)) = (found, kind) else {
+            return Err(misfit(role));
+        };
+        let fits = match used {
+            Use::Invoke(invoke) => {
+                if needs_identity(plan, registry, invoke) && fitted.identify.is_empty() {
+                    return Err(human_text!(
+                        "{} changes the device for good and the profile has no [identify] to check it by",
+                        "{}은 되돌릴 수 없는 동작인데 프로필에 장비를 확인할 [identify]가 없음",
+                        invoke.verb.as_str()
+                    ));
+                }
+                invoke_fits(invoke, kind, found.position.as_ref())
+            }
+            Use::Observe(reading) => {
+                reading_fits(reading, kind) && !kind.resources.is_sensitive(&reading.reading)
+            }
+            _ => false,
+        };
+        if !fits {
+            return Err(misfit(role));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn bench(registry: &Registry, dut: &DutProfile) -> Result<Fitted, EngineError> {
